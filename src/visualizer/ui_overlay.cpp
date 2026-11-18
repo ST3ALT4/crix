@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <unordered_set>
@@ -68,7 +69,7 @@ UIOverlay::UIOverlay(SDL_Window *window, vk::Instance instance,
     fontCfg.OversampleV = 2;
     fontCfg.PixelSnapH = true;
 
-    // 1. Primary UI Font
+    // 1. Primary UI Font (Proportional, 13px baseline)
     const char *uiFontPaths[] = {
         "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
         "/usr/share/fonts/TTF/DejaVuSans.ttf",
@@ -77,12 +78,13 @@ UIOverlay::UIOverlay(SDL_Window *window, vk::Instance instance,
     for (const char *path : uiFontPaths) {
       std::ifstream probe(path);
       if (probe.good()) {
-        io.Fonts->AddFontFromFileTTF(path, std::round(15.0f * dpi), &fontCfg);
+        m_uiFont = io.Fonts->AddFontFromFileTTF(path, std::round(13.0f * dpi), &fontCfg);
         break;
       }
     }
+    if (!m_uiFont) m_uiFont = io.Fonts->AddFontDefault();
 
-    // 2. Monospace Font for Code & Stacks
+    // 2. Monospace Font for Code, Data, Memory Values (13px standard, 11px compact)
     const char *monoFontPaths[] = {
         "/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf",
         "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
@@ -92,13 +94,15 @@ UIOverlay::UIOverlay(SDL_Window *window, vk::Instance instance,
     for (const char *path : monoFontPaths) {
       std::ifstream probe(path);
       if (probe.good()) {
-        m_monoFont = io.Fonts->AddFontFromFileTTF(path, std::round(14.0f * dpi), &fontCfg);
+        m_monoFont = io.Fonts->AddFontFromFileTTF(path, std::round(13.0f * dpi), &fontCfg);
+        m_monoFontSmall = io.Fonts->AddFontFromFileTTF(path, std::round(11.0f * dpi), &fontCfg);
         break;
       }
     }
 
     if (!m_monoFont) {
       m_monoFont = io.Fonts->AddFontDefault();
+      m_monoFontSmall = m_monoFont;
     }
 
     if (dpi > 1.0f) {
@@ -142,8 +146,8 @@ void UIOverlay::applyModernWebTheme() {
   ImGuiStyle &style = ImGui::GetStyle();
   ImVec4 *colors = style.Colors;
 
-  // VS Code / Professional Creative Tool Geometry (tight, utilitarian, no bloated radii)
-  style.WindowRounding    = 2.0f;
+  // Developer Tools Geometry — Flat, 4px baseline grid, 1px borders, no bloated radii
+  style.WindowRounding    = 0.0f; // Flat panel edges
   style.ChildRounding     = 2.0f;
   style.FrameRounding     = 2.0f;
   style.PopupRounding     = 2.0f;
@@ -155,44 +159,69 @@ void UIOverlay::applyModernWebTheme() {
   style.ChildBorderSize   = 1.0f;
   style.FrameBorderSize   = 1.0f;
 
-  style.WindowPadding     = ImVec2(8.0f, 8.0f);
-  style.FramePadding      = ImVec2(6.0f, 3.0f);
-  style.ItemSpacing       = ImVec2(6.0f, 4.0f);
-  style.ItemInnerSpacing  = ImVec2(4.0f, 4.0f);
+  applyDensityStyles();
 
-  // VS Code Dark Modern Neutral Palette (#1e1e1e base, #252526 sidebar, #333333 frames)
-  colors[ImGuiCol_Text]                 = ImVec4(0.85f, 0.85f, 0.85f, 1.00f); // #d4d4d4
-  colors[ImGuiCol_TextDisabled]         = ImVec4(0.52f, 0.52f, 0.52f, 1.00f); // #858585
-  colors[ImGuiCol_WindowBg]             = ImVec4(0.118f, 0.118f, 0.118f, 1.00f); // #1e1e1e (Editor base)
-  colors[ImGuiCol_ChildBg]              = ImVec4(0.145f, 0.145f, 0.149f, 1.00f); // #252526 (Sidebar / panels)
-  colors[ImGuiCol_PopupBg]              = ImVec4(0.176f, 0.176f, 0.176f, 1.00f); // #2d2d2d (Flyouts / palettes)
-  colors[ImGuiCol_Border]               = ImVec4(0.235f, 0.235f, 0.235f, 1.00f); // #3c3c3c (Subtle divider)
-  colors[ImGuiCol_BorderShadow]         = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-  colors[ImGuiCol_FrameBg]              = ImVec4(0.200f, 0.200f, 0.200f, 1.00f); // #333333 (Inputs & chips)
-  colors[ImGuiCol_FrameBgHovered]       = ImVec4(0.240f, 0.240f, 0.240f, 1.00f);
-  colors[ImGuiCol_FrameBgActive]        = ImVec4(0.000f, 0.480f, 0.800f, 0.80f); // #007acc (VS Code focus blue)
-  colors[ImGuiCol_TitleBg]              = ImVec4(0.120f, 0.120f, 0.120f, 1.00f);
-  colors[ImGuiCol_TitleBgActive]        = ImVec4(0.145f, 0.145f, 0.149f, 1.00f);
-  colors[ImGuiCol_MenuBarBg]            = ImVec4(0.180f, 0.180f, 0.180f, 1.00f);
+  // Dark Theme Tokens (Developer Neutral Palette)
+  // Backgrounds: #1e1e1e (editor), #252526 (sidebar), #2d2d30 (panels)
+  colors[ImGuiCol_WindowBg]             = ImVec4(0.118f, 0.118f, 0.118f, 1.00f); // #1e1e1e
+  colors[ImGuiCol_ChildBg]              = ImVec4(0.145f, 0.145f, 0.149f, 1.00f); // #252526
+  colors[ImGuiCol_PopupBg]              = ImVec4(0.176f, 0.176f, 0.188f, 1.00f); // #2d2d30
+
+  // Foreground: #cccccc (primary), #969696 (muted)
+  colors[ImGuiCol_Text]                 = ImVec4(0.800f, 0.800f, 0.800f, 1.00f); // #cccccc
+  colors[ImGuiCol_TextDisabled]         = ImVec4(0.588f, 0.588f, 0.588f, 1.00f); // #969696
+
+  // Borders: #3e3e42 (subtle), #007acc (focus)
+  colors[ImGuiCol_Border]               = ImVec4(0.243f, 0.243f, 0.259f, 1.00f); // #3e3e42
+  colors[ImGuiCol_BorderShadow]         = ImVec4(0.000f, 0.000f, 0.000f, 0.00f);
+
+  // Frames & Inputs
+  colors[ImGuiCol_FrameBg]              = ImVec4(0.176f, 0.176f, 0.188f, 1.00f); // #2d2d30
+  colors[ImGuiCol_FrameBgHovered]       = ImVec4(0.243f, 0.243f, 0.259f, 1.00f);
+  colors[ImGuiCol_FrameBgActive]        = ImVec4(0.000f, 0.478f, 0.800f, 0.80f); // #007acc focus
+
+  colors[ImGuiCol_TitleBg]              = ImVec4(0.145f, 0.145f, 0.149f, 1.00f);
+  colors[ImGuiCol_TitleBgActive]        = ImVec4(0.176f, 0.176f, 0.188f, 1.00f);
+  colors[ImGuiCol_MenuBarBg]            = ImVec4(0.145f, 0.145f, 0.149f, 1.00f);
   colors[ImGuiCol_ScrollbarBg]          = ImVec4(0.118f, 0.118f, 0.118f, 1.00f);
-  colors[ImGuiCol_ScrollbarGrab]        = ImVec4(0.260f, 0.260f, 0.260f, 1.00f);
-  colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.350f, 0.350f, 0.350f, 1.00f);
-  colors[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.450f, 0.450f, 0.450f, 1.00f);
+  colors[ImGuiCol_ScrollbarGrab]        = ImVec4(0.243f, 0.243f, 0.259f, 1.00f);
+  colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.320f, 0.320f, 0.340f, 1.00f);
+  colors[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.000f, 0.478f, 0.800f, 1.00f);
 
-  // VS Code Accent Colors: Electric Cyan / Focus Blue (#007acc & #00d1ff)
-  colors[ImGuiCol_CheckMark]            = ImVec4(0.00f, 0.82f, 1.00f, 1.00f); // Electric Cyan
-  colors[ImGuiCol_SliderGrab]           = ImVec4(0.00f, 0.48f, 0.80f, 1.00f); // #007acc
-  colors[ImGuiCol_SliderGrabActive]     = ImVec4(0.00f, 0.82f, 1.00f, 1.00f);
-  colors[ImGuiCol_Button]               = ImVec4(0.180f, 0.180f, 0.180f, 1.00f);
-  colors[ImGuiCol_ButtonHovered]        = ImVec4(0.000f, 0.480f, 0.800f, 0.70f); // #007acc hover
-  colors[ImGuiCol_ButtonActive]         = ImVec4(0.000f, 0.480f, 0.800f, 1.00f);
-  colors[ImGuiCol_Header]               = ImVec4(0.165f, 0.176f, 0.180f, 1.00f); // #2a2d2e
-  colors[ImGuiCol_HeaderHovered]        = ImVec4(0.216f, 0.216f, 0.239f, 1.00f); // #37373d
-  colors[ImGuiCol_HeaderActive]         = ImVec4(0.035f, 0.278f, 0.443f, 1.00f); // #094771 (VS Code active item)
-  colors[ImGuiCol_Separator]            = ImVec4(0.235f, 0.235f, 0.235f, 1.00f); // #3c3c3c
+  // Semantic Accents (#007acc primary, #569cd6 hover)
+  colors[ImGuiCol_CheckMark]            = ImVec4(0.000f, 0.478f, 0.800f, 1.00f);
+  colors[ImGuiCol_SliderGrab]           = ImVec4(0.000f, 0.478f, 0.800f, 1.00f);
+  colors[ImGuiCol_SliderGrabActive]     = ImVec4(0.337f, 0.612f, 0.839f, 1.00f);
+
+  colors[ImGuiCol_Button]               = ImVec4(0.176f, 0.176f, 0.188f, 1.00f); // #2d2d30
+  colors[ImGuiCol_ButtonHovered]        = ImVec4(0.243f, 0.243f, 0.259f, 1.00f); // #3e3e42
+  colors[ImGuiCol_ButtonActive]         = ImVec4(0.000f, 0.478f, 0.800f, 1.00f); // #007acc
+
+  colors[ImGuiCol_Header]               = ImVec4(0.176f, 0.176f, 0.188f, 1.00f);
+  colors[ImGuiCol_HeaderHovered]        = ImVec4(0.243f, 0.243f, 0.259f, 1.00f);
+  colors[ImGuiCol_HeaderActive]         = ImVec4(0.000f, 0.478f, 0.800f, 0.80f);
+
+  colors[ImGuiCol_Separator]            = ImVec4(0.243f, 0.243f, 0.259f, 1.00f); // #3e3e42
   colors[ImGuiCol_Tab]                  = ImVec4(0.145f, 0.145f, 0.149f, 1.00f);
-  colors[ImGuiCol_TabHovered]           = ImVec4(0.216f, 0.216f, 0.239f, 1.00f);
+  colors[ImGuiCol_TabHovered]           = ImVec4(0.176f, 0.176f, 0.188f, 1.00f);
   colors[ImGuiCol_TabActive]            = ImVec4(0.118f, 0.118f, 0.118f, 1.00f);
+}
+
+void UIOverlay::applyDensityStyles() {
+  ImGuiStyle &style = ImGui::GetStyle();
+  if (m_density == DensityMode::COMPACT) {
+    // Compact: 24px rows, tight padding
+    style.WindowPadding    = ImVec2(6.0f, 6.0f);
+    style.FramePadding     = ImVec2(4.0f, 2.0f);
+    style.ItemSpacing      = ImVec2(4.0f, 3.0f);
+    style.ItemInnerSpacing = ImVec2(4.0f, 3.0f);
+  } else {
+    // Comfortable: 32px rows, breathable spacing
+    style.WindowPadding    = ImVec2(8.0f, 8.0f);
+    style.FramePadding     = ImVec2(6.0f, 4.0f);
+    style.ItemSpacing      = ImVec2(6.0f, 4.0f);
+    style.ItemInnerSpacing = ImVec2(4.0f, 4.0f);
+  }
 }
 
 void UIOverlay::loadSourceFile(const std::string &path) {
@@ -222,9 +251,9 @@ std::string UIOverlay::generateNarrationText(const StepRecord &step) {
       const auto &mut = step.delta.array_mutations[i];
       if (i > 0) text += "  |  ";
       text += mut.variable_name + "[" + std::to_string(mut.index) + "]: " +
-              mut.prev_value + " → " + mut.curr_value;
+              mut.prev_value + " -> " + mut.curr_value;
     }
-    return "Array mutation: " + text;
+    return "Mutation: " + text;
   }
 
   if (!step.delta.modified_vars.empty()) {
@@ -236,7 +265,7 @@ std::string UIOverlay::generateNarrationText(const StepRecord &step) {
       changed += varName;
       for (const auto &v : step.variables) {
         if (v.first == varName) {
-          changed += " = " + v.second.to_string();
+          changed += "=" + v.second.to_string();
           break;
         }
       }
@@ -248,91 +277,143 @@ std::string UIOverlay::generateNarrationText(const StepRecord &step) {
   }
 
   if (step.call_stack.size() > 1) {
-    return "Inside " + step.function_name + "() — call depth " +
-           std::to_string(step.call_stack.size());
+    return "Inside " + step.function_name + "() [depth=" +
+           std::to_string(step.call_stack.size()) + "]";
   }
 
-  return "Executing line " + std::to_string(step.line) + " in " + step.function_name + "()";
+  return "Line " + std::to_string(step.line) + " in " + step.function_name + "()";
 }
 
-void UIOverlay::renderTopNavbar(const StepRecord &step, const UIPlaybackState &state) {
-  ImGui::BeginChild("TopNavbar", ImVec2(0, 38), true, ImGuiWindowFlags_NoScrollbar);
+// ─────────────────────────────────────────────────────────────────────────────
+// Top Control Bar (Monospace identifiers + semantic controls)
+// ─────────────────────────────────────────────────────────────────────────────
+void UIOverlay::renderTopControlBar(const StepRecord &step, const ExecutionTrace &trace, UIPlaybackState &state) {
+  const bool isCompact = (m_density == DensityMode::COMPACT);
+  const float barH = isCompact ? 32.0f : 38.0f;
+  ImGui::BeginChild("TopControlBar", ImVec2(0, barH), true, ImGuiWindowFlags_NoScrollbar);
 
-  // VS Code Title Brand Badge
-  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 0.80f, 1.0f)); // #007acc
+  // 1. Brand Badge
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.000f, 0.478f, 0.800f, 1.0f)); // #007acc
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.0f);
   ImGui::Button("CRIX");
   ImGui::PopStyleVar();
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  // Breadcrumbs: workspace > file > function() : Ln
-  ImGui::TextDisabled("workspace >");
-  ImGui::SameLine();
+  // 2. Monospace File & Function indicator
   std::string fileName = m_sourcePath;
   size_t lastSlash = fileName.find_last_of("/\\");
   if (lastSlash != std::string::npos) fileName = fileName.substr(lastSlash + 1);
-  ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "%s", fileName.c_str());
-  ImGui::SameLine();
-  ImGui::TextDisabled(">");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.00f, 0.82f, 1.00f, 1.0f), "%s()", step.function_name.c_str());
-  ImGui::SameLine();
-  ImGui::TextDisabled(": Ln %d", step.line);
 
-  // VS Code Command Center Button (centered)
-  float centerBoxW = 320.0f;
-  float centerBoxX = (ImGui::GetWindowWidth() - centerBoxW) * 0.5f;
-  if (centerBoxX > 320.0f) {
-    ImGui::SameLine(centerBoxX);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.20f, 0.20f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.26f, 0.26f, 1.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 3.0f));
-    if (ImGui::Button("Search commands, jump to step... (Ctrl+K)", ImVec2(centerBoxW, 24))) {
-      m_cmdPaletteOpen = true;
-    }
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(2);
+  if (m_monoFont) ImGui::PushFont(m_monoFont);
+  ImGui::TextColored(ImVec4(0.80f, 0.80f, 0.80f, 1.0f), "%s", fileName.c_str());
+  ImGui::SameLine();
+  ImGui::TextDisabled(":");
+  ImGui::SameLine();
+  ImGui::TextColored(ImVec4(0.337f, 0.612f, 0.839f, 1.0f), "%s()", step.function_name.c_str());
+  ImGui::SameLine();
+  ImGui::TextDisabled("Ln %d", step.line);
+  if (m_monoFont) ImGui::PopFont();
+
+  ImGui::SameLine();
+  ImGui::TextDisabled("|");
+  ImGui::SameLine();
+
+  // 3. Observed Data Structure Selector
+  auto candidates = TraceVisualAdapter::discoverDataStructures(step, trace);
+  std::vector<std::pair<std::string, std::string>> options;
+  options.push_back({"", "Auto / Active Scope"});
+  options.push_back({"call_stack", "[Stack] Call Stack / Recursion"});
+  for (const auto &c : candidates) {
+    std::string tag = (c.kind == VisualNodeKind::ARRAY_CELL) ? "[Arr] " :
+                      (c.kind == VisualNodeKind::STRUCT_RECORD) ? "[Struct] " :
+                      (c.kind == VisualNodeKind::POINTER_LINK) ? "[Ptr] " : "[Var] ";
+    options.push_back({c.name, tag + c.name + " (" + c.type + ")"});
   }
 
-  // Right-aligned Controls
-  float rightAreaX = ImGui::GetWindowWidth() - 360.0f;
-  if (rightAreaX > 540.0f) {
-    ImGui::SameLine(rightAreaX);
+  std::string currentLabel = "Auto / Active Scope";
+  for (const auto &opt : options) {
+    if (opt.first == state.selected_data_structure) {
+      currentLabel = opt.second;
+      break;
+    }
+  }
+
+  ImGui::SetNextItemWidth(isCompact ? 170.0f : 200.0f);
+  if (ImGui::BeginCombo("##DSTarget", currentLabel.c_str(), ImGuiComboFlags_HeightRegular)) {
+    for (const auto &opt : options) {
+      bool isSelected = (opt.first == state.selected_data_structure);
+      if (ImGui::Selectable(opt.second.c_str(), isSelected)) {
+        state.selected_data_structure = opt.first;
+      }
+      if (isSelected) ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndCombo();
+  }
+
+  ImGui::SameLine();
+  ImGui::TextDisabled("|");
+  ImGui::SameLine();
+
+  // 4. Live Step Narration
+  std::string narration = generateNarrationText(step);
+  if (m_monoFont) ImGui::PushFont(m_monoFont);
+  ImGui::TextColored(ImVec4(0.80f, 0.80f, 0.80f, 1.0f), "%s", narration.c_str());
+  if (m_monoFont) ImGui::PopFont();
+
+  // Right-aligned controls: Command Palette, Density Toggle, Step Counter, Status, Inspector
+  float rightWidth = isCompact ? 370.0f : 430.0f;
+  float rightX = ImGui::GetWindowWidth() - rightWidth;
+  if (rightX > 620.0f) {
+    ImGui::SameLine(rightX);
   } else {
     ImGui::SameLine();
   }
 
-  // Drop Sidebar Toggle Button
-  std::string targetLabel = state.selected_data_structure.empty()
-                                ? "Data Structures"
-                                : ("Target: " + state.selected_data_structure);
-  if (m_sidebarOpen) {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 0.80f, 1.0f)); // Active blue
-  } else {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.20f, 0.20f, 1.0f));
+  // Command Palette Button (Ctrl+K)
+  if (ImGui::SmallButton("⌘ Command [Ctrl+K]")) {
+    m_commandPaletteOpen = true;
   }
-  if (ImGui::Button(targetLabel.c_str(), ImVec2(0, 24))) {
-    m_sidebarOpen = !m_sidebarOpen;
-  }
-  ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  // Play/Pause Status Pill
-  if (state.is_paused) {
-    ImGui::TextColored(ImVec4(0.96f, 0.62f, 0.04f, 1.0f), "PAUSED");
-  } else {
-    ImGui::TextColored(ImVec4(0.22f, 0.74f, 0.98f, 1.0f), "STEPPING");
+  // Density Toggle
+  const char *densityLabel = (m_density == DensityMode::COMPACT) ? "Dense: Compact" : "Dense: Comf";
+  if (ImGui::SmallButton(densityLabel)) {
+    toggleDensity();
   }
   ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.70f, 0.70f, 0.70f, 1.0f), "Step %zu/%zu",
+
+  // Step Counter (Monospace)
+  if (m_monoFont) ImGui::PushFont(m_monoFont);
+  ImGui::TextColored(ImVec4(0.80f, 0.80f, 0.80f, 1.0f), "%zu/%zu",
                      state.total_steps > 0 ? (state.current_step + 1) : 0, state.total_steps);
+  if (m_monoFont) ImGui::PopFont();
+  ImGui::SameLine();
+
+  // Status Pill with redundant glyph
+  if (state.is_paused) {
+    ImGui::TextColored(ImVec4(0.80f, 0.65f, 0.00f, 1.0f), "⏸ PAUSED");
+  } else {
+    ImGui::TextColored(ImVec4(0.31f, 0.79f, 0.69f, 1.0f), "▶ RUNNING");
+  }
+  ImGui::SameLine();
+
+  // Inspector Toggle Button
+  if (m_inspectorOpen) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.000f, 0.478f, 0.800f, 0.8f));
+  } else {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.176f, 0.176f, 0.188f, 1.0f));
+  }
+  if (ImGui::Button(m_inspectorOpen ? "Inspector ▾ [I]" : "Inspector ▸ [I]", ImVec2(isCompact ? 95 : 110, isCompact ? 22 : 24))) {
+    m_inspectorOpen = !m_inspectorOpen;
+  }
+  ImGui::PopStyleColor();
 
   ImGui::EndChild();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// C Syntax Tokenizer for Code View
+// C Syntax Tokenizer for Code View (VS Code Semantic Token Colors)
 // ─────────────────────────────────────────────────────────────────────────────
 struct CCodeToken {
   std::string text;
@@ -344,19 +425,20 @@ static std::vector<CCodeToken> tokenizeCLine(const std::string &line) {
   size_t i = 0;
   size_t n = line.size();
 
-  const ImVec4 colKeyword(0.75f, 0.52f, 0.99f, 1.0f); // Solid Purple
-  const ImVec4 colType(0.38f, 0.75f, 0.98f, 1.0f);    // Solid Sky
-  const ImVec4 colString(0.34f, 0.80f, 0.54f, 1.0f);  // Solid Emerald
-  const ImVec4 colComment(0.45f, 0.52f, 0.63f, 1.0f); // Solid Slate
-  const ImVec4 colNumber(0.98f, 0.75f, 0.38f, 1.0f);  // Solid Amber
-  const ImVec4 colDefault(0.95f, 0.96f, 0.98f, 1.0f); // Solid White
+  // Semantic Syntax Palette
+  const ImVec4 colKeyword(0.773f, 0.525f, 0.753f, 1.0f); // #c586c0 (Purple)
+  const ImVec4 colType(0.306f, 0.788f, 0.690f, 1.0f);    // #4ec9b0 (Cyan)
+  const ImVec4 colString(0.808f, 0.569f, 0.471f, 1.0f);  // #ce9178 (Terra-cotta)
+  const ImVec4 colComment(0.416f, 0.600f, 0.333f, 1.0f); // #6a9955 (Green)
+  const ImVec4 colNumber(0.710f, 0.808f, 0.659f, 1.0f);  // #b5cea8 (Mint)
+  const ImVec4 colDefault(0.800f, 0.800f, 0.800f, 1.0f); // #cccccc (Default)
 
   static const std::unordered_set<std::string> keywords = {
       "if", "else", "for", "while", "do", "return", "switch", "case", "break",
       "continue", "typedef", "struct", "enum", "sizeof", "const", "static", "void"};
   static const std::unordered_set<std::string> types = {
       "int", "char", "float", "double", "size_t", "uint32_t", "int64_t", "bool",
-      "Point", "Color", "auto"};
+      "Point", "Color", "auto", "Node", "TreeNode"};
 
   while (i < n) {
     if (i + 1 < n && line[i] == '/' && line[i + 1] == '/') {
@@ -401,107 +483,65 @@ static std::vector<CCodeToken> tokenizeCLine(const std::string &line) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PANE 1: Code Executing (VS Code Monaco Look)
+// Collapsible Inspector Drawer (Monospace-First + Redundant Mutation Cues)
 // ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::renderCodeExecutingPane(int currentLine, float width, float height) {
-  ImGui::BeginChild("PaneCodeExecuting", ImVec2(width, height), true);
+void UIOverlay::renderInspectorDrawer(const StepRecord &step, float width, float height) {
+  ImGui::BeginChild("InspectorDrawer", ImVec2(width, height), true);
 
-  // Tab Header Bar
-  std::string fileName = m_sourcePath;
-  size_t lastSlash = fileName.find_last_of("/\\");
-  if (lastSlash != std::string::npos) fileName = fileName.substr(lastSlash + 1);
-
-  ImGui::TextColored(ImVec4(0.00f, 0.82f, 1.00f, 1.0f), "%s", fileName.c_str());
-  ImGui::SameLine();
-  ImGui::TextDisabled("| Ln %d", currentLine);
-  ImGui::Separator();
-
-  ImGui::BeginChild("CodeScrollRegion", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
-
-  if (m_monoFont) ImGui::PushFont(m_monoFont);
-
-  for (size_t i = 0; i < m_sourceLines.size(); ++i) {
-    int lineNum = static_cast<int>(i + 1);
-    bool isActive = (lineNum == currentLine);
-
-    if (isActive) {
-      ImVec2 p_min = ImGui::GetCursorScreenPos();
-      ImVec2 p_max = ImVec2(p_min.x + ImGui::GetContentRegionAvail().x,
-                            p_min.y + ImGui::GetTextLineHeightWithSpacing());
-
-      // VS Code style active line highlight (dark blue-gray row + cyan left edge)
-      ImGui::GetWindowDrawList()->AddRectFilled(p_min, p_max, IM_COL32(35, 45, 60, 255), 2.0f);
-      ImGui::GetWindowDrawList()->AddRectFilled(p_min, ImVec2(p_min.x + 3, p_max.y),
-                                                IM_COL32(0, 209, 255, 255), 1.0f);
-
-      // Auto-scroll on step change
-      if (m_lastActiveLine != currentLine) {
-        ImGui::SetScrollHereY(0.4f);
-        m_lastActiveLine = currentLine;
-      }
-    }
-
-    if (isActive) {
-      ImGui::TextColored(ImVec4(0.00f, 0.82f, 1.00f, 1.0f), "%3d ▶ ", lineNum);
-    } else {
-      ImGui::TextDisabled("%3d │ ", lineNum);
-    }
-
-    auto tokens = tokenizeCLine(m_sourceLines[i]);
-    for (size_t tIdx = 0; tIdx < tokens.size(); ++tIdx) {
-      ImGui::SameLine(0, 0);
-      ImGui::TextColored(tokens[tIdx].color, "%s", tokens[tIdx].text.c_str());
-    }
+  // Inspector Header
+  ImGui::TextColored(ImVec4(0.80f, 0.80f, 0.80f, 1.0f), "INSPECTOR");
+  ImGui::SameLine(ImGui::GetContentRegionAvail().x - 20.0f);
+  if (ImGui::SmallButton("x")) {
+    m_inspectorOpen = false;
   }
-
-  if (m_monoFont) ImGui::PopFont();
-
-  ImGui::EndChild();
-  ImGui::EndChild();
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PANE 2: Stack Trace & Variables (VS Code Run & Debug View)
-// ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::renderStackTracePane(const StepRecord &step, float width, float height) {
-  ImGui::BeginChild("PaneStackTrace", ImVec2(width, height), true);
-
-  ImGui::TextColored(ImVec4(0.00f, 0.82f, 1.00f, 1.0f), "RUN & DEBUG");
-  ImGui::SameLine();
-  ImGui::TextDisabled("| PID Active");
   ImGui::Separator();
 
-  ImGui::BeginChild("DebugSidebarScroll", ImVec2(0, 0), false);
+  ImGui::BeginChild("InspectorScrollArea", ImVec2(0, 0), false);
 
-  // 1. CALL STACK SECTION
-  if (ImGui::CollapsingHeader("CALL STACK", ImGuiTreeNodeFlags_DefaultOpen)) {
-    if (step.call_stack.empty()) {
-      ImGui::TextDisabled("  No active stack frames.");
-    } else {
-      for (size_t i = 0; i < step.call_stack.size(); ++i) {
-        const auto &frame = step.call_stack[i];
-        bool isTop = (i == 0);
+  // 1. CODE PEEK SECTION (Monospace)
+  if (ImGui::CollapsingHeader("CODE PEEK", ImGuiTreeNodeFlags_DefaultOpen)) {
+    ImFont *codeFont = (m_density == DensityMode::COMPACT) ? m_monoFontSmall : m_monoFont;
+    if (codeFont) ImGui::PushFont(codeFont);
 
-        ImGui::PushID(static_cast<int>(i));
-        if (isTop) {
-          ImGui::TextColored(ImVec4(0.00f, 0.82f, 1.00f, 1.0f), "  ▶ [%zu] %s()", i, frame.name.c_str());
-        } else {
-          ImGui::TextDisabled("    [%zu] %s()", i, frame.name.c_str());
+    int startLine = std::max(1, step.line - 4);
+    int endLine = std::min(static_cast<int>(m_sourceLines.size()), step.line + 4);
+
+    for (int l = startLine; l <= endLine; ++l) {
+      bool isActive = (l == step.line);
+      if (isActive) {
+        ImVec2 p_min = ImGui::GetCursorScreenPos();
+        ImVec2 p_max = ImVec2(p_min.x + ImGui::GetContentRegionAvail().x,
+                              p_min.y + ImGui::GetTextLineHeightWithSpacing());
+        // #2d2d30 background step + #007acc left marker bar
+        ImGui::GetWindowDrawList()->AddRectFilled(p_min, p_max, IM_COL32(45, 45, 48, 255), 0.0f);
+        ImGui::GetWindowDrawList()->AddRectFilled(p_min, ImVec2(p_min.x + 2, p_max.y),
+                                                  IM_COL32(0, 122, 204, 255), 0.0f);
+        ImGui::TextColored(ImVec4(0.337f, 0.612f, 0.839f, 1.0f), "%3d ▶ ", l);
+      } else {
+        ImGui::TextDisabled("%3d │ ", l);
+      }
+
+      if (l - 1 < static_cast<int>(m_sourceLines.size())) {
+        auto tokens = tokenizeCLine(m_sourceLines[l - 1]);
+        for (const auto &tok : tokens) {
+          ImGui::SameLine(0, 0);
+          ImGui::TextColored(tok.color, "%s", tok.text.c_str());
         }
-        std::string loc = "       " + (frame.file.empty() ? step.file : frame.file) + ":" + std::to_string(frame.line);
-        ImGui::TextDisabled("%s", loc.c_str());
-        ImGui::PopID();
       }
     }
+
+    if (codeFont) ImGui::PopFont();
     ImGui::Spacing();
   }
 
-  // 2. VARIABLES SECTION (Inspecting Real State & Deltas)
+  // 2. VARIABLES IN SCOPE (Monospace + Redundant * [MUT] markers)
   if (ImGui::CollapsingHeader("VARIABLES", ImGuiTreeNodeFlags_DefaultOpen)) {
+    ImFont *varFont = (m_density == DensityMode::COMPACT) ? m_monoFontSmall : m_monoFont;
+    if (varFont) ImGui::PushFont(varFont);
+
     if (step.variables.empty()) {
-      ImGui::TextDisabled("  No variables in local scope.");
+      ImGui::TextDisabled("  (No variables in local scope)");
     } else {
-      // Create quick lookup set of mutated variables in this step
       std::unordered_set<std::string> mutatedSet;
       for (const auto &mv : step.delta.modified_vars) mutatedSet.insert(mv);
 
@@ -510,43 +550,61 @@ void UIOverlay::renderStackTracePane(const StepRecord &step, float width, float 
         const RuntimeValue &val = v.second;
         bool isMutated = mutatedSet.count(varName) > 0;
 
-        // Symbol Kind Badge if available from LSP
-        std::string kindStr = "[VAR]";
-        auto kIt = step.var_symbol_kinds.find(varName);
-        if (kIt != step.var_symbol_kinds.end()) {
-          if (kIt->second == 12) kindStr = "[FN]";
-          else if (kIt->second == 25) kindStr = "[PARAM]";
-          else if (kIt->second == 22) kindStr = "[STRUCT]";
-        }
-        if (val.kind == ValueKind::ARRAY) kindStr = "[ARR]";
-        else if (val.kind == ValueKind::POINTER) kindStr = "[PTR]";
+        std::string kindStr = "[var]";
+        if (val.kind == ValueKind::ARRAY) kindStr = "[arr]";
+        else if (val.kind == ValueKind::POINTER) kindStr = "[ptr]";
+        else if (val.kind == ValueKind::STRUCT) kindStr = "[struct]";
 
         if (isMutated) {
-          ImGui::TextColored(ImVec4(1.00f, 0.80f, 0.20f, 1.0f), "  * %s %s:", kindStr.c_str(), varName.c_str());
+          // Shape + Color redundancy: red text + '*' prefix + '[MUT]' label
+          ImGui::TextColored(ImVec4(0.957f, 0.278f, 0.278f, 1.0f), "  * %s %s:", kindStr.c_str(), varName.c_str());
           ImGui::SameLine();
-          ImGui::TextColored(ImVec4(1.00f, 0.80f, 0.20f, 1.0f), "%s [MUTATED]", val.to_string().c_str());
+          ImGui::TextColored(ImVec4(0.957f, 0.278f, 0.278f, 1.0f), "%s [MUT]", val.to_string().c_str());
         } else {
-          ImGui::TextColored(ImVec4(0.70f, 0.70f, 0.70f, 1.0f), "    %s %s:", kindStr.c_str(), varName.c_str());
+          ImGui::TextColored(ImVec4(0.588f, 0.588f, 0.588f, 1.0f), "    %s %s:", kindStr.c_str(), varName.c_str());
           ImGui::SameLine();
-          ImGui::TextColored(ImVec4(0.90f, 0.90f, 0.90f, 1.0f), "%s", val.to_string().c_str());
-        }
-
-        // Show LSP scope if available
-        auto sIt = step.var_scope_names.find(varName);
-        if (sIt != step.var_scope_names.end() && !sIt->second.empty()) {
-          ImGui::TextDisabled("        scope: %s", sIt->second.c_str());
+          ImGui::TextColored(ImVec4(0.800f, 0.800f, 0.800f, 1.0f), "%s", val.to_string().c_str());
         }
       }
     }
+    if (varFont) ImGui::PopFont();
     ImGui::Spacing();
   }
 
-  // 3. LSP & DWARF METADATA
-  if (ImGui::CollapsingHeader("DEBUG INFO & SCOPE", ImGuiTreeNodeFlags_None)) {
-    ImGui::TextDisabled("  Adapter: lldb-dap");
-    ImGui::TextDisabled("  Symbol Provider: clangd (LSP)");
-    ImGui::TextDisabled("  DWARF Info: .debug_info Valid");
-    ImGui::TextDisabled("  Target Arch: Linux x86_64");
+  // 3. CALL STACK (Monospace)
+  if (ImGui::CollapsingHeader("CALL STACK", ImGuiTreeNodeFlags_None)) {
+    ImFont *stackFont = (m_density == DensityMode::COMPACT) ? m_monoFontSmall : m_monoFont;
+    if (stackFont) ImGui::PushFont(stackFont);
+
+    if (step.call_stack.empty()) {
+      ImGui::TextDisabled("  (No active stack frames)");
+    } else {
+      for (size_t i = 0; i < step.call_stack.size(); ++i) {
+        const auto &frame = step.call_stack[i];
+        bool isTop = (i == 0);
+        if (isTop) {
+          ImGui::TextColored(ImVec4(0.337f, 0.612f, 0.839f, 1.0f), "  ▶ [%zu] %s()", i, frame.name.c_str());
+        } else {
+          ImGui::TextDisabled("    [%zu] %s()", i, frame.name.c_str());
+        }
+        std::string loc = "       " + (frame.file.empty() ? step.file : frame.file) + ":" + std::to_string(frame.line);
+        ImGui::TextDisabled("%s", loc.c_str());
+      }
+    }
+    if (stackFont) ImGui::PopFont();
+    ImGui::Spacing();
+  }
+
+  // 4. TERMINAL STDOUT (Monospace)
+  if (ImGui::CollapsingHeader("STDOUT", ImGuiTreeNodeFlags_None)) {
+    if (m_cumulativeStdout.empty()) {
+      ImGui::TextDisabled("  (No stdout output recorded)");
+    } else {
+      ImFont *outFont = (m_density == DensityMode::COMPACT) ? m_monoFontSmall : m_monoFont;
+      if (outFont) ImGui::PushFont(outFont);
+      ImGui::TextUnformatted(m_cumulativeStdout.c_str());
+      if (outFont) ImGui::PopFont();
+    }
   }
 
   ImGui::EndChild();
@@ -554,23 +612,12 @@ void UIOverlay::renderStackTracePane(const StepRecord &step, float width, float 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PANE 3: Animation Canvas (Modular & Data-Structure Agnostic)
+// Hero Animation Canvas Pane (Flat Background + Monospace Big-O Badge)
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace &trace,
                                          const UIPlaybackState &state,
                                          float width, float height) {
-  (void)trace;
   ImGui::BeginChild("PaneAnimationCanvas", ImVec2(width, height), true);
-
-  ImGui::TextColored(ImVec4(0.39f, 0.40f, 0.95f, 1.0f), "📊 DATA STRUCTURE ANIMATION");
-  ImGui::SameLine();
-  if (!state.selected_data_structure.empty()) {
-    ImGui::TextColored(ImVec4(0.22f, 0.74f, 0.98f, 1.0f), "| Target: %s",
-                       state.selected_data_structure.c_str());
-  } else {
-    ImGui::TextDisabled("| Target: Auto");
-  }
-  ImGui::Separator();
 
   if (trace.steps.empty() || state.current_step >= trace.steps.size()) {
     ImGui::TextDisabled("No active trace step available.");
@@ -580,198 +627,82 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace &trace,
 
   const StepRecord &step = trace.steps[state.current_step];
 
-  // 1. Narration Card at top of Canvas
-  std::string narration = generateNarrationText(step);
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.16f, 0.25f, 1.0f));
-  ImGui::BeginChild("CanvasNarration", ImVec2(0, 36), true, ImGuiWindowFlags_NoScrollbar);
-  ImGui::TextColored(ImVec4(0.96f, 0.62f, 0.04f, 1.0f), "⚡");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.97f, 0.98f, 0.99f, 1.0f), "%s", narration.c_str());
-  ImGui::EndChild();
-  ImGui::PopStyleColor();
-
-  // 2. Stdout Card height reservation
-  float stdoutH = 80.0f;
-  float canvasDrawH = ImGui::GetContentRegionAvail().y - stdoutH - 8.0f;
-  if (canvasDrawH < 140.0f) canvasDrawH = 140.0f;
-
-  // 3. Render Generic VisualScene via Modular AnimationEngine
   VisualScene scene = TraceVisualAdapter::buildVisualScene(
-      step, state.selected_data_structure, state.animation_progress);
+      step, trace, state.selected_data_structure, state.animation_progress);
 
   ImVec2 canvasOrigin = ImGui::GetCursorScreenPos();
-  ImVec2 canvasSize = ImVec2(ImGui::GetContentRegionAvail().x, canvasDrawH);
+  ImVec2 canvasSize   = ImGui::GetContentRegionAvail();
   ImDrawList *drawList = ImGui::GetWindowDrawList();
 
-  m_animEngine.renderScene(drawList, scene, canvasOrigin, canvasSize, state.animation_progress);
-  ImGui::Dummy(canvasSize); // Advance ImGui cursor past canvas
+  // Render scene with current density mode
+  m_animEngine.renderScene(drawList, scene, canvasOrigin, canvasSize,
+                           state.animation_progress, m_density);
+  ImGui::Dummy(canvasSize);
 
-  // 4. Output Console / Stdout Card
-  ImGui::BeginChild("ConsoleCard", ImVec2(0, 0), true);
-  ImGui::TextColored(ImVec4(0.58f, 0.64f, 0.72f, 1.0f), "TERMINAL STDOUT");
-  ImGui::Separator();
-  if (m_cumulativeStdout.empty()) {
-    ImGui::TextDisabled("(No stdout output recorded up to this step)");
-  } else {
-    if (m_monoFont) ImGui::PushFont(m_monoFont);
-    ImGui::TextUnformatted(m_cumulativeStdout.c_str());
-    if (m_monoFont) ImGui::PopFont();
+  // ── Big-O Complexity Badge (Monospace-First, Concrete Tokens) ─────────────
+  if (!scene.complexity_hint.empty()) {
+    std::string badge = "⏱ Big-O: " + scene.complexity_hint;
+    ImVec2 textSz = ImGui::CalcTextSize(badge.c_str());
+    float padH = 8.0f, padV = 4.0f;
+    float bw = textSz.x + padH * 2.0f;
+    float bh = textSz.y + padV * 2.0f;
+    float bx = canvasOrigin.x + canvasSize.x - bw - 12.0f;
+    float by = canvasOrigin.y + 12.0f;
+
+    // Flat panel step (#2d2d30) with 1px border (#3e3e42)
+    drawList->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh),
+                            IM_COL32(45, 45, 48, 240), 2.0f);
+    drawList->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh),
+                      IM_COL32(62, 62, 66, 255), 2.0f, 0, 1.0f);
+
+    // Semantic accent yellow for complexity class
+    drawList->AddText(ImVec2(bx + padH, by + padV),
+                      IM_COL32(204, 167, 0, 255), badge.c_str());
   }
-  ImGui::EndChild();
 
   ImGui::EndChild();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Drop Sidebar: Select Data Structure to Observe
-// ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::renderDataStructureDropSidebar(const StepRecord &step,
-                                              const ExecutionTrace &trace,
-                                              UIPlaybackState &state) {
-  if (!m_sidebarOpen) return;
-
-  ImGuiViewport *viewport = ImGui::GetMainViewport();
-  float sidebarWidth = 320.0f;
-  float sidebarHeight = viewport->Size.y - 120.0f;
-  ImVec2 sidebarPos(viewport->Pos.x + viewport->Size.x - sidebarWidth - 16.0f,
-                    viewport->Pos.y + 56.0f);
-
-  ImGui::SetNextWindowPos(sidebarPos, ImGuiCond_Always);
-  ImGui::SetNextWindowSize(ImVec2(sidebarWidth, sidebarHeight), ImGuiCond_Always);
-
-  ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                           ImGuiWindowFlags_NoCollapse;
-
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.09f, 0.12f, 0.19f, 1.0f)); // Solid Slate 900
-  ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.25f, 0.35f, 0.50f, 1.0f));   // Solid Border
-
-  if (ImGui::Begin("Select Data Structure", &m_sidebarOpen, flags)) {
-    ImGui::TextColored(ImVec4(0.22f, 0.74f, 0.98f, 1.0f), "OBSERVED DATA STRUCTURE");
-    ImGui::Separator();
-
-    // Auto-Select Button
-    bool isAuto = state.selected_data_structure.empty();
-    if (isAuto) {
-      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.06f, 0.73f, 0.51f, 1.0f));
-    } else {
-      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.24f, 0.36f, 1.0f));
-    }
-    if (ImGui::Button("Auto / Active Scope", ImVec2(-1, 30))) {
-      state.selected_data_structure.clear();
-    }
-    ImGui::PopStyleColor();
-    ImGui::Spacing();
-
-    // Call Stack / Recursion Tree Button
-    bool isCallStack = (state.selected_data_structure == "call_stack");
-    if (isCallStack) {
-      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.06f, 0.73f, 0.51f, 1.0f));
-    } else {
-      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.24f, 0.36f, 1.0f));
-    }
-    if (ImGui::Button("🌳 Call Stack / Recursion Tree", ImVec2(-1, 30))) {
-      state.selected_data_structure = "call_stack";
-    }
-    ImGui::PopStyleColor();
-    ImGui::Spacing();
-
-    // Discover candidates
-    auto candidates = TraceVisualAdapter::discoverDataStructures(step, trace);
-
-    ImGui::TextDisabled("Discovered Variables & Collections (%zu):", candidates.size());
-    ImGui::BeginChild("CandidatesList", ImVec2(0, 0), false);
-
-    for (size_t i = 0; i < candidates.size(); ++i) {
-      const auto &c = candidates[i];
-      bool isSelected = (state.selected_data_structure == c.name);
-
-      ImGui::PushID(static_cast<int>(i));
-
-      if (isSelected) {
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.28f, 0.45f, 1.0f)); // Solid Selected Card
-      } else {
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.16f, 0.25f, 1.0f)); // Solid Card
-      }
-
-      ImGui::BeginChild("CandidateCard", ImVec2(0, 56), true);
-
-      // Label & Kind Tag
-      const char *kindTag = "[VAR]";
-      if (c.kind == VisualNodeKind::ARRAY_CELL) kindTag = "[ARRAY]";
-      else if (c.kind == VisualNodeKind::STRUCT_RECORD) kindTag = "[STRUCT]";
-      else if (c.kind == VisualNodeKind::POINTER_LINK) kindTag = "[PTR]";
-
-      ImGui::TextColored(ImVec4(0.97f, 0.98f, 0.99f, 1.0f), "%s %s", kindTag, c.name.c_str());
-      ImGui::SameLine(ImGui::GetContentRegionAvail().x - 70.0f);
-
-      if (isSelected) {
-        ImGui::TextColored(ImVec4(0.06f, 0.73f, 0.51f, 1.0f), "● ACTIVE");
-      } else if (c.is_active_in_step) {
-        ImGui::TextDisabled("in scope");
-      } else {
-        ImGui::TextDisabled("inactive");
-      }
-
-      // Type & Scope
-      std::string detail = c.type;
-      if (!c.scope_name.empty()) detail += "  |  " + c.scope_name;
-      ImGui::TextDisabled("%s", detail.c_str());
-
-      // Click to select
-      if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(0)) {
-        state.selected_data_structure = c.name;
-      }
-
-      ImGui::EndChild();
-      ImGui::PopStyleColor();
-      ImGui::PopID();
-      ImGui::Spacing();
-    }
-
-    ImGui::EndChild();
-  }
-  ImGui::End();
-  ImGui::PopStyleColor(2);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Bottom Playback Media Dock (Blender / Transport Controls)
+// Bottom Playback Media Dock (Clear shortcuts, no mystery-meat navigation)
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderBottomMediaDock(UIPlaybackState &state) {
-  ImGui::BeginChild("BottomMediaDock", ImVec2(0, 42), true, ImGuiWindowFlags_NoScrollbar);
+  const bool isCompact = (m_density == DensityMode::COMPACT);
+  const float dockH = isCompact ? 34.0f : 42.0f;
+  ImGui::BeginChild("BottomMediaDock", ImVec2(0, dockH), true, ImGuiWindowFlags_NoScrollbar);
 
   // Restart Button
-  if (ImGui::Button("⏮ [R]", ImVec2(52, 26))) {
+  if (ImGui::Button("⏮ [R]", ImVec2(52, isCompact ? 22 : 26))) {
     state.restart = true;
   }
   ImGui::SameLine();
 
   // Step Backward Button
-  if (ImGui::Button("◀ [J]", ImVec2(52, 26))) {
+  if (ImGui::Button("◀ [J]", ImVec2(52, isCompact ? 22 : 26))) {
     state.step_backward = true;
   }
   ImGui::SameLine();
 
-  // Play / Pause Button
-  const char *playPauseLabel = state.is_paused ? "▶ Play [Space]" : "⏸ Pause [Space]";
-  if (state.is_paused) {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 0.80f, 1.0f)); // #007acc
+  // Play / Pause Button with semantic active state
+  const char *playPauseLabel = state.is_paused ? "▶ [Space] Play" : "⏸ [Space] Pause";
+  if (!state.is_paused) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.000f, 0.478f, 0.800f, 0.8f)); // Active focus
   } else {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.96f, 0.62f, 0.04f, 1.0f)); // Amber
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.176f, 0.176f, 0.188f, 1.0f));
   }
-  if (ImGui::Button(playPauseLabel, ImVec2(120, 26))) {
+  if (ImGui::Button(playPauseLabel, ImVec2(isCompact ? 115 : 130, isCompact ? 22 : 26))) {
     state.is_paused = !state.is_paused;
   }
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
   // Step Forward Button
-  if (ImGui::Button("▶ [L]", ImVec2(52, 26))) {
+  if (ImGui::Button("Step ▶ [L]", ImVec2(isCompact ? 72 : 82, isCompact ? 22 : 26))) {
     state.step_forward = true;
   }
   ImGui::SameLine();
 
-  // Speed Selector Buttons
+  // Speed Presets
   ImGui::TextDisabled("Speed:");
   ImGui::SameLine();
   const float speeds[] = {1.5f, 0.8f, 0.35f, 0.1f};
@@ -779,18 +710,18 @@ void UIOverlay::renderBottomMediaDock(UIPlaybackState &state) {
   for (int sIdx = 0; sIdx < 4; ++sIdx) {
     bool isCurrent = std::abs(state.step_duration - speeds[sIdx]) < 0.01f;
     if (isCurrent) {
-      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.48f, 0.80f, 1.0f));
+      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.000f, 0.478f, 0.800f, 0.8f));
     } else {
-      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.20f, 0.20f, 1.0f));
+      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.176f, 0.176f, 0.188f, 1.0f));
     }
-    if (ImGui::Button(speedLabels[sIdx], ImVec2(42, 24))) {
+    if (ImGui::Button(speedLabels[sIdx], ImVec2(38, isCompact ? 22 : 24))) {
       state.step_duration = speeds[sIdx];
     }
     ImGui::PopStyleColor();
     ImGui::SameLine();
   }
 
-  // Timeline Scrubber Slider
+  // Scrubber Slider
   ImGui::SameLine();
   float sliderWidth = ImGui::GetContentRegionAvail().x - 10.0f;
   if (sliderWidth > 80.0f) {
@@ -808,159 +739,119 @@ void UIOverlay::renderBottomMediaDock(UIPlaybackState &state) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// VS Code Bottom Status Bar
+// Command Palette Modal (Ctrl+K / Ctrl+Shift+P)
 // ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::renderBottomStatusBar(const StepRecord &step, const UIPlaybackState &state) {
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.00f, 0.48f, 0.80f, 1.0f)); // VS Code Status Blue (#007acc)
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 3.0f));
-  ImGui::BeginChild("BottomStatusBar", ImVec2(0, 24), false, ImGuiWindowFlags_NoScrollbar);
+struct CommandAction {
+  std::string category;
+  std::string name;
+  std::string shortcut;
+  std::function<void()> execute;
+};
 
-  // Left items
-  ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "main*");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.85f, 0.95f, 1.0f, 1.0f), "|");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.30f, 1.00f, 0.60f, 1.0f), "● DAP: lldb-dap");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.85f, 0.95f, 1.0f, 1.0f), "|");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "ELF x86_64");
-
-  // Right items
-  float rightStart = ImGui::GetWindowWidth() - 500.0f;
-  if (rightStart > 260.0f) {
-    ImGui::SameLine(rightStart);
-  } else {
-    ImGui::SameLine();
-  }
-
-  ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "Step %zu of %zu",
-                     state.total_steps > 0 ? (state.current_step + 1) : 0, state.total_steps);
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.85f, 0.95f, 1.0f, 1.0f), "|");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "Ln %d, Col %d", step.line, step.col > 0 ? step.col : 1);
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.85f, 0.95f, 1.0f, 1.0f), "|");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "UTF-8");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.85f, 0.95f, 1.0f, 1.0f), "|");
-  ImGui::SameLine();
-  ImGui::TextColored(ImVec4(0.00f, 0.90f, 1.00f, 1.0f), "Ctrl+K: Palette");
-
-  ImGui::EndChild();
-  ImGui::PopStyleVar();
-  ImGui::PopStyleColor();
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Command Palette (VS Code Ctrl+K / Ctrl+Shift+P Modal)
-// ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderCommandPalette(const StepRecord &step, const ExecutionTrace &trace, UIPlaybackState &state) {
-  if (!m_cmdPaletteOpen) return;
+  if (!m_commandPaletteOpen) return;
 
   ImGui::OpenPopup("CommandPaletteModal");
 
   ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-  ImGui::SetNextWindowPos(ImVec2(center.x - 270.0f, center.y - 160.0f), ImGuiCond_Appearing);
-  ImGui::SetNextWindowSize(ImVec2(540.0f, 320.0f));
+  ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(ImVec2(540, 320));
 
-  ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
-  ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.15f, 0.15f, 0.16f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.00f, 0.48f, 0.80f, 1.0f));
+  ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                           ImGuiWindowFlags_NoTitleBar;
 
-  if (ImGui::BeginPopupModal("CommandPaletteModal", &m_cmdPaletteOpen, flags)) {
+  if (ImGui::BeginPopupModal("CommandPaletteModal", nullptr, flags)) {
     // Search input
-    ImGui::SetNextItemWidth(-1);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
     if (ImGui::IsWindowAppearing()) {
       ImGui::SetKeyboardFocusHere();
     }
-    ImGui::InputTextWithHint("##PaletteFilter", "Type a command or filter data structures (Esc to close)...", m_cmdFilter, sizeof(m_cmdFilter));
+    ImGui::InputTextWithHint("##CmdFilter", "Type a command or jump to step...", m_commandFilter, sizeof(m_commandFilter));
     ImGui::Separator();
 
-    std::string filterStr = m_cmdFilter;
-    for (char &c : filterStr) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::string query = m_commandFilter;
+    for (char &c : query) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
-    auto matchFilter = [&](const std::string &text) {
-      if (filterStr.empty()) return true;
-      std::string lowerText = text;
-      for (char &c : lowerText) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-      return lowerText.find(filterStr) != std::string::npos;
-    };
+    // Build command registry
+    std::vector<CommandAction> actions;
 
-    ImGui::BeginChild("PaletteItems", ImVec2(0, 0), false);
+    // Transport actions
+    actions.push_back({"Playback", state.is_paused ? "Resume Playback" : "Pause Playback", "Space", [&]() { state.is_paused = !state.is_paused; }});
+    actions.push_back({"Playback", "Step Forward", "L", [&]() { state.step_forward = true; }});
+    actions.push_back({"Playback", "Step Backward", "J", [&]() { state.step_backward = true; }});
+    actions.push_back({"Playback", "Restart to Step 1", "R", [&]() { state.restart = true; }});
 
-    // Command entries
-    if (matchFilter("Step Forward Next Delta (Space / L)")) {
-      if (ImGui::Selectable("▶  Trace: Step Forward [Space / L]")) {
-        state.step_forward = true;
-        m_cmdPaletteOpen = false;
-      }
-    }
-    if (matchFilter("Step Backward Prev Delta (J)")) {
-      if (ImGui::Selectable("◀  Trace: Step Backward [J]")) {
-        state.step_backward = true;
-        m_cmdPaletteOpen = false;
-      }
-    }
-    if (matchFilter("Toggle Play Pause (Space)")) {
-      if (ImGui::Selectable(state.is_paused ? "▶  Trace: Play" : "⏸  Trace: Pause")) {
-        state.is_paused = !state.is_paused;
-        m_cmdPaletteOpen = false;
-      }
-    }
-    if (matchFilter("Reset Execution to main (R)")) {
-      if (ImGui::Selectable("⏮  Trace: Reset to Entry Point [R]")) {
-        state.restart = true;
-        m_cmdPaletteOpen = false;
-      }
-    }
-    if (matchFilter("Toggle Data Structures Sidebar")) {
-      if (ImGui::Selectable("▾  View: Toggle Observed Data Structures Sidebar")) {
-        m_sidebarOpen = !m_sidebarOpen;
-        m_cmdPaletteOpen = false;
-      }
-    }
-    if (matchFilter("Topology: Auto Select from Active Scope")) {
-      if (ImGui::Selectable("✦  Topology: Auto Select Active Scope")) {
-        state.selected_data_structure.clear();
-        m_cmdPaletteOpen = false;
-      }
-    }
-    if (matchFilter("Topology: Call Stack Recursion Tree")) {
-      if (ImGui::Selectable("🌳 Topology: Call Stack / Recursion Tree")) {
-        state.selected_data_structure = "call_stack";
-        m_cmdPaletteOpen = false;
-      }
-    }
+    // View toggles
+    actions.push_back({"View", m_inspectorOpen ? "Close Inspector Drawer" : "Open Inspector Drawer", "I", [&]() { m_inspectorOpen = !m_inspectorOpen; }});
+    actions.push_back({"View", (m_density == DensityMode::COMPACT) ? "Switch to Comfortable Density" : "Switch to Compact Density", "D", [&]() { toggleDensity(); }});
 
-    // Dynamic Variables in scope
+    // Data structure jump targets
     auto candidates = TraceVisualAdapter::discoverDataStructures(step, trace);
+    actions.push_back({"Data Structure", "Observe: Auto / Active Scope", "", [&]() { state.selected_data_structure = ""; }});
+    actions.push_back({"Data Structure", "Observe: Call Stack / Recursion", "", [&]() { state.selected_data_structure = "call_stack"; }});
     for (const auto &c : candidates) {
-      std::string label = "🔍 Observe: " + c.name + " (" + c.type + ")";
-      if (matchFilter(label)) {
-        if (ImGui::Selectable(label.c_str())) {
-          state.selected_data_structure = c.name;
-          m_cmdPaletteOpen = false;
-        }
+      std::string dsName = c.name;
+      actions.push_back({"Data Structure", "Observe: " + c.name + " (" + c.type + ")", "", [&, dsName]() {
+        state.selected_data_structure = dsName;
+      }});
+    }
+
+    // Step jumps
+    if (!trace.steps.empty()) {
+      actions.push_back({"Step", "Jump to First Step (1)", "Home", [&]() { state.scrub_target = 0; state.scrubbed = true; }});
+      actions.push_back({"Step", "Jump to Last Step (" + std::to_string(trace.steps.size()) + ")", "End", [&]() {
+        state.scrub_target = trace.steps.size() - 1;
+        state.scrubbed = true;
+      }});
+    }
+
+    // Filter matching actions
+    std::vector<CommandAction> matches;
+    for (const auto &act : actions) {
+      std::string full = act.category + " " + act.name + " " + act.shortcut;
+      for (char &c : full) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      if (query.empty() || full.find(query) != std::string::npos) {
+        matches.push_back(act);
       }
     }
 
+    // Scrollable matches area
+    ImGui::BeginChild("CmdMatchesList", ImVec2(0, -32), true);
+    for (size_t mi = 0; mi < matches.size(); ++mi) {
+      const auto &cmd = matches[mi];
+      std::string line = "[" + cmd.category + "]  " + cmd.name;
+      if (ImGui::Selectable(line.c_str(), false)) {
+        cmd.execute();
+        m_commandPaletteOpen = false;
+        m_commandFilter[0] = '\0';
+        ImGui::CloseCurrentPopup();
+      }
+      if (!cmd.shortcut.empty()) {
+        ImGui::SameLine(ImGui::GetContentRegionAvail().x - 60.0f);
+        ImGui::TextDisabled("%s", cmd.shortcut.c_str());
+      }
+    }
     ImGui::EndChild();
+
+    // Footer with dismissal instruction
+    ImGui::TextDisabled("Press [Esc] to cancel");
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      m_commandPaletteOpen = false;
+      m_commandFilter[0] = '\0';
+      ImGui::CloseCurrentPopup();
+    }
+
     ImGui::EndPopup();
   }
-
-  ImGui::PopStyleColor(2);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Root UI Dispatcher (3-Pane Architecture)
+// Root UI Dispatcher
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderUI(const ExecutionTrace &trace, UIPlaybackState &state) {
   state.total_steps = trace.steps.size();
 
-  // Accumulate console output up to active step
+  // Accumulate console output
   m_cumulativeStdout.clear();
   for (size_t i = 0; i <= state.current_step && i < trace.steps.size(); ++i) {
     if (!trace.steps[i].stdout_chunk.empty()) {
@@ -970,10 +861,13 @@ void UIOverlay::renderUI(const ExecutionTrace &trace, UIPlaybackState &state) {
 
   // Handle Global Power-User Hotkeys
   ImGuiIO &io = ImGui::GetIO();
-  if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K)) {
-    m_cmdPaletteOpen = !m_cmdPaletteOpen;
-  }
-  if (!m_cmdPaletteOpen && !io.WantTextInput) {
+  if (!io.WantTextInput) {
+    // Command Palette hotkey: Ctrl+K or Ctrl+Shift+P
+    bool ctrlPressed = io.KeyCtrl;
+    if ((ctrlPressed && ImGui::IsKeyPressed(ImGuiKey_K)) ||
+        (ctrlPressed && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_P))) {
+      m_commandPaletteOpen = !m_commandPaletteOpen;
+    }
     if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
       state.is_paused = !state.is_paused;
     }
@@ -985,6 +879,12 @@ void UIOverlay::renderUI(const ExecutionTrace &trace, UIPlaybackState &state) {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_R)) {
       state.restart = true;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_I)) {
+      m_inspectorOpen = !m_inspectorOpen;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_D)) {
+      toggleDensity();
     }
   }
 
@@ -1004,38 +904,31 @@ void UIOverlay::renderUI(const ExecutionTrace &trace, UIPlaybackState &state) {
   const StepRecord &currentStep =
       trace.steps.empty() ? emptyStep : trace.steps[state.current_step];
 
-  // 1. Top Navbar
-  renderTopNavbar(currentStep, state);
+  // 1. Top Control Strip
+  renderTopControlBar(currentStep, trace, state);
 
-  // 2. Three Panes Layout (reserving space for media dock + VS Code status bar)
-  float totalHeight = ImGui::GetContentRegionAvail().y - 42.0f - 24.0f - 8.0f;
+  // 2. Main Workspace Layout
+  const bool isCompact = (m_density == DensityMode::COMPACT);
+  const float dockH = isCompact ? 34.0f : 42.0f;
+  float totalHeight = ImGui::GetContentRegionAvail().y - dockH - (isCompact ? 4.0f : 6.0f);
   float totalWidth  = ImGui::GetContentRegionAvail().x;
 
-  float codeWidth   = std::max(280.0f, totalWidth * 0.32f); // Pane 1: 32%
-  float stackWidth  = std::max(220.0f, totalWidth * 0.24f); // Pane 2: 24%
-  float canvasWidth = totalWidth - codeWidth - stackWidth - 16.0f; // Pane 3: 44%
+  float inspectorWidth = isCompact ? 300.0f : 340.0f;
+  float canvasWidth = m_inspectorOpen ? (totalWidth - inspectorWidth - (isCompact ? 6.0f : 8.0f)) : totalWidth;
 
-  // PANE 1: Code Executing
-  renderCodeExecutingPane(currentStep.line, codeWidth, totalHeight);
-  ImGui::SameLine();
-
-  // PANE 2: Stack Trace
-  renderStackTracePane(currentStep, stackWidth, totalHeight);
-  ImGui::SameLine();
-
-  // PANE 3: Animation Canvas (Modular, Data-Structure Agnostic)
+  // HERO ANIMATION CANVAS
   renderAnimationCanvasPane(trace, state, canvasWidth, totalHeight);
 
-  // Drop Sidebar (if open)
-  renderDataStructureDropSidebar(currentStep, trace, state);
+  // OPTIONAL COLLAPSIBLE INSPECTOR DRAWER
+  if (m_inspectorOpen) {
+    ImGui::SameLine();
+    renderInspectorDrawer(currentStep, inspectorWidth, totalHeight);
+  }
 
-  // Bottom Media Dock (Blender / Transport Controls)
+  // 3. Bottom Playback Media Dock
   renderBottomMediaDock(state);
 
-  // VS Code Bottom Status Bar
-  renderBottomStatusBar(currentStep, state);
-
-  // Command Palette Modal (Ctrl+K)
+  // 4. Command Palette (when active)
   renderCommandPalette(currentStep, trace, state);
 
   ImGui::End();

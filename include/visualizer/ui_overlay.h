@@ -20,7 +20,7 @@ struct UIPlaybackState {
 
   float animation_progress = 1.0f; // 0.0f to 1.0f within active step transition
   float transition_timer = 0.0f;
-  float transition_duration = 0.35f;
+  float transition_duration = 0.12f; // Fast, crisp transition (< 150ms)
   bool in_transition = false;
 
   bool step_forward = false;
@@ -46,28 +46,31 @@ public:
   void drawFrame(vk::CommandBuffer cmd);
   void onResize(uint32_t width, uint32_t height);
 
+  void toggleDensity() {
+    m_density = (m_density == DensityMode::COMPACT) ? DensityMode::COMFORTABLE : DensityMode::COMPACT;
+    applyDensityStyles();
+  }
+
+  DensityMode getDensity() const { return m_density; }
+
 private:
   void applyModernWebTheme();
+  void applyDensityStyles();
   void loadSourceFile(const std::string &path);
 
-  // Top navigation bar
-  void renderTopNavbar(const StepRecord &step, const UIPlaybackState &state);
+  // Minimal top control strip
+  void renderTopControlBar(const StepRecord &step, const ExecutionTrace &trace, UIPlaybackState &state);
 
-  // The 3 Panes
-  void renderCodeExecutingPane(int currentLine, float width, float height);
-  void renderStackTracePane(const StepRecord &step, float width, float height);
+  // Hero Animation Canvas (occupies full width or main pane)
   void renderAnimationCanvasPane(const ExecutionTrace &trace, const UIPlaybackState &state, float width, float height);
 
-  // Drop Sidebar for data structure selection
-  void renderDataStructureDropSidebar(const StepRecord &step, const ExecutionTrace &trace, UIPlaybackState &state);
+  // Optional Collapsible Inspector Drawer (Variables, Call Stack, Code Peek, Stdout)
+  void renderInspectorDrawer(const StepRecord &step, float width, float height);
 
   // Bottom playback media player dock
   void renderBottomMediaDock(UIPlaybackState &state);
 
-  // VS Code style bottom status bar
-  void renderBottomStatusBar(const StepRecord &step, const UIPlaybackState &state);
-
-  // Command Palette (Ctrl+K / Ctrl+Shift+P)
+  // Command Palette modal (Ctrl+K / Ctrl+Shift+P)
   void renderCommandPalette(const StepRecord &step, const ExecutionTrace &trace, UIPlaybackState &state);
 
   std::string generateNarrationText(const StepRecord &step);
@@ -78,19 +81,23 @@ private:
 
   std::string m_sourcePath;
   std::vector<std::string> m_sourceLines;
-  int m_lastActiveLine = -1;
+  ImFont *m_uiFont = nullptr;
   ImFont *m_monoFont = nullptr;
+  ImFont *m_monoFontSmall = nullptr;
   std::string m_cumulativeStdout;
 
   // Modular animation engine
   AnimationEngine m_animEngine;
 
-  // Drop sidebar toggle state
-  bool m_sidebarOpen = false;
+  // Density Mode (Compact vs Comfortable)
+  DensityMode m_density = DensityMode::COMFORTABLE;
+
+  // Collapsible inspector drawer toggle state
+  bool m_inspectorOpen = false;
 
   // Command Palette state
-  bool m_cmdPaletteOpen = false;
-  char m_cmdFilter[128] = "";
+  bool m_commandPaletteOpen = false;
+  char m_commandFilter[128] = {0};
 };
 
 #endif // UI_OVERLAY_H

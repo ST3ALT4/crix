@@ -2,17 +2,43 @@
 #include <fstream>
 #include <stdexcept>
 #include <iostream>
+#include <unistd.h>
 
 static std::vector<char> readFile(const std::string &filename) {
-  std::ifstream file(filename, std::ios::ate | std::ios::binary);
-  if (!file.is_open()) {
-    throw std::runtime_error("Failed to open file: " + filename);
+  std::vector<std::string> candidates = {
+      filename,
+      "build/" + filename,
+  };
+
+  // Resolve relative to running binary via /proc/self/exe
+  char exePath[1024] = {0};
+  ssize_t len = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+  if (len > 0) {
+    std::string exeDir(exePath, len);
+    size_t lastSlash = exeDir.find_last_of('/');
+    if (lastSlash != std::string::npos) {
+      exeDir = exeDir.substr(0, lastSlash);
+      candidates.push_back(exeDir + "/" + filename);
+      candidates.push_back(exeDir + "/../" + filename);
+      size_t slash = filename.find_last_of("/\\");
+      std::string base = (slash != std::string::npos) ? filename.substr(slash + 1) : filename;
+      candidates.push_back(exeDir + "/shaders/" + base);
+      candidates.push_back(exeDir + "/../shaders/" + base);
+    }
   }
-  size_t fileSize = (size_t)file.tellg();
-  std::vector<char> buffer(fileSize);
-  file.seekg(0);
-  file.read(buffer.data(), fileSize);
-  return buffer;
+
+  for (const auto &path : candidates) {
+    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    if (file.is_open()) {
+      size_t fileSize = (size_t)file.tellg();
+      std::vector<char> buffer(fileSize);
+      file.seekg(0);
+      file.read(buffer.data(), fileSize);
+      return buffer;
+    }
+  }
+
+  throw std::runtime_error("Failed to open file: " + filename);
 }
 
 VulkanPipeline::VulkanPipeline(vk::Device device, vk::Extent2D extent, vk::Format format,

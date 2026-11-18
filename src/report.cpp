@@ -1,6 +1,9 @@
 #include "report.h"
 #include "trace_model.h"
 #include "lsp_analyzer.h"
+#include "complexity_estimator.h"
+#include "topology_detector.h"
+#include "var_scorer.h"
 
 #include <iostream>
 #include <fstream>
@@ -181,9 +184,23 @@ void report_summary_table(const ExecutionTrace& trace, const std::string& filepa
     }
   }
 
+  std::string bestVar = "";
+  if (!trace.steps.empty()) {
+    bestVar = VarScorer::best(trace.steps.back(), trace);
+  }
+  ComplexityHint cx = ComplexityEstimator::estimate(trace, bestVar);
+  TopologyGraph g;
+  if (!trace.steps.empty()) {
+    g = TopologyDetector::discover(trace.steps.back(), trace, bestVar);
+  }
+
   std::printf("\n======================================================================\n");
   std::printf("  CRIX — Runtime Variable Summary\n");
-  std::printf("  File: %s | Variables: %zu\n", filepath.c_str(), snap.size());
+  std::printf("  File: %s | Steps: %zu | Variables: %zu\n", filepath.c_str(), trace.steps.size(), snap.size());
+  std::printf("  Estimated Complexity: %s (%s)\n", cx.big_o.c_str(), cx.reasoning.c_str());
+  if (!g.description.empty()) {
+    std::printf("  Primary DSA Topology: %s\n", g.description.c_str());
+  }
   std::printf("======================================================================\n\n");
 
   if (has_scope) {
@@ -231,10 +248,17 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
   const auto  snap = final_variable_snapshot(trace);
   const auto& last = trace.steps.back();
 
+  std::string bestVar = VarScorer::best(last, trace);
+  ComplexityHint cx = ComplexityEstimator::estimate(trace, bestVar);
+  TopologyGraph g = TopologyDetector::discover(last, trace, bestVar);
+
   std::printf("{\n  \"file\": ");
   json_str(filepath);
   std::printf(",\n  \"mode\": \"trace-summary\",\n");
   std::printf("  \"total_steps\": %zu,\n", trace.steps.size());
+  std::printf("  \"complexity\": "); json_str(cx.big_o); std::printf(",\n");
+  std::printf("  \"complexity_reason\": "); json_str(cx.reasoning); std::printf(",\n");
+  std::printf("  \"primary_topology\": "); json_str(g.description); std::printf(",\n");
   std::printf("  \"variable_count\": %zu,\n", snap.size());
   std::printf("  \"variables\": [\n");
 

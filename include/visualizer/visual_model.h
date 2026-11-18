@@ -1,10 +1,10 @@
 #ifndef VISUAL_MODEL_H
 #define VISUAL_MODEL_H
 
+#include "topology_detector.h"
 #include <cstdint>
 #include <string>
 #include <vector>
-#include "visualizer/topology_detector.h"
 
 // Generic node kinds supported by the modular visualizer
 enum class VisualNodeKind {
@@ -51,6 +51,9 @@ struct VisualScene {
   std::vector<VisualNode> nodes;
   std::vector<VisualPointer> pointers;
   bool is_empty = true;
+
+  // Heuristic Big-O complexity badge, e.g. "O(n²)" — from ComplexityEstimator
+  std::string complexity_hint;
 };
 
 #endif // VISUAL_MODEL_H

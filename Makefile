@@ -10,14 +10,18 @@ LDFLAGS  = $(shell llvm-config --ldflags) \
 
 SLANGC   = /opt/slang/bin/slangc
 
+BUILD_DIR = build
+
 SRC = src/main.cpp \
       src/lsp_analyzer.cpp \
       src/report.cpp \
       src/runtime_analyze.cpp \
       src/compiler_helper.cpp \
       src/trace_model.cpp \
+      src/var_scorer.cpp \
+      src/complexity_estimator.cpp \
       src/visualizer/anim_engine.cpp \
-      src/visualizer/topology_detector.cpp \
+      src/topology_detector.cpp \
       src/visualizer/trace_visual_adapter.cpp \
       src/visualizer/vk_context.cpp \
       src/visualizer/vk_pipeline.cpp \
@@ -27,29 +31,52 @@ SRC = src/main.cpp \
       src/visualizer/imgui/imgui_impl_sdl3.cpp \
       src/visualizer/imgui/imgui_impl_vulkan.cpp
 
-OBJ = $(SRC:.cpp=.o)
-OUT = crix
+# Mirror source tree under build/
+OBJ = $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(SRC))
+OUT = $(BUILD_DIR)/crix
 
 SHADERS_SLANG = shaders/bar_visualizer.slang
-SHADERS_SPV = shaders/bar_visualizer.vert.spv shaders/bar_visualizer.frag.spv
+SHADERS_SPV   = $(BUILD_DIR)/shaders/bar_visualizer.vert.spv \
+                $(BUILD_DIR)/shaders/bar_visualizer.frag.spv
 
-all: shaders $(OUT)
+# Collect every subdirectory that will hold .o or .spv files
+OBJ_DIRS = $(sort $(dir $(OBJ)) $(BUILD_DIR)/shaders)
+
+# ── Top-level targets ──────────────────────────────────────────────────────────
+
+all: $(OBJ_DIRS) shaders $(OUT)
 
 shaders: $(SHADERS_SPV)
 
-shaders/bar_visualizer.vert.spv: shaders/bar_visualizer.slang
-	$(SLANGC) $< -target spirv -entry vertexMain -stage vertex -o $@
+# ── Create output directories ──────────────────────────────────────────────────
 
-shaders/bar_visualizer.frag.spv: shaders/bar_visualizer.slang
+$(OBJ_DIRS):
+	mkdir -p $@
+
+# ── Shader compilation ─────────────────────────────────────────────────────────
+
+$(BUILD_DIR)/shaders/bar_visualizer.vert.spv: $(SHADERS_SLANG) | $(BUILD_DIR)/shaders
+	$(SLANGC) $< -target spirv -entry vertexMain -stage vertex -o $@
+	cp $@ shaders/bar_visualizer.vert.spv
+
+$(BUILD_DIR)/shaders/bar_visualizer.frag.spv: $(SHADERS_SLANG) | $(BUILD_DIR)/shaders
 	$(SLANGC) $< -target spirv -entry fragmentMain -stage fragment -o $@
+	cp $@ shaders/bar_visualizer.frag.spv
+
+# ── Link ───────────────────────────────────────────────────────────────────────
 
 $(OUT): $(OBJ)
 	$(CXX) $(OBJ) -o $@ $(LDFLAGS)
+	@echo "Built: $@"
 
-%.o: %.cpp
+# ── Compile (pattern rule, mirroring src tree) ─────────────────────────────────
+
+$(BUILD_DIR)/%.o: %.cpp | $(OBJ_DIRS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+# ── Utility ────────────────────────────────────────────────────────────────────
+
 clean:
-	rm -f $(OBJ) $(OUT) shaders/*.spv
+	rm -rf $(BUILD_DIR)
 
 .PHONY: all clean shaders

@@ -3,6 +3,7 @@
 
 #include "trace_model.h"
 #include "visualizer/visual_model.h"
+#include "topology_detector.h"
 #include <string>
 #include <vector>
 
@@ -12,6 +13,8 @@ struct DataStructureCandidate {
   std::string type;
   std::string scope_name;
   VisualNodeKind kind;
+  DSATopology topology = DSATopology::GENERIC_SCALAR; // inferred topology
+  int score = 0;          // VarScorer ranking score (higher = better candidate)
   size_t element_count = 0;
   bool is_active_in_step = false;
 };
@@ -19,12 +22,15 @@ struct DataStructureCandidate {
 // Bridge adapter: translates CRIX-specific execution step records into generic VisualScenes
 class TraceVisualAdapter {
 public:
-  // Convert a CRIX StepRecord into an independent, modular VisualScene
+  // Convert a CRIX StepRecord into an independent, modular VisualScene.
+  // The ExecutionTrace is used for VarScorer ranking and ComplexityEstimator.
   static VisualScene buildVisualScene(const StepRecord &step,
+                                      const ExecutionTrace &trace,
                                       const std::string &targetVarName,
                                       float animationProgress);
 
-  // Discover all variables / data structures available in the current step
+  // Discover all variables / data structures available in the current step,
+  // sorted by VarScorer rank (best candidates first).
   static std::vector<DataStructureCandidate>
   discoverDataStructures(const StepRecord &step, const ExecutionTrace &trace);
 };

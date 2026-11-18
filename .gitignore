@@ -1,4 +1,6 @@
 *.o
+*.spv
 crix
+build/
 compile_commands.json
 .cache/

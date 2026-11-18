@@ -50,15 +50,21 @@ VSOutput vertexMain(VSInput input, uint instanceID : SV_InstanceID) {
 float4 fragmentMain(VSOutput input) : SV_Target {
     float4 baseColor = input.color;
 
-    // Subtle edge border effect
-    float2 border = smoothstep(float2(0.0, 0.0), float2(0.05, 0.05), input.uv) *
-                    smoothstep(float2(0.0, 0.0), float2(0.05, 0.05), float2(1.0, 1.0) - input.uv);
-    float edgeFactor = border.x * border.y;
-
     if (input.isMutated > 0.5) {
-        // Highlight pulse effect when element is mutated/swapped
-        baseColor.rgb = lerp(baseColor.rgb, float3(1.0, 0.3, 0.2), 0.6);
+        // Solid mutation highlight (Rose 500)
+        baseColor = float4(0.957, 0.247, 0.369, 1.0);
     }
 
-    return float4(baseColor.rgb * (0.8 + 0.2 * edgeFactor), baseColor.a);
+    // Crisp 1px solid border (no gradients)
+    bool isBorder = (input.uv.x < 0.03 || input.uv.x > 0.97 ||
+                     input.uv.y < 0.03 || input.uv.y > 0.97);
+
+    if (isBorder) {
+        float4 borderColor = (input.isMutated > 0.5)
+            ? float4(0.996, 0.447, 0.541, 1.0)  // Rose 400
+            : float4(0.278, 0.333, 0.412, 1.0); // Slate 600
+        return borderColor;
+    }
+
+    return baseColor;
 }
