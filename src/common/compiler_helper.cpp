@@ -1,21 +1,25 @@
 #include "compiler_helper.h"
-#include <unistd.h>
-#include <sys/stat.h>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
-#include <cstdlib>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static bool is_elf_file(const std::string &path) {
   std::ifstream f(path, std::ios::binary);
-  if (!f.is_open()) return false;
+  if (!f.is_open())
+    return false;
   char magic[4] = {0};
   f.read(magic, 4);
-  return (magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F');
+  return (magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' &&
+          magic[3] == 'F');
 }
 
 static bool ends_with(const std::string &str, const std::string &suffix) {
-  if (str.length() < suffix.length()) return false;
-  return str.compare(str.length() - suffix.length(), suffix.length(), suffix) == 0;
+  if (str.length() < suffix.length())
+    return false;
+  return str.compare(str.length() - suffix.length(), suffix.length(), suffix) ==
+         0;
 }
 
 void CompiledTarget::cleanup() {
@@ -25,7 +29,9 @@ void CompiledTarget::cleanup() {
   }
 }
 
-CompiledTarget prepare_target(const std::string &input_path, const std::vector<std::string> &extra_compile_flags) {
+CompiledTarget
+prepare_target(const std::string &input_path,
+               const std::vector<std::string> &extra_compile_flags) {
   CompiledTarget target;
   target.source_path = input_path;
 
@@ -49,7 +55,8 @@ CompiledTarget prepare_target(const std::string &input_path, const std::vector<s
   std::string compiler;
   if (ends_with(input_path, ".c")) {
     compiler = "clang";
-  } else if (ends_with(input_path, ".cpp") || ends_with(input_path, ".cc") || ends_with(input_path, ".cxx")) {
+  } else if (ends_with(input_path, ".cpp") || ends_with(input_path, ".cc") ||
+             ends_with(input_path, ".cxx")) {
     compiler = "clang++";
   } else {
     // Attempt clang by default
@@ -66,7 +73,8 @@ CompiledTarget prepare_target(const std::string &input_path, const std::vector<s
   close(fd);
 
   std::string out_bin = temp_template;
-  std::string cmd = compiler + " -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
+  std::string cmd = compiler + " -g -O0 -fno-omit-frame-pointer \"" +
+                    input_path + "\" -o \"" + out_bin + "\"";
   for (const auto &flag : extra_compile_flags) {
     cmd += " " + flag;
   }

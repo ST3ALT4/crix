@@ -1,5 +1,5 @@
 CXX      = clang++
-CXXFLAGS = -g -std=c++17 -I./include -I./include/visualizer/imgui -I/usr/include -Wall -Wextra -fexceptions \
+CXXFLAGS = -g -std=c++17 -I./include -I./include/common -I./include/static -I./include/runtime -I./include/visualizer -I./include/visualizer/imgui -I./include/report -I/usr/include -Wall -Wextra -fexceptions \
            $(shell llvm-config --cxxflags | sed 's/-fno-exceptions//g') \
            $(shell pkg-config --cflags libdw 2>/dev/null) \
            $(shell pkg-config --cflags vulkan sdl3 2>/dev/null)
@@ -13,15 +13,16 @@ SLANGC   = /opt/slang/bin/slangc
 BUILD_DIR = build
 
 SRC = src/main.cpp \
-      src/lsp_analyzer.cpp \
-      src/report.cpp \
-      src/runtime_analyze.cpp \
-      src/compiler_helper.cpp \
-      src/trace_model.cpp \
-      src/var_scorer.cpp \
-      src/complexity_estimator.cpp \
+      src/common/compiler_helper.cpp \
+      src/common/trace_model.cpp \
+      src/static/lsp_analyzer.cpp \
+      src/static/lsif_analyzer.cpp \
+      src/runtime/runtime_analyze.cpp \
+      src/runtime/var_scorer.cpp \
+      src/runtime/complexity_estimator.cpp \
+      src/runtime/topology_detector.cpp \
+      src/report/report.cpp \
       src/visualizer/anim_engine.cpp \
-      src/topology_detector.cpp \
       src/visualizer/trace_visual_adapter.cpp \
       src/visualizer/vk_context.cpp \
       src/visualizer/vk_pipeline.cpp \

@@ -1,6 +1,0 @@
-#ifndef VISUALIZER_TOPOLOGY_DETECTOR_H
-#define VISUALIZER_TOPOLOGY_DETECTOR_H
-
-#include "../topology_detector.h"
-
-#endif // VISUALIZER_TOPOLOGY_DETECTOR_H
