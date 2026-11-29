@@ -61,6 +61,12 @@ public:
   static TopologyGraph discover(const StepRecord &step,
                                 const ExecutionTrace &trace,
                                 const std::string &targetVarName);
+
+  // Layout nodes and edges for the target variable according to specified/inferred topology
+  static TopologyGraph buildGraph(const StepRecord &step,
+                                  const ExecutionTrace &trace,
+                                  const std::string &targetVarName,
+                                  DSATopology topology);
 };
 
 #endif // TOPOLOGY_DETECTOR_H

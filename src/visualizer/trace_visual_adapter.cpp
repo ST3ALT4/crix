@@ -1,6 +1,7 @@
 #include "visualizer/trace_visual_adapter.h"
 #include "complexity_estimator.h"
 #include "var_scorer.h"
+#include "runtime/topology_inferrer.h"
 #include <algorithm>
 #include <unordered_set>
 
@@ -45,7 +46,7 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
   scene.title     = varName;
   scene.type_name = val.type_name;
   scene.is_empty  = false;
-  scene.graph     = TopologyDetector::discover(step, trace, resolvedName);
+  scene.graph     = TopologyInferrer::infer(step, trace, resolvedName);
 
   // ── Complexity hint (computed once per scene from full trace) ─────────────
   ComplexityHint cx = ComplexityEstimator::estimate(trace, varName);

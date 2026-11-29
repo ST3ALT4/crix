@@ -5,6 +5,7 @@
 #include <vector>
 #include <unordered_map>
 #include <memory>
+#include "graph_snapshot.h"
 
 enum class ValueKind {
   PRIMITIVE,
@@ -59,6 +60,9 @@ struct StepRecord {
   // LSP-sourced annotations (populated by annotate_trace() if LSP ran)
   std::unordered_map<std::string, std::string> var_scope_names;  // varname → scope
   std::unordered_map<std::string, int>         var_symbol_kinds; // varname → LspSymbolKind int
+
+  // Model-guided topology and graph snapshots
+  std::vector<GraphSnapshot> snapshots;
 };
 
 struct ExecutionTrace {

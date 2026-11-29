@@ -219,6 +219,36 @@ std::string ExecutionTrace::to_json(bool pretty) const {
       }
       ss << "}";
     }
+
+    // Snapshots (only emitted when present)
+    if (!s.snapshots.empty()) {
+      ss << ",\n      \"snapshots\": [\n";
+      for (size_t sn_idx = 0; sn_idx < s.snapshots.size(); ++sn_idx) {
+        const auto &sn = s.snapshots[sn_idx];
+        ss << "        {\n";
+        ss << "          \"name\": \"" << escape_json(sn.structure_name) << "\",\n";
+        ss << "          \"topology\": \"" << escape_json(sn.topology) << "\",\n";
+        ss << "          \"nodes\": [";
+        for (size_t n_idx = 0; n_idx < sn.nodes.size(); ++n_idx) {
+          const auto &n = sn.nodes[n_idx];
+          if (n_idx > 0) ss << ", ";
+          ss << "{\"id\": \"" << escape_json(n.id) << "\", \"value\": \"" << escape_json(n.value)
+             << "\", \"is_new\": " << (n.is_new ? "true" : "false")
+             << ", \"is_modified\": " << (n.is_modified ? "true" : "false") << "}";
+        }
+        ss << "],\n";
+        ss << "          \"edges\": [";
+        for (size_t e_idx = 0; e_idx < sn.edges.size(); ++e_idx) {
+          const auto &e = sn.edges[e_idx];
+          if (e_idx > 0) ss << ", ";
+          ss << "{\"from\": \"" << escape_json(e.from_id) << "\", \"to\": \"" << escape_json(e.to_id)
+             << "\", \"label\": \"" << escape_json(e.label) << "\"}";
+        }
+        ss << "]\n";
+        ss << "        }" << (sn_idx + 1 < s.snapshots.size() ? "," : "") << "\n";
+      }
+      ss << "      ]";
+    }
     ss << "\n";
     ss << "    }" << (i + 1 < steps.size() ? "," : "") << "\n";
   }

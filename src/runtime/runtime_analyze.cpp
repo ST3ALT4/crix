@@ -1,5 +1,6 @@
 #include "runtime_analyze.h"
 #include "trace_model.h"
+#include "runtime/graph_snapshotter.h"
 
 #include <dap/dap.h>
 #include <dap/io.h>
@@ -45,16 +46,45 @@ static std::string get_basename(const std::string &path) {
   return path.substr(idx + 1);
 }
 
+static bool is_null_or_error_address(const std::string& val) {
+  if (val.empty()) return true;
+  if (val == "0x0" || val == "0x0000000000000000" || val == "NULL" ||
+      val == "nullptr" || val == "nil" || val == "None") return true;
+  if (val.find("error:") != std::string::npos) return true;
+  return false;
+}
+
 static RuntimeValue parse_variable(
     dap::Session *session,
     const dap::Variable &var,
+    std::unordered_set<int64_t> &visited_refs,
+    int &nodes_budget,
     int depth = 0,
-    int max_depth = 2) {
+    const std::string &parent_type = "") {
   RuntimeValue rv;
   rv.type_name = var.type.value("");
   rv.raw_value = var.value;
 
-  if (var.variablesReference > 0 && depth < max_depth) {
+  if (is_null_or_error_address(rv.raw_value) && rv.type_name.find('*') != std::string::npos) {
+    rv.kind = ValueKind::POINTER;
+    return rv;
+  }
+
+  // Dynamic Structure-Aware Expansion:
+  // 1. Regular scope variables expand up to depth 2.
+  // 2. Self-referential or pointer-connected structures (trees, lists) dynamically
+  //    continue expanding as long as nodes_budget > 0 and unvisited.
+  bool same_type_chain = (!parent_type.empty() && !rv.type_name.empty() &&
+                          (rv.type_name == parent_type ||
+                           rv.type_name.find(parent_type) != std::string::npos ||
+                           parent_type.find(rv.type_name) != std::string::npos));
+  bool can_expand = (depth < 2) || (same_type_chain && nodes_budget > 0);
+
+  if (var.variablesReference > 0 && can_expand &&
+      visited_refs.find(var.variablesReference) == visited_refs.end()) {
+    visited_refs.insert(var.variablesReference);
+    nodes_budget--;
+
     dap::VariablesRequest child_req;
     child_req.variablesReference = var.variablesReference;
     auto child_future = session->send(child_req);
@@ -67,15 +97,21 @@ static RuntimeValue parse_variable(
         is_array = true;
       }
 
+      std::string current_base_type = rv.type_name;
+      size_t star = current_base_type.find('*');
+      if (star != std::string::npos) current_base_type = current_base_type.substr(0, star);
+      while (!current_base_type.empty() && (current_base_type.back() == ' ' || current_base_type.back() == '*'))
+        current_base_type.pop_back();
+
       if (is_array) {
         rv.kind = ValueKind::ARRAY;
         for (const auto &c : child_res.response.variables) {
-          rv.elements.push_back(parse_variable(session, c, depth + 1, max_depth));
+          rv.elements.push_back(parse_variable(session, c, visited_refs, nodes_budget, depth + 1, current_base_type));
         }
       } else {
         rv.kind = ValueKind::STRUCT;
         for (const auto &c : child_res.response.variables) {
-          rv.fields.push_back({c.name, parse_variable(session, c, depth + 1, max_depth)});
+          rv.fields.push_back({c.name, parse_variable(session, c, visited_refs, nodes_budget, depth + 1, current_base_type)});
         }
       }
       return rv;
@@ -323,7 +359,9 @@ RuntimeResult runtime_analyze_dap(
               auto vr_res = session->send(vr).get();
               if (!vr_res.error) {
                 for (const auto &v : vr_res.response.variables) {
-                  RuntimeValue rv = parse_variable(session.get(), v, 0, 2);
+                  std::unordered_set<int64_t> visited_refs;
+                  int nodes_budget = 128;
+                  RuntimeValue rv = parse_variable(session.get(), v, visited_refs, nodes_budget, 0, "");
                   sfi.variables.push_back({v.name, rv});
 
                   // Include in record.variables (top frame takes precedence)
@@ -338,6 +376,16 @@ RuntimeResult runtime_analyze_dap(
         }
       }
       record.call_stack.push_back(sfi);
+    }
+
+    // Capture dynamic graph snapshots if track_spec is provided
+    if (config.track_spec.has_value()) {
+      std::vector<GraphSnapshot> prev_snaps;
+      if (!result.trace.steps.empty()) {
+        prev_snaps = result.trace.steps.back().snapshots;
+      }
+      record.snapshots = GraphSnapshotter::capture(
+          session.get(), top.id, *config.track_spec, prev_snaps);
     }
 
     // Compute deltas from previous step

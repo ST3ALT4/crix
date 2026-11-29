@@ -1,0 +1,9 @@
+{
+  "language": "cpp",
+  "function_name": "maxDepth",
+  "return_type": "int",
+  "inputs": [
+    { "name": "val", "type": "int", "value": "50" }
+  ],
+  "code": "int maxDepth(int val) {\n    struct Node {\n        int v;\n        Node* left;\n        Node* right;\n        Node(int x) : v(x), left(nullptr), right(nullptr) {}\n    };\n    Node* root = new Node(val);\n    root->left = new Node(25);\n    root->right = new Node(75);\n    int depth = 2;\n    delete root->left;\n    delete root->right;\n    delete root;\n    return depth;\n}"
+}

@@ -1,0 +1,14 @@
+{
+  "structures": [
+    {
+      "name": "data",
+      "type": "array",
+      "root": "data"
+    }
+  ],
+  "variables": [
+    { "name": "i", "role": "outer_index" },
+    { "name": "j", "role": "comparison_cursor" },
+    { "name": "temp", "role": "swap_scratch" }
+  ]
+}

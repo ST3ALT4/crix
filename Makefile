@@ -15,12 +15,18 @@ BUILD_DIR = build
 SRC = src/main.cpp \
       src/common/compiler_helper.cpp \
       src/common/trace_model.cpp \
+      src/common/track_spec.cpp \
+      src/common/graph_snapshot.cpp \
       src/static/lsp_analyzer.cpp \
       src/static/lsif_analyzer.cpp \
       src/runtime/runtime_analyze.cpp \
+      src/runtime/graph_snapshotter.cpp \
       src/runtime/var_scorer.cpp \
       src/runtime/complexity_estimator.cpp \
       src/runtime/topology_detector.cpp \
+      src/runtime/behavior_analyzer.cpp \
+      src/runtime/topology_inferrer.cpp \
+      src/runtime/harness_generator.cpp \
       src/report/report.cpp \
       src/visualizer/anim_engine.cpp \
       src/visualizer/trace_visual_adapter.cpp \
@@ -29,6 +35,7 @@ SRC = src/main.cpp \
       src/visualizer/scene_renderer.cpp \
       src/visualizer/visualizer_app.cpp \
       src/visualizer/ui_overlay.cpp \
+      src/visualizer/ui_overlay_arena.cpp \
       src/visualizer/imgui/imgui_impl_sdl3.cpp \
       src/visualizer/imgui/imgui_impl_vulkan.cpp
 
@@ -57,12 +64,22 @@ $(OBJ_DIRS):
 # ── Shader compilation ─────────────────────────────────────────────────────────
 
 $(BUILD_DIR)/shaders/bar_visualizer.vert.spv: $(SHADERS_SLANG) | $(BUILD_DIR)/shaders
-	$(SLANGC) $< -target spirv -entry vertexMain -stage vertex -o $@
-	cp $@ shaders/bar_visualizer.vert.spv
+	@if [ -x "$(SLANGC)" ]; then \
+		$(SLANGC) $< -target spirv -entry vertexMain -stage vertex -o $@ && cp $@ shaders/bar_visualizer.vert.spv; \
+	elif [ -f shaders/bar_visualizer.vert.spv ]; then \
+		cp shaders/bar_visualizer.vert.spv $@; \
+	else \
+		echo "Error: slangc not found and no precompiled shader present"; exit 1; \
+	fi
 
 $(BUILD_DIR)/shaders/bar_visualizer.frag.spv: $(SHADERS_SLANG) | $(BUILD_DIR)/shaders
-	$(SLANGC) $< -target spirv -entry fragmentMain -stage fragment -o $@
-	cp $@ shaders/bar_visualizer.frag.spv
+	@if [ -x "$(SLANGC)" ]; then \
+		$(SLANGC) $< -target spirv -entry fragmentMain -stage fragment -o $@ && cp $@ shaders/bar_visualizer.frag.spv; \
+	elif [ -f shaders/bar_visualizer.frag.spv ]; then \
+		cp shaders/bar_visualizer.frag.spv $@; \
+	else \
+		echo "Error: slangc not found and no precompiled shader present"; exit 1; \
+	fi
 
 # ── Link ───────────────────────────────────────────────────────────────────────
 

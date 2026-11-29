@@ -3,6 +3,7 @@
 #include "lsp_analyzer.h"
 #include "complexity_estimator.h"
 #include "topology_detector.h"
+#include "runtime/topology_inferrer.h"
 #include "var_scorer.h"
 
 #include <iostream>
@@ -113,6 +114,11 @@ void report_timeline(const ExecutionTrace& trace, bool interactive) {
       std::cout << "\n";
     }
 
+    // Print graph snapshots if captured
+    for (const auto &snap : s.snapshots) {
+      std::cout << "  \033[1;35m" << snap.to_string() << "\033[0m\n";
+    }
+
     if (!s.stdout_chunk.empty()) {
       std::cout << "  \033[35m[stdout]\033[0m " << s.stdout_chunk;
       if (s.stdout_chunk.back() != '\n') std::cout << "\n";
@@ -191,7 +197,7 @@ void report_summary_table(const ExecutionTrace& trace, const std::string& filepa
   ComplexityHint cx = ComplexityEstimator::estimate(trace, bestVar);
   TopologyGraph g;
   if (!trace.steps.empty()) {
-    g = TopologyDetector::discover(trace.steps.back(), trace, bestVar);
+    g = TopologyInferrer::infer(trace.steps.back(), trace, bestVar);
   }
 
   std::printf("\n======================================================================\n");
@@ -250,7 +256,7 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
 
   std::string bestVar = VarScorer::best(last, trace);
   ComplexityHint cx = ComplexityEstimator::estimate(trace, bestVar);
-  TopologyGraph g = TopologyDetector::discover(last, trace, bestVar);
+  TopologyGraph g = TopologyInferrer::infer(last, trace, bestVar);
 
   std::printf("{\n  \"file\": ");
   json_str(filepath);
@@ -281,5 +287,24 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
 
     std::printf("\n    }%s\n", i + 1 < snap.size() ? "," : "");
   }
-  std::printf("  ]\n}\n");
+  std::printf("  ],\n");
+
+  std::printf("  \"topology_graph\": {\n");
+  std::printf("    \"nodes\": [\n");
+  for (size_t ni = 0; ni < g.nodes.size(); ++ni) {
+    const auto& n = g.nodes[ni];
+    std::printf("      {\"id\": "); json_str(n.id);
+    std::printf(", \"label\": "); json_str(n.label);
+    std::printf(", \"type\": "); json_str(n.type);
+    std::printf("}%s\n", (ni + 1 < g.nodes.size()) ? "," : "");
+  }
+  std::printf("    ],\n    \"edges\": [\n");
+  for (size_t ei = 0; ei < g.edges.size(); ++ei) {
+    const auto& e = g.edges[ei];
+    std::printf("      {\"from\": "); json_str(e.from_id);
+    std::printf(", \"to\": "); json_str(e.to_id);
+    std::printf(", \"label\": "); json_str(e.label);
+    std::printf("}%s\n", (ei + 1 < g.edges.size()) ? "," : "");
+  }
+  std::printf("    ]\n  }\n}\n");
 }

@@ -1,0 +1,9 @@
+{
+  "language": "python",
+  "function_name": "maxDepth",
+  "return_type": "int",
+  "inputs": [
+    { "name": "val", "type": "int", "value": "50" }
+  ],
+  "code": "def maxDepth(self, val: int) -> int:\n    class TreeNode:\n        def __init__(self, v):\n            self.val = v\n            self.left = None\n            self.right = None\n    root = TreeNode(val)\n    root.left = TreeNode(25)\n    root.right = TreeNode(75)\n    return 2"
+}

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Concrete Developer Tool Design Tokens (The "Terminal Test" Aesthetic)
@@ -498,15 +499,61 @@ void AnimationEngine::renderBinaryTreeLayout(ImDrawList *drawList,
   const float rootY = origin.y + (isCompact ? 50.0f : 65.0f);
   const float cardW = isCompact ? 72.0f : 86.0f;
   const float cardH = isCompact ? 36.0f : 44.0f;
+  const float levelH = isCompact ? 65.0f : 80.0f;
 
   std::unordered_map<std::string, ImVec2> nodePos;
-  nodePos[nodes[0].id] = ImVec2(rootX, rootY);
 
-  if (nodes.size() > 1) {
-    nodePos[nodes[1].id] = ImVec2(rootX - (isCompact ? 95.0f : 115.0f), rootY + (isCompact ? 70.0f : 85.0f));
+  // Map parent edges to left and right children
+  std::unordered_map<std::string, std::string> leftChild, rightChild;
+  for (const auto &e : scene.graph.edges) {
+    if (e.label == "left" && leftChild.find(e.from_id) == leftChild.end()) {
+      leftChild[e.from_id] = e.to_id;
+    } else if (rightChild.find(e.from_id) == rightChild.end()) {
+      rightChild[e.from_id] = e.to_id;
+    }
   }
-  if (nodes.size() > 2) {
-    nodePos[nodes[2].id] = ImVec2(rootX + (isCompact ? 95.0f : 115.0f), rootY + (isCompact ? 70.0f : 85.0f));
+
+  // BFS Queue: (id, x, y, dx_spread)
+  struct QNode { std::string id; float x; float y; float dx; };
+  std::vector<QNode> q;
+  float initialDx = std::min(size.x * 0.22f, isCompact ? 130.0f : 160.0f);
+  q.push_back({nodes[0].id, rootX, rootY, initialDx});
+
+  std::unordered_set<std::string> placed;
+  nodePos[nodes[0].id] = ImVec2(rootX, rootY);
+  placed.insert(nodes[0].id);
+
+  size_t qHead = 0;
+  while (qHead < q.size()) {
+    QNode curr = q[qHead++];
+    float nextDx = std::max(curr.dx * 0.55f, isCompact ? 32.0f : 42.0f);
+
+    auto lit = leftChild.find(curr.id);
+    if (lit != leftChild.end() && placed.find(lit->second) == placed.end()) {
+      float lx = curr.x - curr.dx;
+      float ly = curr.y + levelH;
+      nodePos[lit->second] = ImVec2(lx, ly);
+      placed.insert(lit->second);
+      q.push_back({lit->second, lx, ly, nextDx});
+    }
+
+    auto rit = rightChild.find(curr.id);
+    if (rit != rightChild.end() && placed.find(rit->second) == placed.end()) {
+      float rx = curr.x + curr.dx;
+      float ry = curr.y + levelH;
+      nodePos[rit->second] = ImVec2(rx, ry);
+      placed.insert(rit->second);
+      q.push_back({rit->second, rx, ry, nextDx});
+    }
+  }
+
+  // Fallback for any unplaced nodes
+  float fallbackY = rootY + levelH;
+  for (const auto &node : nodes) {
+    if (nodePos.find(node.id) == nodePos.end()) {
+      nodePos[node.id] = ImVec2(rootX, fallbackY);
+      fallbackY += 35.0f;
+    }
   }
 
   // Draw Edges

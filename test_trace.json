@@ -1,0 +1,5356 @@
+{
+  "source_file": "tests/obfuscated_structures.c",
+  "total_steps": 25,
+  "steps": [
+    {
+      "step": 1,
+      "file": "obfuscated_structures.c",
+      "line": 34,
+      "column": 23,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["first", "second", "third", "cur", "acc", "top_node"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 2,
+      "file": "obfuscated_structures.c",
+      "line": 11,
+      "column": 33,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "100"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["val", "obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 3,
+      "file": "obfuscated_structures.c",
+      "line": 11,
+      "column": 15,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "(Return Value)": {
+          "type": "void *",
+          "kind": "pointer",
+          "value": "0x0000555555559010"
+        },
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "100"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["(Return Value)"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 4,
+      "file": "obfuscated_structures.c",
+      "line": 12,
+      "column": 14,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "100"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "0"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 5,
+      "file": "obfuscated_structures.c",
+      "line": 13,
+      "column": 5,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "100"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 6,
+      "file": "obfuscated_structures.c",
+      "line": 14,
+      "column": 12,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "100"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": [],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 7,
+      "file": "obfuscated_structures.c",
+      "line": 34,
+      "column": 15,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": [],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 8,
+      "file": "obfuscated_structures.c",
+      "line": 35,
+      "column": 24,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["first"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 9,
+      "file": "obfuscated_structures.c",
+      "line": 11,
+      "column": 33,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "200"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["val", "obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 10,
+      "file": "obfuscated_structures.c",
+      "line": 11,
+      "column": 15,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "(Return Value)": {
+          "type": "void *",
+          "kind": "pointer",
+          "value": "0x0000555555559030"
+        },
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "200"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["(Return Value)"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 11,
+      "file": "obfuscated_structures.c",
+      "line": 12,
+      "column": 14,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "200"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "0"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 12,
+      "file": "obfuscated_structures.c",
+      "line": 13,
+      "column": 5,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "200"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 13,
+      "file": "obfuscated_structures.c",
+      "line": 14,
+      "column": 12,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "200"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": [],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 14,
+      "file": "obfuscated_structures.c",
+      "line": 35,
+      "column": 15,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": [],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 15,
+      "file": "obfuscated_structures.c",
+      "line": 36,
+      "column": 23,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["second"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 16,
+      "file": "obfuscated_structures.c",
+      "line": 11,
+      "column": 33,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "300"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["val", "obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 17,
+      "file": "obfuscated_structures.c",
+      "line": 11,
+      "column": 15,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "(Return Value)": {
+          "type": "void *",
+          "kind": "pointer",
+          "value": "0x0000555555559050"
+        },
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "300"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["(Return Value)"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 18,
+      "file": "obfuscated_structures.c",
+      "line": 12,
+      "column": 14,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "300"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559050",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "0"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 19,
+      "file": "obfuscated_structures.c",
+      "line": 13,
+      "column": 5,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "300"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559050",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "300"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["obj"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 20,
+      "file": "obfuscated_structures.c",
+      "line": 14,
+      "column": 12,
+      "function": "make_a",
+      "call_stack": ["make_a", "main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "val": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "300"
+        },
+        "obj": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559050",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "300"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": [],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 21,
+      "file": "obfuscated_structures.c",
+      "line": 36,
+      "column": 15,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": [],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 22,
+      "file": "obfuscated_structures.c",
+      "line": 38,
+      "column": 16,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559050",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "300"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["third"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 23,
+      "file": "obfuscated_structures.c",
+      "line": 39,
+      "column": 17,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000555555559030",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "200"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "0x0000000000000000"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559050",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "300"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["first"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 24,
+      "file": "obfuscated_structures.c",
+      "line": 41,
+      "column": 21,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000555555559030",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "200"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "0x0000555555559050"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000555555559050",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "300"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "0x0000000000000000"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559050",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "300"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["first", "second"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    },
+    {
+      "step": 25,
+      "file": "obfuscated_structures.c",
+      "line": 42,
+      "column": 9,
+      "function": "main",
+      "call_stack": ["main", "__libc_start_call_main", "__libc_start_main_impl", "_start"],
+      "variables": {
+        "first": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000555555559030",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "200"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "0x0000555555559050"
+                }
+              }
+            }
+          }
+        },
+        "second": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559030",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "200"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000555555559050",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "300"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "0x0000000000000000"
+                }
+              }
+            }
+          }
+        },
+        "third": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559050",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "300"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000000000000000",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent is NULL>"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "<error: parent is NULL>"
+                }
+              }
+            }
+          }
+        },
+        "cur": {
+          "type": "A *",
+          "kind": "struct",
+          "value": "0x0000555555559010",
+          "fields": {
+            "v": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "100"
+            },
+            "z": {
+              "type": "A *",
+              "kind": "struct",
+              "value": "0x0000555555559030",
+              "fields": {
+                "v": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "200"
+                },
+                "z": {
+                  "type": "A *",
+                  "kind": "pointer",
+                  "value": "0x0000555555559050"
+                }
+              }
+            }
+          }
+        },
+        "acc": {
+          "type": "int",
+          "kind": "primitive",
+          "value": "0"
+        },
+        "top_node": {
+          "type": "B *",
+          "kind": "struct",
+          "value": "0x0000000000000000",
+          "fields": {
+            "k": {
+              "type": "int",
+              "kind": "primitive",
+              "value": "<error: parent is NULL>"
+            },
+            "p1": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            },
+            "p2": {
+              "type": "B *",
+              "kind": "struct",
+              "value": "<error: parent is NULL>",
+              "fields": {
+                "k": {
+                  "type": "int",
+                  "kind": "primitive",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p1": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                },
+                "p2": {
+                  "type": "B *",
+                  "kind": "pointer",
+                  "value": "<error: parent failed to evaluate: parent is NULL>"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delta": {
+        "modified_vars": ["cur"],
+        "array_mutations": [
+        ]
+      },
+      "stdout": ""
+    }
+  ]
+}

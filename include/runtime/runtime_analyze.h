@@ -3,7 +3,9 @@
 
 #include <string>
 #include <vector>
+#include <optional>
 #include "trace_model.h"
+#include "common/track_spec.h"
 
 struct RuntimeConfig {
   std::string adapter_path = "lldb-dap";
@@ -11,6 +13,7 @@ struct RuntimeConfig {
   bool step_into_user_functions = true;
   std::string json_output_path;
   bool interactive = false;
+  std::optional<TrackSpec> track_spec;
 };
 
 struct RuntimeResult {

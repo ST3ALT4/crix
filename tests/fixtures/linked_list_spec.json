@@ -1,0 +1,18 @@
+{
+  "structures": [
+    {
+      "name": "head",
+      "type": "list",
+      "root": "head",
+      "edge_fields": ["next"],
+      "value_fields": ["val"]
+    }
+  ],
+  "variables": [
+    { "name": "head", "role": "root_pointer" },
+    { "name": "second", "role": "node_pointer" },
+    { "name": "third", "role": "node_pointer" },
+    { "name": "curr", "role": "traversal_cursor" },
+    { "name": "sum", "role": "accumulator" }
+  ]
+}
