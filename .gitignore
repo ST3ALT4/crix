@@ -4,3 +4,4 @@ crix
 build/
 compile_commands.json
 .cache/
+model/fine_tuned/
