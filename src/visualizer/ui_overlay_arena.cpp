@@ -2,15 +2,14 @@
 #include "compiler_helper.h"
 #include "static/lsp_analyzer.h"
 #include "runtime/runtime_analyze.h"
-#include "runtime/topology_inferrer.h"
 #include "runtime/harness_generator.h"
 
 #include <imgui.h>
 #include <json/json.h>
 #include <fstream>
+#include <regex>
 #include <sstream>
 #include <thread>
-#include <iostream>
 #include <cstring>
 
 static void populate_two_sum_demo(ArenaState& arena) {
@@ -62,41 +61,79 @@ static void populate_two_sum_demo(ArenaState& arena) {
   arena.status_msg = "Loaded Two Sum demo testcase.";
 }
 
-static bool load_arena_json(ArenaState& arena, const std::string& filepath) {
+static void auto_detect_arena_signature(ArenaState& arena) {
+  std::string code = arena.code_buf;
+  if (code.empty()) return;
+
+  HarnessLanguage lang = detect_harness_language(code);
+  arena.language_idx = static_cast<int>(lang);
+
+  std::smatch m;
+  if (lang == HarnessLanguage::PYTHON) {
+    if (std::regex_search(code, m, std::regex(R"(def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\()"))) {
+      strncpy(arena.func_name, m[1].str().c_str(), sizeof(arena.func_name) - 1);
+      strncpy(arena.return_type, "auto", sizeof(arena.return_type) - 1);
+    }
+  } else if (lang == HarnessLanguage::RUST) {
+    if (std::regex_search(code, m, std::regex(R"(fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s*(?:->\s*([^\s{]+))?)"))) {
+      strncpy(arena.func_name, m[1].str().c_str(), sizeof(arena.func_name) - 1);
+      std::string ret = m[2].matched ? m[2].str() : "()";
+      strncpy(arena.return_type, ret.c_str(), sizeof(arena.return_type) - 1);
+    }
+  } else if (lang == HarnessLanguage::GO) {
+    if (std::regex_search(code, m, std::regex(R"(func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s*([^\s{]+)?)"))) {
+      strncpy(arena.func_name, m[1].str().c_str(), sizeof(arena.func_name) - 1);
+      std::string ret = m[2].matched ? m[2].str() : "void";
+      strncpy(arena.return_type, ret.c_str(), sizeof(arena.return_type) - 1);
+    }
+  } else {
+    if (std::regex_search(code, m, std::regex(R"(([A-Za-z_][A-Za-z0-9_:<>*\s&]*?)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\()"))) {
+      std::string ret = m[1].str();
+      while (!ret.empty() && std::isspace((unsigned char)ret.back())) ret.pop_back();
+      strncpy(arena.return_type, ret.c_str(), sizeof(arena.return_type) - 1);
+      strncpy(arena.func_name, m[2].str().c_str(), sizeof(arena.func_name) - 1);
+    }
+  }
+  arena.status_msg = std::string("Auto-detected function: ") + arena.func_name;
+}
+
+bool UIOverlay::loadArenaJsonFile(const std::string& filepath) {
   std::ifstream f(filepath);
   if (!f.is_open()) {
-    arena.status_msg = "Could not open JSON file: " + filepath;
+    m_arena.status_msg = "Could not open JSON file: " + filepath;
     return false;
   }
   Json::CharReaderBuilder builder;
   Json::Value root;
   std::string errs;
   if (!Json::parseFromStream(builder, f, &root, &errs)) {
-    arena.status_msg = "JSON parse error: " + errs;
+    m_arena.status_msg = "JSON parse error: " + errs;
     return false;
   }
 
+  strncpy(m_arena.testcase_path, filepath.c_str(), sizeof(m_arena.testcase_path) - 1);
+
   if (root.isMember("language") && root["language"].isString()) {
     std::string l = root["language"].asString();
-    if (l == "c" || l == "C") arena.language_idx = 0;
-    else if (l == "cpp" || l == "c++" || l == "C++") arena.language_idx = 1;
-    else if (l == "python" || l == "py") arena.language_idx = 2;
-    else if (l == "rust" || l == "rs") arena.language_idx = 3;
-    else if (l == "go") arena.language_idx = 4;
+    if (l == "c" || l == "C") m_arena.language_idx = 0;
+    else if (l == "cpp" || l == "c++" || l == "C++") m_arena.language_idx = 1;
+    else if (l == "python" || l == "py") m_arena.language_idx = 2;
+    else if (l == "rust" || l == "rs") m_arena.language_idx = 3;
+    else if (l == "go") m_arena.language_idx = 4;
   }
 
   if (root.isMember("function_name") && root["function_name"].isString()) {
-    strncpy(arena.func_name, root["function_name"].asCString(), sizeof(arena.func_name) - 1);
+    strncpy(m_arena.func_name, root["function_name"].asCString(), sizeof(m_arena.func_name) - 1);
   }
   if (root.isMember("return_type") && root["return_type"].isString()) {
-    strncpy(arena.return_type, root["return_type"].asCString(), sizeof(arena.return_type) - 1);
+    strncpy(m_arena.return_type, root["return_type"].asCString(), sizeof(m_arena.return_type) - 1);
   }
   if (root.isMember("code") && root["code"].isString()) {
-    strncpy(arena.code_buf, root["code"].asCString(), sizeof(arena.code_buf) - 1);
+    strncpy(m_arena.code_buf, root["code"].asCString(), sizeof(m_arena.code_buf) - 1);
   }
 
   if (root.isMember("inputs") && root["inputs"].isArray()) {
-    arena.inputs.clear();
+    m_arena.inputs.clear();
     for (const auto& item : root["inputs"]) {
       ArenaInputRow row;
       if (item.isMember("name") && item["name"].isString())
@@ -105,11 +142,11 @@ static bool load_arena_json(ArenaState& arena, const std::string& filepath) {
         strncpy(row.type, item["type"].asCString(), sizeof(row.type) - 1);
       if (item.isMember("value") && item["value"].isString())
         strncpy(row.value, item["value"].asCString(), sizeof(row.value) - 1);
-      arena.inputs.push_back(row);
+      m_arena.inputs.push_back(row);
     }
   }
 
-  arena.status_msg = "Successfully loaded JSON testcase from: " + filepath;
+  m_arena.status_msg = "Loaded testcase: " + filepath;
   return true;
 }
 
@@ -119,7 +156,7 @@ static bool load_arena_json(ArenaState& arena, const std::string& filepath) {
 void UIOverlay::renderArenaEditorPane(float width, float height) {
   ImGui::BeginChild("ArenaEditorPane", ImVec2(width, height), true);
 
-  ImGui::TextColored(ImVec4(0.337f, 0.612f, 0.839f, 1.0f), "SOURCE FUNCTION / CLASS");
+  ImGui::TextColored(ImVec4(0.337f, 0.710f, 0.940f, 1.0f), "SOURCE FUNCTION / CLASS");
   ImGui::SameLine();
   ImGui::TextDisabled("(Paste LeetCode function here)");
 
@@ -132,7 +169,6 @@ void UIOverlay::renderArenaEditorPane(float width, float height) {
                             avail, ImGuiInputTextFlags_AllowTabInput);
 
   if (font) ImGui::PopFont();
-
   ImGui::EndChild();
 }
 
@@ -146,12 +182,11 @@ void UIOverlay::renderArenaInputPane(float width, float height, UIPlaybackState&
   ImGui::TextColored(ImVec4(0.306f, 0.788f, 0.690f, 1.0f), "TESTCASE PARAMETERS");
   ImGui::Separator();
 
-  // Inputs Table
   if (ImGui::BeginTable("ArenaInputsTable", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 80.0f);
-    ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 85.0f);
+    ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 85.0f);
     ImGui::TableSetupColumn("Value (literal / array)", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, 40.0f);
+    ImGui::TableSetupColumn("Del", ImGuiTableColumnFlags_WidthFixed, 34.0f);
     ImGui::TableHeadersRow();
 
     int to_remove = -1;
@@ -159,26 +194,20 @@ void UIOverlay::renderArenaInputPane(float width, float height, UIPlaybackState&
       ImGui::TableNextRow();
       ImGui::PushID(static_cast<int>(i));
 
-      // Name
       ImGui::TableSetColumnIndex(0);
       ImGui::SetNextItemWidth(-FLT_MIN);
       ImGui::InputText("##Name", m_arena.inputs[i].name, sizeof(m_arena.inputs[i].name));
 
-      // Type
       ImGui::TableSetColumnIndex(1);
       ImGui::SetNextItemWidth(-FLT_MIN);
       ImGui::InputText("##Type", m_arena.inputs[i].type, sizeof(m_arena.inputs[i].type));
 
-      // Value
       ImGui::TableSetColumnIndex(2);
       ImGui::SetNextItemWidth(-FLT_MIN);
       ImGui::InputText("##Value", m_arena.inputs[i].value, sizeof(m_arena.inputs[i].value));
 
-      // Action
       ImGui::TableSetColumnIndex(3);
-      if (ImGui::SmallButton("X")) {
-        to_remove = static_cast<int>(i);
-      }
+      if (ImGui::SmallButton("X")) to_remove = static_cast<int>(i);
 
       ImGui::PopID();
     }
@@ -200,33 +229,43 @@ void UIOverlay::renderArenaInputPane(float width, float height, UIPlaybackState&
   ImGui::Separator();
   ImGui::Spacing();
 
-  // Execution CTA
-  if (m_arena.running) {
+  bool isRunning = m_arena.running.load();
+  if (isRunning) {
     ImGui::BeginDisabled();
-    ImGui::Button("⏳ Compiling & DAP Tracing in background...", ImVec2(-FLT_MIN, 36.0f));
+    ImGui::Button("Compiling & DAP Tracing...", ImVec2(-FLT_MIN, 36.0f));
     ImGui::EndDisabled();
   } else {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.478f, 0.8f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.1f, 0.55f, 0.9f, 1.0f));
-    if (ImGui::Button("▶ Run & Trace with DAP", ImVec2(-FLT_MIN, 36.0f))) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.110f, 0.560f, 0.920f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.200f, 0.640f, 0.980f, 1.0f));
+    if (ImGui::Button("Run & Trace with DAP", ImVec2(-FLT_MIN, 36.0f))) {
       runArena();
     }
     ImGui::PopStyleColor(2);
   }
 
-  if (m_arena.has_trace) {
+  if (m_arena.has_trace.load()) {
     ImGui::Spacing();
-    if (ImGui::Button("View Visualized Trace in Explorer ➔", ImVec2(-FLT_MIN, 30.0f))) {
+    if (ImGui::Button("View Visualized Trace in Explorer ->", ImVec2(-FLT_MIN, 30.0f))) {
       m_mode = UIMode::EXPLORER;
     }
   }
 
   ImGui::Spacing();
   ImGui::Separator();
-  ImGui::TextDisabled("Status & Diagnostic Output:");
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.1f, 0.1f, 0.12f, 1.0f));
+  ImGui::TextDisabled("Status & Diagnostics:");
+  if (m_vkCtx) {
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Copy Log")) {
+      std::lock_guard<std::mutex> lk(m_statusMutex);
+      m_vkCtx->setClipboardText(m_arena.status_msg);
+    }
+  }
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.095f, 0.105f, 0.130f, 1.0f));
   ImGui::BeginChild("ArenaStatusBox", ImVec2(-FLT_MIN, 0), true);
-  ImGui::TextWrapped("%s", m_arena.status_msg.c_str());
+  {
+    std::lock_guard<std::mutex> lk(m_statusMutex);
+    ImGui::TextWrapped("%s", m_arena.status_msg.c_str());
+  }
   ImGui::EndChild();
   ImGui::PopStyleColor();
 
@@ -238,60 +277,63 @@ void UIOverlay::renderArenaInputPane(float width, float height, UIPlaybackState&
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderArenaUI(UIPlaybackState& state) {
   const bool isCompact = (m_density == DensityMode::COMPACT);
-  const float barH = isCompact ? 36.0f : 42.0f;
+  const float barH = isCompact ? 38.0f : 44.0f;
 
-  // 1. Top Configuration Bar
   ImGui::BeginChild("ArenaTopBar", ImVec2(0, barH), true, ImGuiWindowFlags_NoScrollbar);
 
   ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.773f, 0.525f, 0.753f, 1.0f));
-  ImGui::Button("LEETCODE ARENA");
+  ImGui::Button("ARENA");
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  // Language selector
   const char* languages[] = {"C", "C++", "Python", "Rust", "Go"};
   ImGui::TextDisabled("Lang:");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(isCompact ? 70.0f : 90.0f);
+  ImGui::SetNextItemWidth(isCompact ? 72.0f : 86.0f);
   ImGui::Combo("##ArenaLang", &m_arena.language_idx, languages, IM_ARRAYSIZE(languages));
   ImGui::SameLine();
 
-  // Function name
   ImGui::TextDisabled("Fn:");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(isCompact ? 90.0f : 120.0f);
+  ImGui::SetNextItemWidth(isCompact ? 95.0f : 115.0f);
   ImGui::InputText("##ArenaFn", m_arena.func_name, sizeof(m_arena.func_name));
   ImGui::SameLine();
 
-  // Return type
   ImGui::TextDisabled("Ret:");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(isCompact ? 70.0f : 90.0f);
+  ImGui::SetNextItemWidth(isCompact ? 68.0f : 82.0f);
   ImGui::InputText("##ArenaRet", m_arena.return_type, sizeof(m_arena.return_type));
   ImGui::SameLine();
 
-  // Demo Button
-  if (ImGui::Button("Load Demo (Two Sum)")) {
+  if (ImGui::SmallButton("Auto-Detect")) {
+    auto_detect_arena_signature(m_arena);
+  }
+  ImGui::SameLine();
+
+  if (ImGui::SmallButton("Demo: Two Sum")) {
     populate_two_sum_demo(m_arena);
   }
   ImGui::SameLine();
 
-  // Testcase JSON
-  ImGui::SetNextItemWidth(isCompact ? 110.0f : 150.0f);
-  ImGui::InputTextWithHint("##ArenaJsonPath", "path/to/testcase.json",
+  if (ImGui::SmallButton("Browse JSON...")) {
+    triggerOpenArenaJsonDialog();
+  }
+  ImGui::SameLine();
+
+  ImGui::SetNextItemWidth(isCompact ? 115.0f : 150.0f);
+  ImGui::InputTextWithHint("##ArenaJsonPath", "testcase.json",
                            m_arena.testcase_path, sizeof(m_arena.testcase_path));
   ImGui::SameLine();
-  if (ImGui::Button("Load JSON")) {
+  if (ImGui::SmallButton("Load")) {
     if (m_arena.testcase_path[0] != '\0') {
-      load_arena_json(m_arena, m_arena.testcase_path);
+      loadArenaJsonFile(m_arena.testcase_path);
     } else {
-      m_arena.status_msg = "Please enter a JSON file path first.";
+      m_arena.status_msg = "Enter a JSON path or click Browse JSON...";
     }
   }
 
   ImGui::EndChild();
 
-  // 2. Main Split Area: Editor (Left) & Inputs (Right)
   float totalW = ImGui::GetContentRegionAvail().x;
   float totalH = ImGui::GetContentRegionAvail().y;
   float editorW = totalW * 0.58f;
@@ -303,55 +345,63 @@ void UIOverlay::renderArenaUI(UIPlaybackState& state) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Background Arena Execution
+// Background Arena Execution (Thread-Safe)
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::runArena() {
-  if (m_arena.running) return;
+  if (m_arena.running.exchange(true)) return;
 
-  m_arena.running = true;
-  m_arena.status_msg = "Generating language harness...";
-
-  std::thread([this]() {
-    HarnessSpec spec;
-    spec.language = static_cast<HarnessLanguage>(m_arena.language_idx);
-    spec.function_body = m_arena.code_buf;
-    spec.function_name = m_arena.func_name;
-    spec.return_type   = m_arena.return_type;
-    for (const auto& r : m_arena.inputs) {
-      if (r.name[0] != '\0') {
-        spec.inputs.push_back({r.name, r.type, r.value});
-      }
+  HarnessSpec spec;
+  spec.language      = static_cast<HarnessLanguage>(m_arena.language_idx);
+  spec.function_body = m_arena.code_buf;
+  spec.function_name = m_arena.func_name;
+  spec.return_type   = m_arena.return_type;
+  for (const auto& r : m_arena.inputs) {
+    if (r.name[0] != '\0') {
+      spec.inputs.push_back({r.name, r.type, r.value});
     }
+  }
+
+  {
+    std::lock_guard<std::mutex> lk(m_statusMutex);
+    m_arena.status_msg = "Generating language harness...";
+  }
+
+  std::thread([this, spec]() {
+    auto setArenaMsg = [&](const std::string& msg) {
+      std::lock_guard<std::mutex> lk(m_statusMutex);
+      m_arena.status_msg = msg;
+    };
 
     GeneratedHarness harness = generate_harness(spec);
     if (!harness.success) {
-      m_arena.status_msg = "Harness generation error: " + harness.error;
-      m_arena.running = false;
+      setArenaMsg("Harness generation error: " + harness.error);
+      m_arena.running.store(false);
       return;
     }
 
-    m_arena.status_msg = "Compiling harness (" + harness.source_path + ")...";
+    setArenaMsg("Compiling harness (" + harness.source_path + ")...");
     CompiledTarget target = prepare_target(harness.source_path);
     if (!target.success) {
-      m_arena.status_msg = "Compilation failed:\n" + target.error_message;
-      m_arena.running = false;
+      setArenaMsg("Compilation failed:\n" + target.error_message);
+      m_arena.running.store(false);
       return;
     }
 
-    m_arena.status_msg = "Analyzing static symbols with LSP...";
+    setArenaMsg("Analyzing static symbols with LSP...");
     LspConfig lsp_cfg;
     lsp_cfg.server_cmd = detect_lsp_server(harness.source_path);
     SymbolList syms = lsp_analyze(harness.source_path, lsp_cfg);
 
-    m_arena.status_msg = "Executing step-by-step DAP trace...";
+    setArenaMsg("Executing step-by-step DAP trace...");
     RuntimeConfig rcfg;
     rcfg.max_steps = 1000;
     rcfg.adapter_path = adapter_for_language(spec.language);
     RuntimeResult res = runtime_analyze_dap(target.binary_path, harness.source_path, {}, rcfg);
+    target.cleanup();
 
     if (!res.success) {
-      m_arena.status_msg = "Runtime DAP trace error: " + res.error_message;
-      m_arena.running = false;
+      setArenaMsg("Runtime DAP trace error: " + res.error_message);
+      m_arena.running.store(false);
       return;
     }
 
@@ -359,23 +409,15 @@ void UIOverlay::runArena() {
       annotate_trace(res.trace, syms);
     }
 
-    m_sourcePath = harness.source_path;
-    loadSourceFile(m_sourcePath);
-    m_lspActive = !syms.empty();
-    m_lspStatus = syms.empty() ? "no symbols" : (std::to_string(syms.size()) + " symbols");
-    m_dapStatus = std::to_string(res.trace.steps.size()) + " steps";
+    size_t stepCount = res.trace.steps.size();
+    std::string lspStat = syms.empty() ? "no symbols" : (std::to_string(syms.size()) + " symbols");
+    std::string dapStat = std::to_string(stepCount) + " steps";
 
-    // Transfer trace to pending slot
-    {
-      std::lock_guard<std::mutex> lk(m_pendingTraceMutex);
-      m_pendingTrace = std::make_shared<ExecutionTrace>(std::move(res.trace));
-      m_pendingTraceReady.store(true);
-    }
+    submitPendingTrace(std::move(res.trace), harness.source_path, !syms.empty(), lspStat, dapStat);
+    setArenaMsg("Trace recorded (" + std::to_string(stepCount) + " steps)! Switching to Explorer...");
 
-    m_arena.status_msg = "Trace recorded (" + std::to_string(m_pendingTrace->steps.size()) +
-                         " steps)! Switching to Explorer visualizer...";
-    m_arena.has_trace = true;
-    m_arena.running = false;
+    m_arena.has_trace.store(true);
+    m_arena.running.store(false);
     m_mode = UIMode::EXPLORER;
   }).detach();
 }

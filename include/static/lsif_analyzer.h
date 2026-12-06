@@ -12,7 +12,7 @@ struct LsifConfig {
 
 // Analyzes an LSIF (.lsif) dump file for symbols associated with filepath.
 // Returns a flat list of symbols (variables, parameters, functions, fields)
-// compatible with annotate_trace() and VarScorer.
+// compatible with annotate_trace().
 // On any error or if the file cannot be read, prints a diagnostic and returns an empty list.
 SymbolList lsif_analyze(const std::string& filepath, const std::string& lsif_path);
 

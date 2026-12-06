@@ -5,84 +5,129 @@
 #include "runtime/topology_inferrer.h"
 #include "report/report.h"
 
+#include <algorithm>
+#include <array>
 #include <iostream>
-#include <chrono>
-#include <fstream>
+#include <thread>
 
 VisualizerApp::VisualizerApp(const VisualizerConfig& cfg)
     : m_cfg(cfg) {
   initVulkan();
+  TopologyInferrer::init("model/infer.py", m_cfg.verbose);
 
-  // If we have an initial file and are NOT in Arena mode, run LSP+DAP now
   if (!m_cfg.arena_mode && !m_cfg.initial_file.empty()) {
-    // LSP (non-fatal)
-    SymbolList symbols;
-    if (!m_cfg.lsp_symbols.empty()) {
-      symbols = m_cfg.lsp_symbols; // already computed by main
-    }
-    m_uiOverlay->m_lspActive = !symbols.empty();
-    if (!symbols.empty()) {
-      m_uiOverlay->m_lspStatus = std::to_string(symbols.size()) + " symbols";
-    } else {
-      m_uiOverlay->m_lspStatus = "no symbols";
-    }
-
-    // Compile + DAP trace
-    CompiledTarget target = prepare_target(m_cfg.initial_file);
-    if (target.success) {
-      m_uiOverlay->m_dapStatus = "tracing...";
-      RuntimeConfig rcfg;
-      rcfg.max_steps    = static_cast<size_t>(m_cfg.max_steps);
-      rcfg.adapter_path = m_cfg.adapter_path;
-      RuntimeResult res = runtime_analyze_dap(
-          target.binary_path, m_cfg.initial_file, {}, rcfg);
-      if (res.success) {
-        if (!symbols.empty()) annotate_trace(res.trace, symbols);
-        m_trace = std::move(res.trace);
-        m_uiOverlay->m_dapStatus = std::to_string(m_trace.steps.size()) + " steps";
-
-        // Auto-export JSON if requested
-        if (!m_cfg.out_json_path.empty()) {
-          export_trace_json(m_trace, m_cfg.out_json_path);
-        }
-      } else {
-        m_uiOverlay->m_dapStatus = "error: " + res.error_message.substr(0, 40);
-      }
-    } else {
-      m_uiOverlay->m_dapStatus = "compile error";
-    }
-
-    TopologyInferrer::init("model/infer.py");
-
-    if (!m_trace.steps.empty()) {
-      m_renderer->updateDataFromStep(m_trace.steps[0], 0.0f,
-                                     m_playbackState.selected_data_structure);
-    }
+    startExplorerLoadAsync(m_cfg.initial_file, m_cfg.lsp_symbols);
   }
 }
 
 VisualizerApp::~VisualizerApp() {
+  // Wait for any background loader before tearing down
+  while (m_explorerLoading.load()) {
+    SDL_Delay(10);
+  }
+
   auto device = m_context->getDevice();
   device.waitIdle();
 
-  if (m_inFlightFence)             device.destroyFence(m_inFlightFence);
-  if (m_renderFinishedSemaphore)   device.destroySemaphore(m_renderFinishedSemaphore);
-  if (m_imageAvailableSemaphore)   device.destroySemaphore(m_imageAvailableSemaphore);
+  if (m_inFlightFence)           device.destroyFence(m_inFlightFence);
+  if (m_renderFinishedSemaphore) device.destroySemaphore(m_renderFinishedSemaphore);
+  if (m_imageAvailableSemaphore) device.destroySemaphore(m_imageAvailableSemaphore);
 
   for (auto fb : m_swapChainFramebuffers)
     device.destroyFramebuffer(fb);
 }
 
+void VisualizerApp::startExplorerLoadAsync(const std::string& filePath,
+                                           const SymbolList& precomputedSymbols) {
+  if (m_explorerLoading.exchange(true)) return;
+
+  if (m_uiOverlay) {
+    m_uiOverlay->setExplorerLoading(true);
+    m_uiOverlay->setLoadStatus("analyzing...", "tracing...");
+  }
+
+  std::string adapterOverride = m_cfg.adapter_path;
+  std::string lspOverride     = m_cfg.lsp_server_cmd;
+  int maxSteps                = m_cfg.max_steps;
+  std::string outJson         = m_cfg.out_json_path;
+
+  std::thread([this, filePath, precomputedSymbols, adapterOverride, lspOverride, maxSteps, outJson]() {
+    SymbolList symbols = precomputedSymbols;
+    if (symbols.empty()) {
+      LspConfig lsp_cfg;
+      lsp_cfg.server_cmd = lspOverride.empty() ? detect_lsp_server(filePath) : lspOverride;
+      symbols = lsp_analyze(filePath, lsp_cfg);
+    }
+
+    std::string lspStat = symbols.empty()
+                              ? "no symbols"
+                              : (std::to_string(symbols.size()) + " symbols");
+
+    CompiledTarget target = prepare_target(filePath);
+    if (!target.success) {
+      if (m_uiOverlay) {
+        m_uiOverlay->setLoadStatus(lspStat, "compile error");
+        m_uiOverlay->setExplorerLoading(false);
+      }
+      std::cerr << "[CRIX] Compilation failed for " << filePath << ": " << target.error_message << "\n";
+      m_explorerLoading.store(false);
+      return;
+    }
+
+    RuntimeConfig rcfg;
+    rcfg.max_steps    = static_cast<size_t>(maxSteps);
+    rcfg.adapter_path = adapterOverride.empty() ? detect_dap_adapter(filePath) : adapterOverride;
+    RuntimeResult res = runtime_analyze_dap(target.binary_path, filePath, {}, rcfg);
+    target.cleanup();
+
+    if (!res.success) {
+      if (m_uiOverlay) {
+        m_uiOverlay->setLoadStatus(lspStat, "error: " + res.error_message.substr(0, 40));
+        m_uiOverlay->setExplorerLoading(false);
+      }
+      std::cerr << "[CRIX] DAP failed for " << filePath << ": " << res.error_message << "\n";
+      m_explorerLoading.store(false);
+      return;
+    }
+
+    if (!symbols.empty()) annotate_trace(res.trace, symbols);
+
+    if (!outJson.empty()) {
+      export_trace_json(res.trace, outJson);
+    }
+
+    std::string dapStat = std::to_string(res.trace.steps.size()) + " steps";
+    std::vector<PrebakedStep> prebaked;
+    prebaked.reserve(res.trace.steps.size());
+    {
+      AnimationEngine localAnim;
+      for (const auto& stepRec : res.trace.steps) {
+        PrebakedStep ps;
+        ps.candidates = TraceVisualAdapter::discoverDataStructures(stepRec, res.trace);
+        ps.scene = TraceVisualAdapter::buildVisualScene(stepRec, res.trace, "", 1.0f);
+        ps.defaultLayout = localAnim.buildLayout(
+            ps.scene, DensityMode::COMFORTABLE, "", "", /*stepTransition=*/true);
+        prebaked.push_back(std::move(ps));
+      }
+    }
+    if (m_uiOverlay) {
+      m_uiOverlay->submitPendingTrace(std::move(res.trace), filePath, !symbols.empty(),
+                                      lspStat, dapStat, std::move(prebaked));
+      m_uiOverlay->setExplorerLoading(false);
+    }
+    m_explorerLoading.store(false);
+  }).detach();
+}
+
 void VisualizerApp::initVulkan() {
   m_context = std::make_unique<VulkanContext>(
-      1280, 720, "CRIX — Code Runtime & Input eXplorer");
+      1400, 840, "CRIX — Code Runtime & Input eXplorer");
 
   m_pipeline = std::make_unique<VulkanPipeline>(
       m_context->getDevice(),
       m_context->getSwapChainExtent(),
       m_context->getSwapChainImageFormat(),
-      "shaders/bar_visualizer.vert.spv",
-      "shaders/bar_visualizer.frag.spv");
+      "shaders");
 
   m_renderer = std::make_unique<SceneRenderer>(*m_context, *m_pipeline);
 
@@ -101,6 +146,7 @@ void VisualizerApp::initVulkan() {
       static_cast<uint32_t>(m_swapChainFramebuffers.size()),
       m_cfg.initial_file,
       m_cfg.arena_mode);
+  m_uiOverlay->attachPlatform(m_context.get(), m_renderer.get());
 }
 
 void VisualizerApp::createFramebuffers() {
@@ -143,12 +189,15 @@ void VisualizerApp::recreateSwapChain() {
   m_swapChainFramebuffers.clear();
   m_context->recreateSwapChain();
   createFramebuffers();
+  if (m_uiOverlay) {
+    auto ext = m_context->getSwapChainExtent();
+    m_uiOverlay->onResize(ext.width, ext.height);
+  }
 }
 
 void VisualizerApp::drawFrame() {
   auto device = m_context->getDevice();
   (void)device.waitForFences(1, &m_inFlightFence, VK_TRUE, UINT64_MAX);
-  (void)device.resetFences(1, &m_inFlightFence);
 
   uint32_t imageIndex;
   try {
@@ -161,12 +210,14 @@ void VisualizerApp::drawFrame() {
     return;
   }
 
+  (void)device.resetFences(1, &m_inFlightFence);
+
   auto cmd = m_commandBuffers[imageIndex];
   cmd.reset();
   cmd.begin(vk::CommandBufferBeginInfo{});
 
   vk::ClearValue clearColor(
-      vk::ClearColorValue(std::array<float, 4>{0.04f, 0.06f, 0.09f, 1.0f}));
+      vk::ClearColorValue(std::array<float, 4>{0.118f, 0.118f, 0.118f, 1.0f}));
   vk::RenderPassBeginInfo rpInfo(
       m_pipeline->getRenderPass(),
       m_swapChainFramebuffers[imageIndex],
@@ -195,42 +246,68 @@ void VisualizerApp::drawFrame() {
 }
 
 void VisualizerApp::run() {
-  auto lastTime = std::chrono::high_resolution_clock::now();
-  std::cout << "[CRIX] Visualizer running. Mode: "
-            << (m_cfg.arena_mode ? "Arena" : "Explorer") << "\n";
+  uint64_t startTicks = SDL_GetTicksNS();
+  uint64_t lastTicks  = startTicks;
+  if (m_cfg.verbose) {
+    std::cout << "[CRIX] Visualizer running. Mode: "
+              << (m_cfg.arena_mode ? "Arena" : "Explorer") << "\n";
+  }
 
   while (!m_context->shouldClose()) {
     m_context->pollEvents();
 
-    auto now = std::chrono::high_resolution_clock::now();
-    float dt = std::chrono::duration<float, std::chrono::seconds::period>(
-        now - lastTime).count();
-    lastTime = now;
+    if (m_context->consumeFramebufferResized()) {
+      recreateSwapChain();
+    }
+    float newScale = 1.0f;
+    if (m_context->consumeDisplayScaleChanged(newScale) && m_uiOverlay) {
+      m_uiOverlay->onDisplayScaleChanged(newScale);
+    }
 
-    // Check if Arena produced a new trace
+    // Handle SDL3 async file dialog results
+    std::string dlgTag, dlgPath;
+    while (m_context->consumeDialogResult(dlgTag, dlgPath)) {
+      if (dlgTag == "open_source") {
+        m_cfg.initial_file = dlgPath;
+        if (m_uiOverlay) m_uiOverlay->setMode(UIMode::EXPLORER);
+        startExplorerLoadAsync(dlgPath);
+      } else if (dlgTag == "arena_json" && m_uiOverlay) {
+        m_uiOverlay->loadArenaJsonFile(dlgPath);
+      } else if (dlgTag == "export_json" && !m_trace.steps.empty()) {
+        if (export_trace_json(m_trace, dlgPath) && m_cfg.verbose) {
+          std::cerr << "[CRIX] Exported trace JSON to: " << dlgPath << "\n";
+        }
+      }
+    }
+
+    // Handle Escape cleanly (modal first, else exit)
+    if (m_context->consumeEscapePressed()) {
+      if (m_uiOverlay && m_uiOverlay->handleEscape()) {
+        // Consumed by modal / command palette
+      } else if (!ImGui::GetIO().WantTextInput) {
+        break;
+      }
+    }
+
+    uint64_t nowTicks = SDL_GetTicksNS();
+    float dt = static_cast<float>(nowTicks - lastTicks) / 1e9f;
+    float timeSeconds = static_cast<float>(nowTicks - startTicks) / 1e9f;
+    lastTicks = nowTicks;
+
+    // Pick up new trace from Explorer async loader or Arena runner
     if (m_uiOverlay && m_uiOverlay->hasPendingTrace()) {
-      m_trace = m_uiOverlay->takePendingTrace();
+      auto pending = m_uiOverlay->takePendingLoad();
+      m_trace = std::move(pending.trace);
       m_playbackState = UIPlaybackState{};
       m_playbackState.is_paused = true;
-      if (!m_trace.steps.empty()) {
-        m_renderer->updateDataFromStep(
-            m_trace.steps[0], 0.0f,
-            m_playbackState.selected_data_structure);
-      }
-      // Auto-export if configured
-      if (!m_cfg.out_json_path.empty()) {
+      m_playbackState.animation_progress = 1.0f;
+      m_uiOverlay->applyLoadedMetadata(pending);
+      if (!m_cfg.out_json_path.empty() && !m_trace.steps.empty()) {
         export_trace_json(m_trace, m_cfg.out_json_path);
       }
-      TopologyInferrer::init("model/infer.py");
     }
 
-    // Render UI frame
-    if (m_uiOverlay) {
-      m_uiOverlay->newFrame();
-      m_uiOverlay->renderUI(m_trace, m_playbackState);
-    }
-
-    // Explorer playback logic
+    // Advance Explorer playback state before building UI + GPU uniforms
     if (m_uiOverlay && m_uiOverlay->getMode() == UIMode::EXPLORER) {
       if (m_playbackState.restart) {
         m_playbackState.current_step = 0;
@@ -238,18 +315,12 @@ void VisualizerApp::run() {
         m_playbackState.timer = 0.0f;
         m_playbackState.animation_progress = 1.0f;
         m_playbackState.in_transition = false;
-        if (!m_trace.steps.empty())
-          m_renderer->updateDataFromStep(m_trace.steps[0], 1.0f,
-                                         m_playbackState.selected_data_structure);
       } else if (m_playbackState.step_forward) {
         if (m_playbackState.current_step + 1 < m_trace.steps.size()) {
           m_playbackState.current_step++;
           m_playbackState.transition_timer = 0.0f;
           m_playbackState.in_transition = true;
           m_playbackState.animation_progress = 0.0f;
-          m_renderer->updateDataFromStep(
-              m_trace.steps[m_playbackState.current_step], 0.0f,
-              m_playbackState.selected_data_structure);
         }
         m_playbackState.step_forward = false;
       } else if (m_playbackState.step_backward) {
@@ -258,9 +329,6 @@ void VisualizerApp::run() {
           m_playbackState.transition_timer = 0.0f;
           m_playbackState.in_transition = true;
           m_playbackState.animation_progress = 0.0f;
-          m_renderer->updateDataFromStep(
-              m_trace.steps[m_playbackState.current_step], 0.0f,
-              m_playbackState.selected_data_structure);
         }
         m_playbackState.step_backward = false;
       } else if (m_playbackState.scrubbed) {
@@ -269,9 +337,6 @@ void VisualizerApp::run() {
               m_playbackState.scrub_target, m_trace.steps.size() - 1);
           m_playbackState.animation_progress = 1.0f;
           m_playbackState.in_transition = false;
-          m_renderer->updateDataFromStep(
-              m_trace.steps[m_playbackState.current_step], 1.0f,
-              m_playbackState.selected_data_structure);
         }
         m_playbackState.scrubbed = false;
       } else if (!m_playbackState.is_paused && !m_trace.steps.empty()) {
@@ -280,18 +345,11 @@ void VisualizerApp::run() {
             m_playbackState.step_duration > 0.0f
                 ? std::clamp(m_playbackState.timer / m_playbackState.step_duration, 0.0f, 1.0f)
                 : 1.0f;
-        m_renderer->updateDataFromStep(
-            m_trace.steps[m_playbackState.current_step],
-            m_playbackState.animation_progress,
-            m_playbackState.selected_data_structure);
         if (m_playbackState.timer >= m_playbackState.step_duration) {
           m_playbackState.timer = 0.0f;
           if (m_playbackState.current_step + 1 < m_trace.steps.size()) {
             m_playbackState.current_step++;
             m_playbackState.animation_progress = 0.0f;
-            m_renderer->updateDataFromStep(
-                m_trace.steps[m_playbackState.current_step], 0.0f,
-                m_playbackState.selected_data_structure);
           } else {
             m_playbackState.is_paused = true;
             m_playbackState.animation_progress = 1.0f;
@@ -302,11 +360,6 @@ void VisualizerApp::run() {
         m_playbackState.animation_progress = std::clamp(
             m_playbackState.transition_timer / m_playbackState.transition_duration,
             0.0f, 1.0f);
-        if (!m_trace.steps.empty())
-          m_renderer->updateDataFromStep(
-              m_trace.steps[m_playbackState.current_step],
-              m_playbackState.animation_progress,
-              m_playbackState.selected_data_structure);
         if (m_playbackState.transition_timer >= m_playbackState.transition_duration) {
           m_playbackState.in_transition = false;
           m_playbackState.animation_progress = 1.0f;
@@ -314,7 +367,60 @@ void VisualizerApp::run() {
       }
     }
 
+    m_renderer->updateFrameState(timeSeconds, m_playbackState.animation_progress);
+
+    // Update contextual SDL3 window title
+    std::string title = "CRIX";
+    if (m_uiOverlay && m_uiOverlay->getMode() == UIMode::ARENA) {
+      title += " — LeetCode Arena";
+    } else if (!m_trace.source_file.empty()) {
+      std::string fname = m_trace.source_file;
+      size_t sl = fname.find_last_of("/\\");
+      if (sl != std::string::npos) fname = fname.substr(sl + 1);
+      title += " — " + fname;
+      if (!m_trace.steps.empty()) {
+        title += " [Step " + std::to_string(m_playbackState.current_step + 1) +
+                 "/" + std::to_string(m_trace.steps.size()) + "]";
+      }
+    } else if (m_explorerLoading.load()) {
+      title += " — Loading...";
+    }
+    if (title != m_lastTitle) {
+      m_context->setWindowTitle(title);
+      m_lastTitle = title;
+    }
+
+    // Check if user requested Open File or Save Trace from UI / File Picker modal
+    if (m_uiOverlay) {
+      std::string quickFile = m_uiOverlay->consumeRequestedFileLoad();
+      if (!quickFile.empty()) {
+        m_cfg.initial_file = quickFile;
+        m_uiOverlay->setMode(UIMode::EXPLORER);
+        startExplorerLoadAsync(quickFile);
+      }
+      std::string savePath = m_uiOverlay->consumeRequestedSavePath();
+      if (!savePath.empty() && !m_trace.steps.empty()) {
+        if (export_trace_json(m_trace, savePath) && m_cfg.verbose) {
+          std::cerr << "[CRIX] Exported trace JSON to: " << savePath << "\n";
+        }
+      }
+      m_uiOverlay->newFrame();
+      m_uiOverlay->renderUI(m_trace, m_playbackState);
+    }
+
     drawFrame();
+
+    // Pace idle frames (~30 FPS) when paused and not transitioning to keep GPU usage low
+    bool activeAnim = !m_playbackState.is_paused ||
+                      m_playbackState.in_transition ||
+                      m_explorerLoading.load();
+    if (!activeAnim) {
+      uint64_t frameNs = SDL_GetTicksNS() - nowTicks;
+      constexpr uint64_t kIdleBudgetNs = 33000000ULL;
+      if (frameNs < kIdleBudgetNs) {
+        SDL_Delay(static_cast<Uint32>((kIdleBudgetNs - frameNs) / 1000000ULL));
+      }
+    }
   }
 
   TopologyInferrer::shutdown();

@@ -1,4 +1,5 @@
 #include "visualizer/vk_context.h"
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <set>
@@ -22,6 +23,11 @@ VulkanContext::~VulkanContext() {
   if (m_surface) m_instance.destroySurfaceKHR(m_surface);
   if (m_instance) m_instance.destroy();
 
+  for (auto *c : m_cursors) {
+    if (c) SDL_DestroyCursor(c);
+  }
+  m_cursors.fill(nullptr);
+
   if (m_window) {
     SDL_DestroyWindow(m_window);
     SDL_Quit();
@@ -41,13 +47,123 @@ bool VulkanContext::pollEvents() {
 
     if (event.type == SDL_EVENT_QUIT) {
       m_shouldClose = true;
-    }
-    if (event.type == SDL_EVENT_KEY_DOWN &&
-        event.key.scancode == SDL_SCANCODE_ESCAPE) {
-      m_shouldClose = true;
+    } else if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+               event.type == SDL_EVENT_WINDOW_RESIZED) {
+      m_framebufferResized = true;
+    } else if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
+      m_displayScaleChanged = true;
+      m_displayScale = m_window ? SDL_GetWindowDisplayScale(m_window) : 1.0f;
+    } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+      m_scrollDeltaY += event.wheel.y;
+    } else if (event.type == SDL_EVENT_KEY_DOWN &&
+               event.key.scancode == SDL_SCANCODE_ESCAPE) {
+      m_escapePressed = true;
     }
   }
   return !m_shouldClose;
+}
+
+void VulkanContext::setWindowTitle(const std::string &title) {
+  if (m_window) SDL_SetWindowTitle(m_window, title.c_str());
+}
+
+void VulkanContext::setCursor(CursorKind kind) {
+  if (kind == m_activeCursor) return;
+  size_t idx = static_cast<size_t>(kind);
+  if (idx >= m_cursors.size()) return;
+  if (m_cursors[idx]) {
+    SDL_SetCursor(m_cursors[idx]);
+    m_activeCursor = kind;
+  }
+}
+
+void VulkanContext::setClipboardText(const std::string &text) {
+  SDL_SetClipboardText(text.c_str());
+}
+
+bool VulkanContext::consumeFramebufferResized() {
+  bool v = m_framebufferResized;
+  m_framebufferResized = false;
+  return v;
+}
+
+bool VulkanContext::consumeDisplayScaleChanged(float &outScale) {
+  if (!m_displayScaleChanged) return false;
+  m_displayScaleChanged = false;
+  outScale = m_displayScale;
+  return true;
+}
+
+bool VulkanContext::consumeEscapePressed() {
+  bool v = m_escapePressed;
+  m_escapePressed = false;
+  return v;
+}
+
+float VulkanContext::consumeScrollDeltaY() {
+  float v = m_scrollDeltaY;
+  m_scrollDeltaY = 0.0f;
+  return v;
+}
+
+static std::string resolve_dialog_location(const std::string &loc) {
+  if (loc.empty()) return "";
+  std::error_code ec;
+  std::filesystem::path p = std::filesystem::absolute(loc, ec);
+  if (ec) return loc;
+  std::string s = p.lexically_normal().string();
+  if (std::filesystem::is_directory(p, ec) && !s.empty() && s.back() != '/') {
+    s.push_back('/');
+  }
+  return s;
+}
+
+void SDLCALL VulkanContext::onDialogComplete(void *userdata, const char * const *filelist, int filter) {
+  (void)filter;
+  auto *dctx = static_cast<DialogContext *>(userdata);
+  if (!dctx) return;
+  if (dctx->ctx) {
+    dctx->ctx->m_dialogActive.store(false);
+    if (!filelist) {
+      std::cerr << "[CRIX] Native file dialog error: " << SDL_GetError() << "\n";
+    } else if (filelist[0]) {
+      std::lock_guard<std::mutex> lk(dctx->ctx->m_dialogMutex);
+      dctx->ctx->m_pendingDialogs.push_back({dctx->tag, filelist[0]});
+    }
+  }
+  delete dctx;
+}
+
+void VulkanContext::showOpenFileDialog(const std::string &tag,
+                                         const SDL_DialogFileFilter *filters,
+                                         int nfilters,
+                                         const std::string &defaultLocation) {
+  if (m_dialogActive.exchange(true)) return;
+  auto *dctx = new DialogContext{this, tag};
+  std::string resolved = resolve_dialog_location(defaultLocation);
+  const char *defLoc = resolved.empty() ? nullptr : resolved.c_str();
+  // Pass nullptr for parent window to avoid Wayland modal/xdg-exporter deadlocks
+  SDL_ShowOpenFileDialog(onDialogComplete, dctx, nullptr, filters, nfilters, defLoc, false);
+}
+
+void VulkanContext::showSaveFileDialog(const std::string &tag,
+                                         const SDL_DialogFileFilter *filters,
+                                         int nfilters,
+                                         const std::string &defaultLocation) {
+  if (m_dialogActive.exchange(true)) return;
+  auto *dctx = new DialogContext{this, tag};
+  std::string resolved = resolve_dialog_location(defaultLocation);
+  const char *defLoc = resolved.empty() ? nullptr : resolved.c_str();
+  SDL_ShowSaveFileDialog(onDialogComplete, dctx, nullptr, filters, nfilters, defLoc);
+}
+
+bool VulkanContext::consumeDialogResult(std::string &outTag, std::string &outPath) {
+  std::lock_guard<std::mutex> lk(m_dialogMutex);
+  if (m_pendingDialogs.empty()) return false;
+  outTag = m_pendingDialogs.front().tag;
+  outPath = m_pendingDialogs.front().path;
+  m_pendingDialogs.erase(m_pendingDialogs.begin());
+  return true;
 }
 
 void VulkanContext::initWindow(int width, int height, const std::string &title) {
@@ -56,10 +172,17 @@ void VulkanContext::initWindow(int width, int height, const std::string &title) 
   }
 
   m_window = SDL_CreateWindow(title.c_str(), width, height,
-                              SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+                              SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (!m_window) {
     throw std::runtime_error(std::string("Failed to create SDL3 window: ") + SDL_GetError());
   }
+  SDL_SetWindowMinimumSize(m_window, 960, 600);
+  m_displayScale = SDL_GetWindowDisplayScale(m_window);
+
+  m_cursors[static_cast<size_t>(CursorKind::DEFAULT)] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_DEFAULT);
+  m_cursors[static_cast<size_t>(CursorKind::POINTER)] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
+  m_cursors[static_cast<size_t>(CursorKind::MOVE)]    = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_MOVE);
+  m_cursors[static_cast<size_t>(CursorKind::TEXT)]    = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_TEXT);
 }
 
 void VulkanContext::initVulkan() {
@@ -184,11 +307,7 @@ vk::SurfaceFormatKHR VulkanContext::chooseSwapSurfaceFormat(const std::vector<vk
 }
 
 vk::PresentModeKHR VulkanContext::chooseSwapPresentMode(const std::vector<vk::PresentModeKHR> &availablePresentModes) {
-  for (const auto &mode : availablePresentModes) {
-    if (mode == vk::PresentModeKHR::eMailbox) {
-      return mode;
-    }
-  }
+  (void)availablePresentModes;
   return vk::PresentModeKHR::eFifo;
 }
 
@@ -291,8 +410,16 @@ void VulkanContext::cleanupSwapChain() {
 void VulkanContext::recreateSwapChain() {
   int width = 0, height = 0;
   SDL_GetWindowSizeInPixels(m_window, &width, &height);
-  while (width == 0 || height == 0) {
-    SDL_WaitEvent(nullptr);
+  while ((width == 0 || height == 0) && !m_shouldClose) {
+    SDL_Event ev;
+    if (SDL_WaitEvent(&ev)) {
+      extern void ImGui_ImplSDL3_ProcessEvent(const SDL_Event *);
+      ImGui_ImplSDL3_ProcessEvent(&ev);
+      if (ev.type == SDL_EVENT_QUIT) {
+        m_shouldClose = true;
+        return;
+      }
+    }
     SDL_GetWindowSizeInPixels(m_window, &width, &height);
   }
 

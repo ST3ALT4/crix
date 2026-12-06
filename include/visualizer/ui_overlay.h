@@ -3,11 +3,14 @@
 
 #include "trace_model.h"
 #include "visualizer/anim_engine.h"
+#include "visualizer/scene_renderer.h"
 #include "visualizer/trace_visual_adapter.h"
+#include "visualizer/vk_context.h"
 #include "runtime/harness_generator.h"
 #include <vulkan/vulkan.hpp>
 #include <SDL3/SDL.h>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -20,6 +23,26 @@ struct ImFont;
 // UI Sub-Modes
 // ─────────────────────────────────────────────────────────────────────────────
 enum class UIMode { EXPLORER, ARENA };
+enum class FileDialogMode { OPEN_SOURCE, OPEN_ARENA_JSON, SAVE_TRACE_JSON };
+
+struct FileDialogEntry {
+  std::string name;
+  bool is_dir = false;
+  uintmax_t size = 0;
+};
+
+struct FileDialogState {
+  bool open = false;
+  bool needs_refresh = false;
+  bool show_all_files = false;
+  FileDialogMode mode = FileDialogMode::OPEN_SOURCE;
+  std::string current_dir;
+  char dir_buf[512] = {};
+  char file_buf[256] = {};
+  std::string selected_name;
+  std::string error_msg;
+  std::vector<FileDialogEntry> entries;
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Playback State (Explorer mode)
@@ -33,7 +56,7 @@ struct UIPlaybackState {
 
   float animation_progress  = 1.0f;
   float transition_timer    = 0.0f;
-  float transition_duration = 0.12f;
+  float transition_duration = 0.14f;
   bool  in_transition       = false;
 
   bool   step_forward  = false;
@@ -59,12 +82,40 @@ struct ArenaState {
   char func_name[128]        = "twoSum";
   char return_type[64]       = "void";
   char testcase_path[512]    = {};
-  int  language_idx          = 0;         // 0=C,1=C++,2=Python,3=Rust,4=Go
+  int  language_idx          = 0; // 0=C,1=C++,2=Python,3=Rust,4=Go
   std::vector<ArenaInputRow> inputs;
   std::string status_msg     = "Ready — paste your function and fill in test inputs.";
-  bool has_trace   = false;
-  bool running     = false;
-  bool back_to_arena = false; // set to switch back from playback to input panel
+  std::atomic<bool> has_trace{false};
+  std::atomic<bool> running{false};
+};
+
+struct PrebakedStep {
+  VisualScene scene;
+  BuiltLayout defaultLayout;
+  std::vector<DataStructureCandidate> candidates;
+};
+
+struct PendingLoadResult {
+  ExecutionTrace trace;
+  std::string    sourcePath;
+  bool           lspActive = false;
+  std::string    lspStatus;
+  std::string    dapStatus;
+  std::vector<PrebakedStep> prebakedSteps;
+};
+
+struct SceneCache {
+  uint64_t    traceGen   = 0;
+  size_t      stepIdx    = SIZE_MAX;
+  std::string targetVar;
+  DensityMode density    = DensityMode::COMFORTABLE;
+  std::string hoveredKey;
+  std::string selectedKey;
+
+  VisualScene scene;
+  BuiltLayout layout;
+  bool        hasScene  = false;
+  bool        hasLayout = false;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -81,14 +132,32 @@ public:
             bool startInArena = false);
   ~UIOverlay();
 
+  void attachPlatform(VulkanContext* vkCtx, SceneRenderer* renderer) {
+    m_vkCtx = vkCtx;
+    m_renderer = renderer;
+  }
+
   void newFrame();
   void renderUI(ExecutionTrace& trace, UIPlaybackState& state);
   void drawFrame(vk::CommandBuffer cmd);
   void onResize(uint32_t width, uint32_t height);
+  void onDisplayScaleChanged(float scale);
+  bool handleEscape();
 
-  // Called by VisualizerApp each frame to pick up a pending trace from Arena
+  // Thread-safe status & trace submission (Explorer async loader & Arena)
+  void setExplorerLoading(bool loading) { m_explorerLoading.store(loading); }
+  void setLoadStatus(const std::string& lspStat, const std::string& dapStat);
+  void submitPendingTrace(ExecutionTrace trace, const std::string& sourcePath,
+                          bool lspActive, const std::string& lspStat,
+                          const std::string& dapStat,
+                          std::vector<PrebakedStep> prebakedSteps = {});
+
   bool hasPendingTrace() const { return m_pendingTraceReady.load(); }
-  ExecutionTrace takePendingTrace();
+  PendingLoadResult takePendingLoad();
+  void applyLoadedMetadata(PendingLoadResult& loaded);
+  std::string consumeRequestedFileLoad();
+  std::string consumeRequestedSavePath();
+  bool loadArenaJsonFile(const std::string& filepath);
 
   void toggleDensity() {
     m_density = (m_density == DensityMode::COMPACT)
@@ -106,6 +175,13 @@ private:
   void applyModernWebTheme();
   void applyDensityStyles();
   void loadSourceFile(const std::string& path);
+  void ensureSceneCache(const ExecutionTrace& trace, const UIPlaybackState& state);
+  void triggerOpenSourceDialog();
+  void triggerSaveTraceDialog();
+  void triggerOpenArenaJsonDialog();
+  void triggerNativeFileDialog(FileDialogMode mode);
+  void refreshFileDialogEntries();
+  void renderFileDialogModal(UIPlaybackState& state);
 
   // ── Mode tab bar ─────────────────────────────────────────────────────────
   void renderModeTabBar(UIPlaybackState& state);
@@ -119,52 +195,66 @@ private:
                                  float width, float height);
   void renderInspectorDrawer(const StepRecord& step, float width, float height);
   void renderBottomMediaDock(UIPlaybackState& state);
+  void renderStatusBar(const std::string& complexity, const std::string& topology);
   void renderCommandPalette(const StepRecord& step, const ExecutionTrace& trace,
                             UIPlaybackState& state);
-  void renderStatusBar(const std::string& complexity, const std::string& topology);
 
   // ── Arena sub-mode ───────────────────────────────────────────────────────
   void renderArenaUI(UIPlaybackState& state);
   void renderArenaEditorPane(float width, float height);
   void renderArenaInputPane(float width, float height, UIPlaybackState& state);
-  void runArena(); // launches background thread
+  void runArena();
 
-  // ── Narration ────────────────────────────────────────────────────────────
-  std::string generateNarrationText(const StepRecord& step);
+  static std::string generateNarrationText(const StepRecord& step);
 
   // ── State ────────────────────────────────────────────────────────────────
-  SDL_Window*  m_window;
-  vk::Device   m_device;
+  SDL_Window*        m_window   = nullptr;
+  vk::Device         m_device;
   vk::DescriptorPool m_imguiDescriptorPool;
+  VulkanContext*     m_vkCtx    = nullptr;
+  SceneRenderer*     m_renderer = nullptr;
 
-  std::string              m_sourcePath;
-  std::vector<std::string> m_sourceLines;
-  ImFont* m_uiFont       = nullptr;
-  ImFont* m_monoFont     = nullptr;
+  ImFont* m_uiFont        = nullptr;
+  ImFont* m_monoFont      = nullptr;
   ImFont* m_monoFontSmall = nullptr;
 
+  UIMode                   m_mode = UIMode::EXPLORER;
+  std::string              m_sourcePath;
+  std::vector<std::string> m_sourceLines;
+  std::string              m_requestedFileLoad;
+  std::string              m_requestedSavePath;
+  FileDialogState          m_fileDialog;
+
+  // Status
+  std::mutex        m_statusMutex;
+  std::atomic<bool> m_explorerLoading{false};
+  bool              m_lspActive = false;
+  std::string       m_lspStatus = "standby";
+  std::string       m_dapStatus = "standby";
+
+  // Explorer chrome
+  bool        m_inspectorOpen      = true;
+  bool        m_commandPaletteOpen = false;
+  char        m_commandFilter[128] = {};
+  DensityMode m_density            = DensityMode::COMFORTABLE;
   std::string m_cumulativeStdout;
 
+  // Interactive Canvas Camera & Caching
   AnimationEngine m_animEngine;
-  DensityMode     m_density     = DensityMode::COMFORTABLE;
-  UIMode          m_mode        = UIMode::EXPLORER;
-  bool            m_inspectorOpen    = false;
-  int             m_inspectorTabIdx  = 0;   // 0=Code,1=Vars,2=Stack,3=Stdout
-  bool            m_commandPaletteOpen = false;
-  char            m_commandFilter[128] = {0};
+  Camera2D        m_camera{};
+  bool        m_needsFitCamera = true;
+  bool        m_isPanning      = false;
+  std::string m_hoveredNodeKey;
+  std::string m_selectedNodeKey;
+  uint64_t    m_traceGeneration = 1;
+  SceneCache  m_cache;
+  std::vector<PrebakedStep> m_prebakedSteps;
 
-  // LSP/DAP status strings shown in status bar
-  std::string m_lspStatus  = "inactive";
-  std::string m_dapStatus  = "idle";
-  bool        m_lspActive  = false;
-
-  // Arena state
-  ArenaState m_arena;
-
-  // Thread-safe pending trace handoff (Arena → Explorer)
-  std::shared_ptr<ExecutionTrace> m_pendingTrace;
-  std::atomic<bool>               m_pendingTraceReady{false};
-  std::mutex                      m_pendingTraceMutex;
+  // Arena state & pending trace handoff
+  ArenaState                         m_arena;
+  std::mutex                         m_pendingMutex;
+  std::unique_ptr<PendingLoadResult> m_pendingLoad;
+  std::atomic<bool>                  m_pendingTraceReady{false};
 };
 
 #endif // UI_OVERLAY_H

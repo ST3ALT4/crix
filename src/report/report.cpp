@@ -1,10 +1,10 @@
 #include "report.h"
 #include "trace_model.h"
+#include "common/value_utils.h"
 #include "lsp_analyzer.h"
 #include "complexity_estimator.h"
 #include "topology_detector.h"
 #include "runtime/topology_inferrer.h"
-#include "var_scorer.h"
 
 #include <iostream>
 #include <fstream>
@@ -149,21 +149,102 @@ bool export_trace_json(const ExecutionTrace& trace, const std::string& output_pa
 // Output B: Final-state variable summary
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Extract the final variable snapshot: walk steps in reverse to find the last
-// recorded value for each unique variable name.
+static std::string truncate_value(const std::string& s, size_t max_len = 56) {
+  if (s.size() <= max_len) return s;
+  return s.substr(0, max_len - 3) + "...";
+}
+
 static std::vector<std::pair<std::string, RuntimeValue>>
 final_variable_snapshot(const ExecutionTrace& trace) {
   std::vector<std::pair<std::string, RuntimeValue>> snap;
-  std::unordered_set<std::string> seen;
+  std::unordered_map<std::string, size_t> index_by_name;
 
   for (int i = static_cast<int>(trace.steps.size()) - 1; i >= 0; --i) {
     for (const auto& p : trace.steps[i].variables) {
-      if (seen.insert(p.first).second) {
+      auto it = index_by_name.find(p.first);
+      if (it == index_by_name.end()) {
+        index_by_name[p.first] = snap.size();
         snap.push_back(p);
+      } else if (crix::has_dap_error(snap[it->second].second.to_string()) &&
+                 !crix::has_dap_error(p.second.to_string())) {
+        snap[it->second].second = p.second;
       }
     }
   }
   return snap;
+}
+
+static int count_live_subtree_nodes(const RuntimeValue& rv, int depth = 0) {
+  if (depth > 32) return 0;
+  std::string raw = rv.raw_value;
+  if (raw.find("error:") != std::string::npos || raw.find("read memory") != std::string::npos) {
+    return -20; // heavily penalize corrupted / freed pointers
+  }
+  int count = 0;
+  if (rv.kind == ValueKind::ARRAY) {
+    count += static_cast<int>(rv.elements.size());
+    for (const auto& el : rv.elements) {
+      if (el.kind == ValueKind::ARRAY || el.kind == ValueKind::STRUCT || el.kind == ValueKind::POINTER) {
+        count += count_live_subtree_nodes(el, depth + 1);
+      }
+    }
+  } else if (rv.kind == ValueKind::STRUCT || rv.kind == ValueKind::POINTER) {
+    if (!rv.fields.empty()) {
+      count += 1;
+      for (const auto& f : rv.fields) {
+        if (f.second.kind == ValueKind::STRUCT || f.second.kind == ValueKind::POINTER ||
+            f.second.kind == ValueKind::ARRAY) {
+          count += count_live_subtree_nodes(f.second, depth + 1);
+        } else if (f.second.to_string().find("error:") != std::string::npos) {
+          return -20;
+        }
+      }
+    }
+  }
+  return count;
+}
+
+// Select the latest step with the richest live, uncorrupted primary data structure
+// (avoids post-free dangling memory reads or teardown loops at the end of main).
+static size_t select_peak_topology_step(const ExecutionTrace& trace) {
+  if (trace.steps.empty()) return 0;
+
+  int best_idx = static_cast<int>(trace.steps.size()) - 1;
+  int best_score = -1000000;
+
+  for (size_t i = 0; i < trace.steps.size(); ++i) {
+    const auto& step = trace.steps[i];
+    if (step.variables.empty()) continue;
+
+    int best_var_nodes = 0;
+    int error_penalty  = 0;
+    int var_count      = static_cast<int>(step.variables.size());
+
+    for (const auto& v : step.variables) {
+      std::string s = v.second.to_string();
+      if (s.find("error:") != std::string::npos || s.find("read memory") != std::string::npos) {
+        error_penalty += 5000;
+      } else if (v.second.kind == ValueKind::ARRAY && !v.second.elements.empty()) {
+        int n = count_live_subtree_nodes(v.second);
+        if (n < 0) error_penalty += 5000;
+        else best_var_nodes = std::max(best_var_nodes, 20 + n);
+      } else if ((v.second.kind == ValueKind::POINTER || v.second.kind == ValueKind::STRUCT) &&
+                 !v.second.fields.empty()) {
+        int n = count_live_subtree_nodes(v.second);
+        if (n < 0) error_penalty += 5000;
+        else best_var_nodes = std::max(best_var_nodes, 30 + n * 10);
+      }
+    }
+
+    int score = best_var_nodes * 10 + var_count - error_penalty;
+
+    // Break ties in favor of the latest execution progress
+    if (score >= best_score) {
+      best_score = score;
+      best_idx = static_cast<int>(i);
+    }
+  }
+  return static_cast<size_t>(best_idx);
 }
 
 void report_summary_table(const ExecutionTrace& trace, const std::string& filepath) {
@@ -176,13 +257,15 @@ void report_summary_table(const ExecutionTrace& trace, const std::string& filepa
   const auto& last  = trace.steps.back();
   const bool  has_scope = !last.var_scope_names.empty();
 
-  // Column widths
+  // Column widths (capped so wide nested values don't blow up terminal width)
+  constexpr int kMaxValWidth = 56;
   int w_name = 12, w_type = 20, w_scope = 16, w_val = 16;
   for (const auto& p : snap) {
     int n;
     if ((n = (int)p.first.size())              > w_name)  w_name  = n;
     if ((n = (int)p.second.type_name.size())   > w_type)  w_type  = n;
-    if ((n = (int)p.second.to_string().size()) > w_val)   w_val   = n;
+    int val_w = std::min<int>(kMaxValWidth, (int)p.second.to_string().size());
+    if (val_w > w_val) w_val = val_w;
     if (has_scope) {
       auto it = last.var_scope_names.find(p.first);
       if (it != last.var_scope_names.end() && (n = (int)it->second.size()) > w_scope)
@@ -190,24 +273,20 @@ void report_summary_table(const ExecutionTrace& trace, const std::string& filepa
     }
   }
 
-  std::string bestVar = "";
-  if (!trace.steps.empty()) {
-    bestVar = VarScorer::best(trace.steps.back(), trace);
-  }
+  const size_t peak_idx = select_peak_topology_step(trace);
+  const auto& peak_step = trace.steps[peak_idx];
+  StepAnalysisResult step_res = TopologyInferrer::analyze_step(peak_step, trace);
+  std::string bestVar = step_res.primary_var;
   ComplexityHint cx = ComplexityEstimator::estimate(trace, bestVar);
-  TopologyGraph g;
-  if (!trace.steps.empty()) {
-    g = TopologyInferrer::infer(trace.steps.back(), trace, bestVar);
-  }
+  TopologyGraph g = TopologyInferrer::infer(peak_step, trace, bestVar);
 
-  std::printf("\n======================================================================\n");
-  std::printf("  CRIX — Runtime Variable Summary\n");
-  std::printf("  File: %s | Steps: %zu | Variables: %zu\n", filepath.c_str(), trace.steps.size(), snap.size());
-  std::printf("  Estimated Complexity: %s (%s)\n", cx.big_o.c_str(), cx.reasoning.c_str());
+  std::printf("\nCRIX Summary — %s (%zu steps, %zu vars)\n",
+              filepath.c_str(), trace.steps.size(), snap.size());
+  std::printf("  Complexity : %s (%s)\n", cx.big_o.c_str(), cx.reasoning.c_str());
   if (!g.description.empty()) {
-    std::printf("  Primary DSA Topology: %s\n", g.description.c_str());
+    std::printf("  Topology   : %s\n", g.description.c_str());
   }
-  std::printf("======================================================================\n\n");
+  std::putchar('\n');
 
   if (has_scope) {
     std::printf("%-*s  %-*s  %-*s  %-*s\n",
@@ -227,17 +306,18 @@ void report_summary_table(const ExecutionTrace& trace, const std::string& filepa
       auto it = last.var_scope_names.find(p.first);
       if (it != last.var_scope_names.end()) scope = it->second;
     }
+    std::string val_disp = truncate_value(p.second.to_string(), kMaxValWidth);
     if (has_scope) {
       std::printf("%-*s  %-*s  %-*s  %-*s\n",
           w_name, p.first.c_str(),
           w_type, p.second.type_name.c_str(),
           w_scope, scope.c_str(),
-          w_val,  p.second.to_string().c_str());
+          w_val,  val_disp.c_str());
     } else {
       std::printf("%-*s  %-*s  %-*s\n",
           w_name, p.first.c_str(),
           w_type, p.second.type_name.c_str(),
-          w_val,  p.second.to_string().c_str());
+          w_val,  val_disp.c_str());
     }
   }
   std::putchar('\n');
@@ -253,10 +333,13 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
 
   const auto  snap = final_variable_snapshot(trace);
   const auto& last = trace.steps.back();
+  const size_t peak_idx = select_peak_topology_step(trace);
+  const auto& peak_step = trace.steps[peak_idx];
 
-  std::string bestVar = VarScorer::best(last, trace);
+  StepAnalysisResult step_res = TopologyInferrer::analyze_step(peak_step, trace);
+  std::string bestVar = step_res.primary_var;
   ComplexityHint cx = ComplexityEstimator::estimate(trace, bestVar);
-  TopologyGraph g = TopologyInferrer::infer(last, trace, bestVar);
+  TopologyGraph g = TopologyInferrer::infer(peak_step, trace, bestVar);
 
   std::printf("{\n  \"file\": ");
   json_str(filepath);
@@ -264,7 +347,17 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
   std::printf("  \"total_steps\": %zu,\n", trace.steps.size());
   std::printf("  \"complexity\": "); json_str(cx.big_o); std::printf(",\n");
   std::printf("  \"complexity_reason\": "); json_str(cx.reasoning); std::printf(",\n");
+  std::printf("  \"primary_var\": "); json_str(bestVar); std::printf(",\n");
   std::printf("  \"primary_topology\": "); json_str(g.description); std::printf(",\n");
+  std::printf("  \"tracked_variables\": [\n");
+  for (size_t ti = 0; ti < step_res.variables.size(); ++ti) {
+    const auto& tv = step_res.variables[ti];
+    std::printf("    {\"name\": "); json_str(tv.name);
+    std::printf(", \"topology\": "); json_str(TopologyInferrer::topology_to_string(tv.topology));
+    std::printf(", \"role\": "); json_str(TopologyInferrer::role_to_string(tv.role));
+    std::printf(", \"confidence\": %.4f}%s\n", tv.role_confidence, (ti + 1 < step_res.variables.size()) ? "," : "");
+  }
+  std::printf("  ],\n");
   std::printf("  \"variable_count\": %zu,\n", snap.size());
   std::printf("  \"variables\": [\n");
 
@@ -290,12 +383,25 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
   std::printf("  ],\n");
 
   std::printf("  \"topology_graph\": {\n");
+  std::printf("    \"window_start\": %lld,\n", static_cast<long long>(g.window_start));
+  std::printf("    \"window_end\": %lld,\n", static_cast<long long>(g.window_end));
+  std::printf("    \"focus_index\": %lld,\n", static_cast<long long>(g.focus_index));
+  std::printf("    \"compare_a\": %lld,\n", static_cast<long long>(g.compare_a));
+  std::printf("    \"compare_b\": %lld,\n", static_cast<long long>(g.compare_b));
   std::printf("    \"nodes\": [\n");
   for (size_t ni = 0; ni < g.nodes.size(); ++ni) {
     const auto& n = g.nodes[ni];
     std::printf("      {\"id\": "); json_str(n.id);
     std::printf(", \"label\": "); json_str(n.label);
     std::printf(", \"type\": "); json_str(n.type);
+    if (!n.pointer_labels.empty()) {
+      std::printf(", \"pointer_labels\": [");
+      for (size_t pi = 0; pi < n.pointer_labels.size(); ++pi) {
+        if (pi > 0) std::printf(", ");
+        json_str(n.pointer_labels[pi]);
+      }
+      std::printf("]");
+    }
     std::printf("}%s\n", (ni + 1 < g.nodes.size()) ? "," : "");
   }
   std::printf("    ],\n    \"edges\": [\n");

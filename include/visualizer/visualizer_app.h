@@ -8,7 +8,9 @@
 #include "visualizer/scene_renderer.h"
 #include "visualizer/ui_overlay.h"
 
+#include <atomic>
 #include <memory>
+#include <string>
 #include <vector>
 
 class VisualizerApp {
@@ -25,10 +27,12 @@ private:
   void createSyncObjects();
   void recreateSwapChain();
   void drawFrame();
+  void startExplorerLoadAsync(const std::string& filePath, const SymbolList& precomputedSymbols = {});
 
   VisualizerConfig m_cfg;
   ExecutionTrace   m_trace;
   UIPlaybackState  m_playbackState;
+  std::atomic<bool> m_explorerLoading{false};
 
   std::unique_ptr<VulkanContext>  m_context;
   std::unique_ptr<VulkanPipeline> m_pipeline;
@@ -41,6 +45,8 @@ private:
   vk::Semaphore m_imageAvailableSemaphore;
   vk::Semaphore m_renderFinishedSemaphore;
   vk::Fence     m_inFlightFence;
+
+  std::string m_lastTitle;
 };
 
 void run_visualizer(const VisualizerConfig& cfg);

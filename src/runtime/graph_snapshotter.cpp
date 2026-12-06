@@ -1,32 +1,10 @@
 #include "runtime/graph_snapshotter.h"
+#include "common/value_utils.h"
 #include <dap/protocol.h>
 #include <algorithm>
 #include <iostream>
-#include <regex>
 #include <unordered_map>
 #include <unordered_set>
-
-namespace {
-
-static std::string extract_address(const std::string &raw) {
-  // Looks for 0x[0-9a-fA-F]+ in strings like "0x555555559030" or "{0x555555559030}"
-  std::smatch match;
-  std::regex addr_regex("0x[0-9a-fA-F]+");
-  if (std::regex_search(raw, match, addr_regex)) {
-    return match.str();
-  }
-  return "";
-}
-
-static bool is_null_address(const std::string &addr) {
-  if (addr.empty()) return true;
-  for (size_t i = 2; i < addr.size(); ++i) {
-    if (addr[i] != '0') return false;
-  }
-  return addr.rfind("0x", 0) == 0;
-}
-
-} // namespace
 
 std::vector<GraphSnapshot> GraphSnapshotter::capture(
     dap::Session *session,
@@ -51,8 +29,8 @@ std::vector<GraphSnapshot> GraphSnapshotter::capture(
       std::string val_str = res.response.result;
       evaluated_vars.push_back({v.name, val_str, v.role});
 
-      std::string addr = extract_address(val_str);
-      if (!addr.empty() && !is_null_address(addr)) {
+      std::string addr = crix::extract_hex_address(val_str);
+      if (!addr.empty() && !crix::is_null_address(addr)) {
         var_addrs[v.name] = addr;
       }
     }
@@ -115,8 +93,8 @@ std::vector<GraphSnapshot> GraphSnapshotter::capture(
     }
 
     // Pointer-based structure (List, Tree, Graph)
-    std::string root_addr = extract_address(root_result);
-    if (root_addr.empty() || is_null_address(root_addr)) {
+    std::string root_addr = crix::extract_hex_address(root_result);
+    if (root_addr.empty() || crix::is_null_address(root_addr)) {
       snapshots.push_back(snap);
       continue;
     }
@@ -185,7 +163,7 @@ std::vector<GraphSnapshot> GraphSnapshotter::capture(
           for (const auto &field : vres.response.variables) {
             std::string field_name = field.name;
             std::string field_val = field.value;
-            std::string field_addr = extract_address(field_val);
+            std::string field_addr = crix::extract_hex_address(field_val);
 
             // Is this a pointer edge?
             bool is_edge = false;
@@ -198,7 +176,7 @@ std::vector<GraphSnapshot> GraphSnapshotter::capture(
             }
 
             if (is_edge) {
-              if (!field_addr.empty() && !is_null_address(field_addr)) {
+              if (!field_addr.empty() && !crix::is_null_address(field_addr)) {
                 SnapshotEdge edge;
                 edge.from_id = item.addr;
                 edge.to_id = field_addr;

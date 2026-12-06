@@ -8,7 +8,18 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <mutex>
+#include <atomic>
 #include <optional>
+#include <array>
+
+enum class CursorKind {
+  DEFAULT = 0,
+  POINTER,
+  MOVE,
+  TEXT,
+  COUNT
+};
 
 struct QueueFamilyIndices {
   std::optional<uint32_t> graphicsFamily;
@@ -36,6 +47,25 @@ public:
 
   bool shouldClose() const;
   bool pollEvents();  // Returns false when app should quit
+  void setWindowTitle(const std::string &title);
+  void setCursor(CursorKind kind);
+  void setClipboardText(const std::string &text);
+
+  bool consumeFramebufferResized();
+  bool consumeDisplayScaleChanged(float &outScale);
+  bool consumeEscapePressed();
+  float consumeScrollDeltaY();
+
+  void showOpenFileDialog(const std::string &tag,
+                          const SDL_DialogFileFilter *filters,
+                          int nfilters,
+                          const std::string &defaultLocation = "");
+  void showSaveFileDialog(const std::string &tag,
+                          const SDL_DialogFileFilter *filters,
+                          int nfilters,
+                          const std::string &defaultLocation = "");
+  bool isDialogActive() const { return m_dialogActive.load(); }
+  bool consumeDialogResult(std::string &outTag, std::string &outPath);
 
   SDL_Window *getWindow() const { return m_window; }
   vk::Instance getInstance() const { return m_instance; }
@@ -71,7 +101,30 @@ private:
   vk::Extent2D chooseSwapExtent(const vk::SurfaceCapabilitiesKHR &capabilities);
 
   SDL_Window *m_window = nullptr;
-  bool m_shouldClose = false;  vk::Instance m_instance;
+  bool m_shouldClose = false;
+  bool m_framebufferResized = false;
+  bool m_displayScaleChanged = false;
+  bool m_escapePressed = false;
+  float m_displayScale = 1.0f;
+  float m_scrollDeltaY = 0.0f;
+
+  std::array<SDL_Cursor *, static_cast<size_t>(CursorKind::COUNT)> m_cursors{};
+  CursorKind m_activeCursor = CursorKind::DEFAULT;
+
+  struct PendingDialog {
+    std::string tag;
+    std::string path;
+  };
+  struct DialogContext {
+    VulkanContext *ctx = nullptr;
+    std::string tag;
+  };
+  std::mutex m_dialogMutex;
+  std::atomic<bool> m_dialogActive{false};
+  std::vector<PendingDialog> m_pendingDialogs;
+  static void SDLCALL onDialogComplete(void *userdata, const char * const *filelist, int filter);
+
+  vk::Instance m_instance;
   vk::SurfaceKHR m_surface;
   vk::PhysicalDevice m_physicalDevice;
   vk::Device m_device;

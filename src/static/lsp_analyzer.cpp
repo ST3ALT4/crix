@@ -104,13 +104,18 @@ static bool lsp_read_msg(int fd, Json::Value& out, int timeout_ms) {
   while (true) {
     std::string line;
     char c;
+    bool got_nl = false;
     while (read_char(fd, c, timeout_ms)) {
-      if (c == '\n') break;
+      if (c == '\n') { got_nl = true; break; }
       if (c != '\r') line += c;
+    }
+    if (!got_nl && line.empty()) {
+      // EOF or timeout before receiving complete header line
+      return false;
     }
     if (line.empty()) {
       if (content_length >= 0) break;  // blank line = end of headers
-      continue;
+      return false;
     }
     const std::string CL = "Content-Length: ";
     if (line.rfind(CL, 0) == 0) {

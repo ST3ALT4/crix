@@ -1,5 +1,7 @@
 #include "runtime_analyze.h"
+#include "compiler_helper.h"
 #include "trace_model.h"
+#include "common/value_utils.h"
 #include "runtime/graph_snapshotter.h"
 
 #include <dap/dap.h>
@@ -46,14 +48,6 @@ static std::string get_basename(const std::string &path) {
   return path.substr(idx + 1);
 }
 
-static bool is_null_or_error_address(const std::string& val) {
-  if (val.empty()) return true;
-  if (val == "0x0" || val == "0x0000000000000000" || val == "NULL" ||
-      val == "nullptr" || val == "nil" || val == "None") return true;
-  if (val.find("error:") != std::string::npos) return true;
-  return false;
-}
-
 static RuntimeValue parse_variable(
     dap::Session *session,
     const dap::Variable &var,
@@ -65,7 +59,8 @@ static RuntimeValue parse_variable(
   rv.type_name = var.type.value("");
   rv.raw_value = var.value;
 
-  if (is_null_or_error_address(rv.raw_value) && rv.type_name.find('*') != std::string::npos) {
+  if ((crix::is_null_address(rv.raw_value) || crix::has_dap_error(rv.raw_value)) &&
+      rv.type_name.find('*') != std::string::npos) {
     rv.kind = ValueKind::POINTER;
     return rv;
   }
@@ -148,8 +143,15 @@ RuntimeResult runtime_analyze_dap(
     return result;
   }
 
+  std::string adapter = config.adapter_path.empty()
+                            ? detect_dap_adapter(source_file)
+                            : config.adapter_path;
+  bool is_python = (source_file.size() >= 3 && source_file.compare(source_file.size() - 3, 3, ".py") == 0) ||
+                   adapter.find("debugpy") != std::string::npos;
+  bool is_go = (source_file.size() >= 3 && source_file.compare(source_file.size() - 3, 3, ".go") == 0);
+
   if (pid == 0) {
-    // Child: lldb-dap
+    // Child: DAP adapter
     close(to_dap[1]);
     close(from_dap[0]);
 
@@ -159,7 +161,14 @@ RuntimeResult runtime_analyze_dap(
     close(to_dap[0]);
     close(from_dap[1]);
 
-    execlp(config.adapter_path.c_str(), config.adapter_path.c_str(), nullptr);
+    if (adapter == "debugpy") {
+      const char *py = (access(".venv/bin/python", X_OK) == 0) ? ".venv/bin/python" : "python3";
+      execlp(py, py, "-m", "debugpy.adapter", nullptr);
+    } else if (adapter == "dlv-dap") {
+      execlp("dlv", "dlv", "dap", nullptr);
+    } else {
+      execlp(adapter.c_str(), adapter.c_str(), nullptr);
+    }
     _exit(127);
   }
 
@@ -193,12 +202,14 @@ RuntimeResult runtime_analyze_dap(
   std::string accumulated_stdout;
 
   session->registerHandler([&](const dap::InitializedEvent &) {
-    // Breakpoint at main to start tracing from user entry
-    dap::SetFunctionBreakpointsRequest fbp;
-    dap::FunctionBreakpoint bp;
-    bp.name = "main";
-    fbp.breakpoints = {bp};
-    session->send(fbp).get();
+    if (!is_python) {
+      // Breakpoint at entry function to start tracing from user code
+      dap::SetFunctionBreakpointsRequest fbp;
+      dap::FunctionBreakpoint bp;
+      bp.name = is_go ? "main.main" : "main";
+      fbp.breakpoints = {bp};
+      session->send(fbp).get();
+    }
 
     session->send(dap::ConfigurationDoneRequest{});
   });
@@ -235,12 +246,12 @@ RuntimeResult runtime_analyze_dap(
   // Initialize
   dap::InitializeRequest init_req;
   init_req.clientID = "crix";
-  init_req.adapterID = "lldb";
+  init_req.adapterID = is_python ? "python" : (adapter == "dlv-dap" ? "go" : "lldb");
   init_req.linesStartAt1 = true;
   init_req.columnsStartAt1 = true;
   auto init_res = session->send(init_req).get();
   if (init_res.error) {
-    result.error_message = "DAP Initialize failed: " + init_res.error.message;
+    result.error_message = "DAP Initialize failed (" + adapter + "): " + init_res.error.message;
     kill(pid, SIGKILL);
     waitpid(pid, nullptr, 0);
     return result;
@@ -250,7 +261,7 @@ RuntimeResult runtime_analyze_dap(
   dap::CrixLaunchRequest launch_req;
   launch_req.program = binary_path;
   launch_req.args = prog_args;
-  launch_req.stopOnEntry = false;
+  launch_req.stopOnEntry = is_python;
   auto launch_res = session->send(launch_req).get();
   if (launch_res.error) {
     result.error_message = "DAP Launch failed: " + launch_res.error.message;
@@ -266,7 +277,8 @@ RuntimeResult runtime_analyze_dap(
 
   while (step_count < config.max_steps) {
     std::unique_lock<std::mutex> lk(mtx);
-    cv.wait_for(lk, std::chrono::seconds(2), [&] { return is_stopped || is_terminated; });
+    int wait_secs = (step_count == 0) ? 10 : 4;
+    cv.wait_for(lk, std::chrono::seconds(wait_secs), [&] { return is_stopped || is_terminated; });
 
     if (is_terminated) {
       break;

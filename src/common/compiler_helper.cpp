@@ -51,6 +51,14 @@ prepare_target(const std::string &input_path,
     return target;
   }
 
+  // Interpreted scripts (Python) do not require compilation
+  if (ends_with(input_path, ".py")) {
+    target.binary_path = input_path;
+    target.is_temporary = false;
+    target.success = true;
+    return target;
+  }
+
   char temp_template[] = "/tmp/crix_bin_XXXXXX";
   int fd = mkstemp(temp_template);
   if (fd < 0) {
@@ -105,4 +113,20 @@ prepare_target(const std::string &input_path,
   target.is_temporary = true;
   target.success = true;
   return target;
+}
+
+static bool command_exists(const char *cmd) {
+  std::string probe = std::string("command -v ") + cmd + " >/dev/null 2>&1";
+  return system(probe.c_str()) == 0;
+}
+
+std::string detect_dap_adapter(const std::string &source_path) {
+  if (ends_with(source_path, ".py")) {
+    return "debugpy";
+  }
+  if (ends_with(source_path, ".go")) {
+    if (command_exists("dlv")) return "dlv-dap";
+    return "lldb-dap";
+  }
+  return "lldb-dap";
 }

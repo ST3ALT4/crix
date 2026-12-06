@@ -55,6 +55,28 @@ struct TopologyGraph {
   std::string complexity_hint; // e.g. "O(n²)"
 };
 
+enum class VariableRole {
+  PRIMARY_ROOT = 0,
+  TRAVERSAL_CURSOR,
+  INDEX_CURSOR,
+  WINDOW_BOUND,
+  SCRATCH_OR_ACCUM
+};
+
+struct VariableRoleResult {
+  std::string name;
+  DSATopology topology = DSATopology::GENERIC_SCALAR;
+  VariableRole role = VariableRole::SCRATCH_OR_ACCUM;
+  float topo_confidence = 0.0f;
+  float role_confidence = 0.0f;
+};
+
+struct StepAnalysisResult {
+  std::string primary_var;
+  DSATopology primary_topology = DSATopology::GENERIC_SCALAR;
+  std::vector<VariableRoleResult> variables;
+};
+
 class TopologyDetector {
 public:
   // Analyze active execution step and trace history to discover DSA topology
@@ -66,7 +88,8 @@ public:
   static TopologyGraph buildGraph(const StepRecord &step,
                                   const ExecutionTrace &trace,
                                   const std::string &targetVarName,
-                                  DSATopology topology);
+                                  DSATopology topology,
+                                  const StepAnalysisResult *analysis = nullptr);
 };
 
 #endif // TOPOLOGY_DETECTOR_H

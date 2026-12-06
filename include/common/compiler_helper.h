@@ -45,4 +45,6 @@ CompiledTarget
 prepare_target(const std::string &input_path,
                const std::vector<std::string> &extra_compile_flags = {});
 
+std::string detect_dap_adapter(const std::string &source_path);
+
 #endif // COMPILER_HELPER_H

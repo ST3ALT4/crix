@@ -42,15 +42,20 @@ static std::vector<char> readFile(const std::string &filename) {
 }
 
 VulkanPipeline::VulkanPipeline(vk::Device device, vk::Extent2D extent, vk::Format format,
-                               const std::string &vertSpvPath, const std::string &fragSpvPath)
+                               const std::string &shaderDir)
     : m_device(device) {
   createRenderPass(format);
   createDescriptorSetLayout();
-  createGraphicsPipeline(extent, vertSpvPath, fragSpvPath);
+  createPipelineLayout();
+  m_bgPipeline   = createGraphicsPipeline(extent, shaderDir + "/canvas_bg.vert.spv", shaderDir + "/canvas_bg.frag.spv");
+  m_edgePipeline = createGraphicsPipeline(extent, shaderDir + "/edge_sdf.vert.spv",  shaderDir + "/edge_sdf.frag.spv");
+  m_nodePipeline = createGraphicsPipeline(extent, shaderDir + "/node_sdf.vert.spv",  shaderDir + "/node_sdf.frag.spv");
 }
 
 VulkanPipeline::~VulkanPipeline() {
-  if (m_pipeline) m_device.destroyPipeline(m_pipeline);
+  if (m_nodePipeline) m_device.destroyPipeline(m_nodePipeline);
+  if (m_edgePipeline) m_device.destroyPipeline(m_edgePipeline);
+  if (m_bgPipeline)   m_device.destroyPipeline(m_bgPipeline);
   if (m_layout) m_device.destroyPipelineLayout(m_layout);
   if (m_descriptorSetLayout) m_device.destroyDescriptorSetLayout(m_descriptorSetLayout);
   if (m_renderPass) m_device.destroyRenderPass(m_renderPass);
@@ -92,25 +97,30 @@ void VulkanPipeline::createRenderPass(vk::Format format) {
 }
 
 void VulkanPipeline::createDescriptorSetLayout() {
-  // Binding 0: Uniform buffer (Projection, Time, etc.)
+  // Binding 0: Uniform buffer (Camera, Viewport, Time, Animation Progress)
   vk::DescriptorSetLayoutBinding uboLayoutBinding(
       0,
       vk::DescriptorType::eUniformBuffer,
       1,
-      vk::ShaderStageFlagBits::eVertex
+      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment
   );
 
-  // Binding 1: StructuredBuffer for Element instances
+  // Binding 1: StructuredBuffer for GPU node / edge instances
   vk::DescriptorSetLayoutBinding ssboLayoutBinding(
       1,
       vk::DescriptorType::eStorageBuffer,
       1,
-      vk::ShaderStageFlagBits::eVertex
+      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment
   );
 
   std::array<vk::DescriptorSetLayoutBinding, 2> bindings = {uboLayoutBinding, ssboLayoutBinding};
   vk::DescriptorSetLayoutCreateInfo layoutInfo({}, static_cast<uint32_t>(bindings.size()), bindings.data());
   m_descriptorSetLayout = m_device.createDescriptorSetLayout(layoutInfo);
+}
+
+void VulkanPipeline::createPipelineLayout() {
+  vk::PipelineLayoutCreateInfo pipelineLayoutInfo({}, 1, &m_descriptorSetLayout);
+  m_layout = m_device.createPipelineLayout(pipelineLayoutInfo);
 }
 
 vk::ShaderModule VulkanPipeline::createShaderModule(const std::vector<char> &code) {
@@ -122,7 +132,7 @@ vk::ShaderModule VulkanPipeline::createShaderModule(const std::vector<char> &cod
   return m_device.createShaderModule(createInfo);
 }
 
-void VulkanPipeline::createGraphicsPipeline(vk::Extent2D extent, const std::string &vertSpvPath, const std::string &fragSpvPath) {
+vk::Pipeline VulkanPipeline::createGraphicsPipeline(vk::Extent2D extent, const std::string &vertSpvPath, const std::string &fragSpvPath) {
   auto vertCode = readFile(vertSpvPath);
   auto fragCode = readFile(fragSpvPath);
 
@@ -149,6 +159,16 @@ void VulkanPipeline::createGraphicsPipeline(vk::Extent2D extent, const std::stri
   vk::Rect2D scissor({0, 0}, extent);
   vk::PipelineViewportStateCreateInfo viewportState({}, 1, &viewport, 1, &scissor);
 
+  std::array<vk::DynamicState, 2> dynamicStates = {
+      vk::DynamicState::eViewport,
+      vk::DynamicState::eScissor
+  };
+  vk::PipelineDynamicStateCreateInfo dynamicState(
+      {},
+      static_cast<uint32_t>(dynamicStates.size()),
+      dynamicStates.data()
+  );
+
   vk::PipelineRasterizationStateCreateInfo rasterizer(
       {},
       VK_FALSE,
@@ -171,7 +191,7 @@ void VulkanPipeline::createGraphicsPipeline(vk::Extent2D extent, const std::stri
   colorBlendAttachment.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
   colorBlendAttachment.colorBlendOp = vk::BlendOp::eAdd;
   colorBlendAttachment.srcAlphaBlendFactor = vk::BlendFactor::eOne;
-  colorBlendAttachment.dstAlphaBlendFactor = vk::BlendFactor::eZero;
+  colorBlendAttachment.dstAlphaBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
   colorBlendAttachment.alphaBlendOp = vk::BlendOp::eAdd;
 
   vk::PipelineColorBlendStateCreateInfo colorBlending(
@@ -180,9 +200,6 @@ void VulkanPipeline::createGraphicsPipeline(vk::Extent2D extent, const std::stri
       vk::LogicOp::eCopy,
       1, &colorBlendAttachment
   );
-
-  vk::PipelineLayoutCreateInfo pipelineLayoutInfo({}, 1, &m_descriptorSetLayout);
-  m_layout = m_device.createPipelineLayout(pipelineLayoutInfo);
 
   vk::GraphicsPipelineCreateInfo pipelineInfo(
       {},
@@ -195,7 +212,7 @@ void VulkanPipeline::createGraphicsPipeline(vk::Extent2D extent, const std::stri
       &multisampling,
       nullptr,
       &colorBlending,
-      nullptr,
+      &dynamicState,
       m_layout,
       m_renderPass,
       0
@@ -203,10 +220,12 @@ void VulkanPipeline::createGraphicsPipeline(vk::Extent2D extent, const std::stri
 
   auto result = m_device.createGraphicsPipeline(nullptr, pipelineInfo);
   if (result.result != vk::Result::eSuccess) {
-    throw std::runtime_error("Failed to create graphics pipeline.");
+    m_device.destroyShaderModule(fragModule);
+    m_device.destroyShaderModule(vertModule);
+    throw std::runtime_error("Failed to create graphics pipeline: " + vertSpvPath);
   }
-  m_pipeline = result.value;
 
   m_device.destroyShaderModule(fragModule);
   m_device.destroyShaderModule(vertModule);
+  return result.value;
 }

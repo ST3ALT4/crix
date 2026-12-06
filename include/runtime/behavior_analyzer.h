@@ -35,12 +35,30 @@ struct BehavioralProfile {
   size_t total_elements = 0;
 };
 
+struct VariableRoleProfile {
+  std::string var_name;
+  int is_composite = 0;
+  int reachable_nodes = 0;
+  int same_type_as_primary = 0;
+  int addr_in_primary_subgraph = 0;
+  int ptr_reassigned_steps = 0;
+  int in_array_bounds = 0;
+  int int_value_changes = 0;
+  int monotonic_with_partner = 0;
+  int step_persistence = 0;
+  int mutation_ratio = 0;
+};
+
 class BehaviorAnalyzer {
 public:
   // Analyzes pointer address graph and access behavior across execution steps
   static BehavioralProfile analyze(const StepRecord &step,
                                    const ExecutionTrace &trace,
                                    const std::string &varName);
+
+  // Extracts zero-name relational and temporal role features for every variable in `step`
+  static std::vector<VariableRoleProfile> analyze_roles(const StepRecord &step,
+                                                        const ExecutionTrace &trace);
 
   // Helper to extract memory address (0x...) from string
   static std::string extract_address(const std::string &raw);

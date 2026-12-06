@@ -8,18 +8,26 @@
 class TopologyInferrer {
 public:
   // Starts the model sidecar process. Hard-fails (std::exit) if unavailable.
-  static void init(const std::string& script_path = "model/infer.py");
+  static void init(const std::string& script_path = "model/infer.py",
+                   bool verbose = false);
 
-  // Infer topology for targetVarName at step. Hard-fails on error.
+  // Infer topology for targetVarName at step (or auto-select primary variable when empty).
   static TopologyGraph infer(const StepRecord &step,
                              const ExecutionTrace &trace,
                              const std::string &targetVarName);
 
+  // Batch-analyze every variable in `step` (zero-name primary selection + role classification).
+  static StepAnalysisResult analyze_step(const StepRecord &step,
+                                         const ExecutionTrace &trace);
+
   // Terminate sidecar process cleanly
   static void shutdown();
 
-  // Helper to map string label to DSATopology enum
+  // Helpers to map string labels to enums
   static DSATopology label_to_topology(const std::string& label);
+  static VariableRole label_to_role(const std::string& label);
+  static std::string role_to_string(VariableRole role);
+  static std::string topology_to_string(DSATopology topo);
 
   // Helper to serialize feature string from StepRecord and variable
   static std::string serialize_features(const StepRecord &step,

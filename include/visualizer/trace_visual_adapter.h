@@ -14,7 +14,8 @@ struct DataStructureCandidate {
   std::string scope_name;
   VisualNodeKind kind;
   DSATopology topology = DSATopology::GENERIC_SCALAR; // inferred topology
-  int score = 0;          // VarScorer ranking score (higher = better candidate)
+  VariableRole role = VariableRole::SCRATCH_OR_ACCUM; // inferred role
+  int score = 0;          // ML-derived ranking score (higher = better candidate)
   size_t element_count = 0;
   bool is_active_in_step = false;
 };
@@ -23,14 +24,14 @@ struct DataStructureCandidate {
 class TraceVisualAdapter {
 public:
   // Convert a CRIX StepRecord into an independent, modular VisualScene.
-  // The ExecutionTrace is used for VarScorer ranking and ComplexityEstimator.
+  // Uses TopologyInferrer (TopologyMLP + RoleMLP) for zero-name primary selection.
   static VisualScene buildVisualScene(const StepRecord &step,
                                       const ExecutionTrace &trace,
                                       const std::string &targetVarName,
                                       float animationProgress);
 
   // Discover all variables / data structures available in the current step,
-  // sorted by VarScorer rank (best candidates first).
+  // sorted by ML-inferred role and topology priority (zero hardcoded names).
   static std::vector<DataStructureCandidate>
   discoverDataStructures(const StepRecord &step, const ExecutionTrace &trace);
 };

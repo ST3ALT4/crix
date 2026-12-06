@@ -1,7 +1,3 @@
-transformers>=4.40.0
-datasets>=2.19.0
-onnxruntime>=1.18.0
-optimum>=1.19.0
-sentencepiece>=0.2.0
-sacrebleu>=2.4.0
 torch>=2.0.0
+numpy>=1.26.0
+onnxruntime>=1.18.0

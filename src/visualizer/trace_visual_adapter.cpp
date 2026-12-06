@@ -1,9 +1,26 @@
 #include "visualizer/trace_visual_adapter.h"
 #include "complexity_estimator.h"
-#include "var_scorer.h"
 #include "runtime/topology_inferrer.h"
 #include <algorithm>
+#include <unordered_map>
 #include <unordered_set>
+
+static int topology_rank_weight(DSATopology t) {
+  switch (t) {
+    case DSATopology::BINARY_TREE:
+    case DSATopology::GENERAL_TREE:
+    case DSATopology::GENERAL_GRAPH:  return 95;
+    case DSATopology::LINKED_LIST:    return 90;
+    case DSATopology::GRID_2D:        return 85;
+    case DSATopology::STACK:
+    case DSATopology::QUEUE:          return 80;
+    case DSATopology::HASH_MAP:       return 75;
+    case DSATopology::SEQUENCE_1D:    return 70;
+    case DSATopology::RECURSION_TREE: return 50;
+    case DSATopology::GENERIC_SCALAR: return 10;
+  }
+  return 10;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // buildVisualScene
@@ -20,14 +37,12 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
 
   if (step.variables.empty()) return scene;
 
-  // ── Resolve target variable ───────────────────────────────────────────────
-  // If the caller supplied an explicit name, honour it.  Otherwise use
-  // VarScorer to pick the best candidate from the full trace context.
+  // ── Resolve target variable via zero-name ML step analysis ────────────────
+  StepAnalysisResult step_res = TopologyInferrer::analyze_step(step, trace);
+
   std::string resolvedName = targetVarName;
-  if (resolvedName.empty() || resolvedName == "call_stack") {
-    if (resolvedName != "call_stack") {
-      resolvedName = VarScorer::best(step, trace);
-    }
+  if (resolvedName.empty()) {
+    resolvedName = step_res.primary_var;
   }
 
   const std::pair<std::string, RuntimeValue> *chosen = nullptr;
@@ -36,7 +51,6 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
       if (v.first == resolvedName) { chosen = &v; break; }
     }
   }
-  // Last-resort fallback
   if (!chosen && !step.variables.empty()) chosen = &step.variables[0];
   if (!chosen) return scene;
 
@@ -78,23 +92,13 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
       scene.nodes.push_back(std::move(node));
     }
 
-    // Extract integer index-like variables as pointers
-    for (const auto &v : step.variables) {
-      if (v.first == varName) continue;
-      if (v.second.kind == ValueKind::PRIMITIVE &&
-          (v.second.type_name == "int"      ||
-           v.second.type_name == "size_t"   ||
-           v.second.type_name == "unsigned int") &&
-          v.second.type_name.find('*') == std::string::npos) {
-        try {
-          int idxVal = std::stoi(v.second.raw_value);
-          if (idxVal >= 0 && static_cast<size_t>(idxVal) < count) {
-            VisualPointer ptr;
-            ptr.label        = v.first;
-            ptr.target_index = idxVal;
-            scene.pointers.push_back(ptr);
-          }
-        } catch (...) {}
+    // Reuse role-filtered cursor/bound labels populated on scene.graph.nodes
+    for (size_t i = 0; i < scene.graph.nodes.size() && i < count; ++i) {
+      for (const auto &lbl : scene.graph.nodes[i].pointer_labels) {
+        VisualPointer ptr;
+        ptr.label        = lbl;
+        ptr.target_index = static_cast<int64_t>(i);
+        scene.pointers.push_back(ptr);
       }
     }
     break;
@@ -158,6 +162,12 @@ TraceVisualAdapter::discoverDataStructures(const StepRecord &step,
   std::vector<DataStructureCandidate> candidates;
   std::unordered_set<std::string> seen;
 
+  StepAnalysisResult step_res = TopologyInferrer::analyze_step(step, trace);
+  std::unordered_map<std::string, VariableRoleResult> role_map;
+  for (const auto &vr : step_res.variables) {
+    role_map[vr.name] = vr;
+  }
+
   // Helper: build a candidate entry for a variable
   auto makeCand = [&](const std::string &name, const RuntimeValue &val,
                       const std::unordered_map<std::string, std::string> &scopeMap,
@@ -173,55 +183,51 @@ TraceVisualAdapter::discoverDataStructures(const StepRecord &step,
     if (val.kind == ValueKind::ARRAY) {
       c.kind          = VisualNodeKind::ARRAY_CELL;
       c.element_count = val.elements.size();
-      c.topology      = val.elements.empty() ? DSATopology::GENERIC_SCALAR
-                                             : DSATopology::SEQUENCE_1D;
     } else if (val.kind == ValueKind::STRUCT) {
-      c.kind     = VisualNodeKind::STRUCT_RECORD;
+      c.kind          = VisualNodeKind::STRUCT_RECORD;
       c.element_count = val.fields.size();
-      c.topology = DSATopology::GENERIC_SCALAR;
     } else if (val.kind == ValueKind::POINTER) {
-      c.kind     = VisualNodeKind::POINTER_LINK;
-      c.topology = DSATopology::GENERIC_SCALAR;
+      c.kind          = VisualNodeKind::POINTER_LINK;
     } else {
-      c.kind     = VisualNodeKind::SCALAR;
-      c.topology = DSATopology::GENERIC_SCALAR;
+      c.kind          = VisualNodeKind::SCALAR;
+    }
+
+    auto rIt = role_map.find(name);
+    if (active && rIt != role_map.end()) {
+      c.topology = rIt->second.topology;
+      c.role     = rIt->second.role;
+      int roleBonus = (c.role == VariableRole::PRIMARY_ROOT)       ? 1000
+                    : (c.role == VariableRole::TRAVERSAL_CURSOR)   ? 500
+                    : (c.role == VariableRole::WINDOW_BOUND)       ? 250
+                    : (c.role == VariableRole::INDEX_CURSOR)       ? 200
+                                                                   : 0;
+      c.score = roleBonus + topology_rank_weight(c.topology) +
+                static_cast<int>(std::min<size_t>(c.element_count, 64));
+    } else {
+      c.topology = (val.kind == ValueKind::ARRAY && !val.elements.empty())
+                       ? DSATopology::SEQUENCE_1D
+                       : DSATopology::GENERIC_SCALAR;
+      c.role     = VariableRole::SCRATCH_OR_ACCUM;
+      c.score    = topology_rank_weight(c.topology);
     }
     return c;
   };
 
   // 1. Active-step variables
-  std::vector<VarScore> ranked = VarScorer::rank(step, trace);
-  for (const auto &vs : ranked) {
-    if (!seen.insert(vs.name).second) continue;
-    for (const auto &v : step.variables) {
-      if (v.first != vs.name) continue;
-      DataStructureCandidate c = makeCand(vs.name, v.second,
-                                          step.var_scope_names, true);
-      c.score = vs.score;
-      candidates.push_back(c);
-      break;
-    }
-  }
-
-  // 2. Any remaining vars in this step not yet seen
   for (const auto &v : step.variables) {
     if (!seen.insert(v.first).second) continue;
-    DataStructureCandidate c = makeCand(v.first, v.second,
-                                        step.var_scope_names, true);
-    candidates.push_back(c);
+    candidates.push_back(makeCand(v.first, v.second, step.var_scope_names, true));
   }
 
-  // 3. Variables from other trace steps (not active, deduplicated)
+  // 2. Variables from other trace steps (not active, deduplicated)
   for (const auto &s : trace.steps) {
     for (const auto &v : s.variables) {
       if (!seen.insert(v.first).second) continue;
-      DataStructureCandidate c = makeCand(v.first, v.second,
-                                          s.var_scope_names, false);
-      candidates.push_back(c);
+      candidates.push_back(makeCand(v.first, v.second, s.var_scope_names, false));
     }
   }
 
-  // Sort: active & highest-score first
+  // Sort: active & highest ML-derived rank first
   std::stable_sort(candidates.begin(), candidates.end(),
                    [](const DataStructureCandidate &a,
                       const DataStructureCandidate &b) {
