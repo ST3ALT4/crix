@@ -94,6 +94,13 @@ struct ArenaState {
   std::atomic<bool> running{false};
 };
 
+struct MidRunEditRequest {
+  size_t step_index = 0;
+  std::string var_name;
+  std::string new_value;
+  bool valid = false;
+};
+
 struct PrebakedStep {
   VisualScene scene;
   std::vector<DataStructureCandidate> candidates;
@@ -162,6 +169,7 @@ public:
   void applyLoadedMetadata(PendingLoadResult& loaded);
   std::string consumeRequestedFileLoad();
   std::string consumeRequestedSavePath();
+  MidRunEditRequest consumeRequestedMidRunEdit();
   bool loadArenaJsonFile(const std::string& filepath);
 
   void toggleDensity() {
@@ -261,6 +269,11 @@ private:
   std::mutex                         m_pendingMutex;
   std::unique_ptr<PendingLoadResult> m_pendingLoad;
   std::atomic<bool>                  m_pendingTraceReady{false};
+
+  // Variables Island mid-run editing
+  std::string       m_editVarName;
+  char              m_editVarBuf[128] = {};
+  MidRunEditRequest m_pendingMidRunEdit;
 };
 
 #endif // UI_OVERLAY_H

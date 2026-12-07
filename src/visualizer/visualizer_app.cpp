@@ -50,8 +50,9 @@ void VisualizerApp::startExplorerLoadAsync(const std::string& filePath,
   std::string lspOverride     = m_cfg.lsp_server_cmd;
   int maxSteps                = m_cfg.max_steps;
   std::string outJson         = m_cfg.out_json_path;
+  std::vector<MidRunOverride> overrides = m_activeOverrides;
 
-  std::thread([this, filePath, precomputedSymbols, adapterOverride, lspOverride, maxSteps, outJson]() {
+  std::thread([this, filePath, precomputedSymbols, adapterOverride, lspOverride, maxSteps, outJson, overrides]() {
     SymbolList symbols = precomputedSymbols;
     if (symbols.empty()) {
       LspConfig lsp_cfg;
@@ -75,8 +76,9 @@ void VisualizerApp::startExplorerLoadAsync(const std::string& filePath,
     }
 
     RuntimeConfig rcfg;
-    rcfg.max_steps    = static_cast<size_t>(maxSteps);
-    rcfg.adapter_path = adapterOverride.empty() ? detect_dap_adapter(filePath) : adapterOverride;
+    rcfg.max_steps         = static_cast<size_t>(maxSteps);
+    rcfg.adapter_path      = adapterOverride.empty() ? detect_dap_adapter(filePath) : adapterOverride;
+    rcfg.mid_run_overrides = overrides;
     RuntimeResult res = runtime_analyze_dap(target.binary_path, filePath, {}, rcfg);
     target.cleanup();
 
@@ -293,9 +295,22 @@ void VisualizerApp::run() {
     if (m_uiOverlay && m_uiOverlay->hasPendingTrace()) {
       auto pending = m_uiOverlay->takePendingLoad();
       m_trace = std::move(pending.trace);
+      bool keepAdaptive = m_playbackState.adaptive_speed;
+      float keepStepDur = m_playbackState.step_duration;
+      float keepTransDur = m_playbackState.transition_duration;
+      std::string keepDS = m_playbackState.selected_data_structure;
       m_playbackState = UIPlaybackState{};
+      m_playbackState.adaptive_speed = keepAdaptive;
+      m_playbackState.step_duration = keepStepDur;
+      m_playbackState.transition_duration = keepTransDur;
       m_playbackState.is_paused = true;
       m_playbackState.animation_progress = 1.0f;
+      if (m_hasRestoreStep && !m_trace.steps.empty()) {
+        m_playbackState.current_step = std::min(m_restoreStepAfterLoad, m_trace.steps.size() - 1);
+        m_playbackState.selected_data_structure = keepDS;
+        m_playbackState.skip_transition = true;
+        m_hasRestoreStep = false;
+      }
       m_uiOverlay->applyLoadedMetadata(pending);
       if (!m_cfg.out_json_path.empty() && !m_trace.steps.empty()) {
         export_trace_json(m_trace, m_cfg.out_json_path);
@@ -433,8 +448,27 @@ void VisualizerApp::run() {
       std::string quickFile = m_uiOverlay->consumeRequestedFileLoad();
       if (!quickFile.empty()) {
         m_cfg.initial_file = quickFile;
+        m_activeOverrides.clear();
+        m_hasRestoreStep = false;
         m_uiOverlay->setMode(UIMode::EXPLORER);
         startExplorerLoadAsync(quickFile);
+      }
+      MidRunEditRequest midEdit = m_uiOverlay->consumeRequestedMidRunEdit();
+      if (midEdit.valid && !m_cfg.initial_file.empty() && !m_explorerLoading.load()) {
+        bool updated = false;
+        for (auto& ov : m_activeOverrides) {
+          if (ov.step_index == midEdit.step_index && ov.var_name == midEdit.var_name) {
+            ov.new_value = midEdit.new_value;
+            updated = true;
+            break;
+          }
+        }
+        if (!updated) {
+          m_activeOverrides.push_back({midEdit.step_index, midEdit.var_name, midEdit.new_value});
+        }
+        m_hasRestoreStep = true;
+        m_restoreStepAfterLoad = midEdit.step_index;
+        startExplorerLoadAsync(m_cfg.initial_file, m_cfg.lsp_symbols);
       }
       std::string savePath = m_uiOverlay->consumeRequestedSavePath();
       if (!savePath.empty() && !m_trace.steps.empty()) {

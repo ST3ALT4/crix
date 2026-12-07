@@ -1,8 +1,10 @@
 # CRIX — Code Runtime & Input eXplorer
 
-A multi-language visual code-execution and data-structure explorer that helps you **see how your code runs**, step by step.
+A multi-language visual code-execution and data-structure explorer built for **students and learners** to **see how code runs**, step by step.
 
 Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C, C++, Python, Rust, Go). It combines **LSP symbol analysis**, **DAP step-by-step debugging**, and **name-free topology inference** to render an interactive **Vulkan + ImGui** visualization or output **headless JSON/table** traces.
+
+> For a guided map of the codebase and data flow, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
@@ -10,9 +12,39 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 
 | Mode | Command | Description |
 |------|---------|-------------|
-| **Explorer** *(default GUI)* | `./build/crix <file>` | Interactive Vulkan + ImGui visualizer with code view, `Vars` / `Stack` / `Stdout` inspector, playback scrubber, and animated data-structure layouts. |
+| **Explorer** *(default GUI)* | `./build/crix <file>` | Clean Vulkan + ImGui visualizer with synchronized animations, textbook diagrams, code/vars inspector, Variables Island, and adaptive playback. |
 | **Arena** *(LeetCode-style GUI)* | `./build/crix --arena [file]` | Paste a function or `class Solution`, provide testcase JSON inputs, and step-visualize execution with an auto-generated harness. |
 | **Headless** *(CLI / CI)* | `./build/crix --headless <file>` | Runs analysis and tracing without a window. Outputs a summary table, summary JSON (`--json`), or full step-by-step trace (`--out=<path.json>`). |
+
+---
+
+## Key Visualizer Features
+
+- **Synchronized Animation Engine**: Nodes, edges, pointer pills, and labels interpolate in lockstep using matching `smoothstep` easing, with scale-in for new nodes and tip-growth for new edges.
+- **Explicit Comparisons & Swap Detection**: Displays what is being compared (`Compare arr[0] (5) > [1] (3)`, `Compare arr[mid] (7) < target (9)`) on both the canvas and comparison arcs, `"was <prev>"` mutation diffs, and curved `"swap"` arcs.
+- **Textbook-Quality Diagrams**:
+  - **Trees**: Non-overlapping subtree-width layout with circular SDF nodes, perimeter-clipped edges, and `L`/`R` branch tags.
+  - **Linked Lists**: Two-compartment `[data | next]` nodes with explicit `NULL` tail terminators for acyclic lists and cycle arches for cyclic lists.
+  - **Arrays & Windows**: Hollow `[low..high]` active-window brackets, proportional value bars, and index pointers.
+  - **Stacks & Queues**: U-shaped open-top stack containers and horizontal queue channel rails.
+- **Adaptive Pedagogical Pacing (`Adaptive:On`)**: Automatically slows down on critical events (`Slow-Mo: Swap`, `Slow-Mo: Mutation`, `Slow-Mo: Call`) with a settle/hold phase, and speeds through boilerplate steps.
+- **Scope Continuity**: Shows `"-> Entered func()"` / `"<- Returned to func()"` banners on function calls and keeps the primary data structure visible across helper calls via caller-frame lookup.
+- **Variables Island & Mid-Run Editing**: Displays secondary active-scope variables in a floating corner island; click any primitive variable to edit its value mid-run (`Apply`) and re-trace from that step via DAP.
+
+---
+
+## Keyboard Shortcuts (Explorer)
+
+| Shortcut | Action |
+|----------|--------|
+| `Space` | Play / Pause |
+| `L` / `J` | Step Forward / Step Backward |
+| `R` | Restart from step 1 |
+| `F` | Fit & re-enable Auto-Fit camera |
+| `I` | Toggle Inspector drawer (`Code` / `Vars` / `Stack` / `Stdout`) |
+| `D` | Toggle `Comfortable` / `Compact` density |
+| `Ctrl+O` / `Ctrl+S` | Open source file / Export trace JSON |
+| `Ctrl+K` | Open Command Palette |
 
 ---
 
@@ -20,9 +52,9 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 
 1. **Static Analysis (LSP):** Auto-detects the language server (`clangd`, `rust-analyzer`, `pyright`, `gopls`) to extract scopes, symbols, and types.
 2. **Compilation / Harness:** Compiles source files with debug symbols, or wraps isolated Arena functions/classes with testcase inputs.
-3. **Execution Tracing (DAP):** Steps through execution via `cppdap` + `lldb-dap`, capturing call stacks, scopes, stdout, and pointer/value mutations.
+3. **Execution Tracing (DAP):** Steps through execution via `cppdap` + `lldb-dap`, capturing call stacks, scopes, stdout, pointer/value mutations, and optional `MidRunOverride` edits.
 4. **Topology Inference:** Classifies data structures (lists, trees, graphs, arrays, stacks, queues, etc.) and variable roles from runtime pointer graphs and mutation behavior—without relying on variable or field names.
-5. **Output:** Renders animated layouts in Vulkan/ImGui or exports structured JSON/tables in headless mode.
+5. **Rendering:** Evaluates layouts in `AnimationEngine` and renders SDF nodes/edges via Vulkan (`shaders/*.slang`) + crisp text/UI via ImGui.
 
 ---
 
@@ -33,7 +65,7 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 - **Compiler & Toolchains:** `clang` / `clang++` (C++17), optional `rustc`, `go`, `python3`
 - **LSP & DAP:** `clangd`, `lldb-dap`, `cppdap`, `jsoncpp` (optional: `rust-analyzer`, `pyright`, `gopls`)
 - **Debug & LLVM:** `llvm` (`llvm-config`), `libdw` / `libelf` (`elfutils`)
-- **Graphics & UI:** `vulkan` (`vulkan-headers`, `vulkan-icd-loader`), `sdl3`, `imgui`, `slangc` (or precompiled `.spv` in `shaders/`)
+- **Graphics & UI:** `vulkan` (`vulkan-headers`, `vulkan-icd-loader`), `sdl3`, `imgui`, `slangc` (optional; precompiled `.spv` in `shaders/` are used if absent)
 - **ML Sidecar:** Python 3 + `numpy` (`torch` for training)
 
 ### Compile
@@ -77,7 +109,9 @@ cmake --build build -j$(nproc)
 
 ```bash
 # Interactive visualizer (Explorer mode)
-./build/crix tests/binary_tree.c
+./build/crix tests/bubble_sort.c
+./build/crix tests/binary_search.c
+./build/crix tests/binary_tree.cpp
 
 # LeetCode Arena mode
 ./build/crix --arena tests/lc_two_sum.c
@@ -96,8 +130,9 @@ cmake --build build -j$(nproc)
 
 Sample programs and Arena fixtures live in `tests/` and `tests/fixtures/`.
 
-Run the `HarnessGenerator` unit test via CTest:
+Run the unit test binary (`harness_gen`, `topology_inferrer`, `compiler_and_trace`, and `anim_engine`) via CTest or directly:
 
 ```bash
 ctest --test-dir build --output-on-failure
+./build/crix-test
 ```

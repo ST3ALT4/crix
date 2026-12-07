@@ -400,6 +400,33 @@ RuntimeResult runtime_analyze_dap(
           session.get(), top.id, *config.track_spec, prev_snaps);
     }
 
+    // Apply any mid-run variable overrides scheduled for this step
+    const size_t cur_step_idx = result.trace.steps.size();
+    for (const auto &ov : config.mid_run_overrides) {
+      if (ov.step_index != cur_step_idx || ov.var_name.empty() || ov.new_value.empty()) {
+        continue;
+      }
+      dap::EvaluateRequest eval_req;
+      eval_req.expression = ov.var_name + " = " + ov.new_value;
+      eval_req.frameId = top.id;
+      eval_req.context = "repl";
+      auto eval_res = session->send(eval_req).get();
+      if (!eval_res.error) {
+        for (auto &vp : record.variables) {
+          if (vp.first == ov.var_name) {
+            vp.second.raw_value = ov.new_value;
+          }
+        }
+        if (!record.call_stack.empty()) {
+          for (auto &vp : record.call_stack[0].variables) {
+            if (vp.first == ov.var_name) {
+              vp.second.raw_value = ov.new_value;
+            }
+          }
+        }
+      }
+    }
+
     // Compute deltas from previous step
     if (!result.trace.steps.empty()) {
       record.delta = compute_delta(result.trace.steps.back(), record);

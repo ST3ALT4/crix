@@ -120,12 +120,6 @@ void UIOverlay::renderTopControlBar(const StepRecord& step, const ExecutionTrace
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open source file (Ctrl+O)");
   ImGui::SameLine();
 
-  if (trace.steps.empty()) ImGui::BeginDisabled();
-  if (ImGui::SmallButton("Export")) triggerSaveTraceDialog();
-  if (trace.steps.empty()) ImGui::EndDisabled();
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save execution trace JSON (Ctrl+S)");
-  ImGui::SameLine();
-
   std::string fileName = m_sourcePath.empty() ? "(no file)" : m_sourcePath;
   size_t sl = fileName.find_last_of("/\\");
   if (sl != std::string::npos) fileName = fileName.substr(sl + 1);
@@ -136,15 +130,6 @@ void UIOverlay::renderTopControlBar(const StepRecord& step, const ExecutionTrace
     ImGui::SameLine(); ImGui::TextDisabled(":"); ImGui::SameLine();
     ImGui::TextColored(ImVec4(0.337f, 0.710f, 0.940f, 1.0f), "%s()", step.function_name.c_str());
     ImGui::SameLine(); ImGui::TextDisabled("Ln %d", step.line);
-    if (ImGui::IsItemHovered() && !step.call_stack.empty()) {
-      ImGui::BeginTooltip();
-      ImGui::TextDisabled("Active Call Stack:");
-      for (size_t i = 0; i < step.call_stack.size(); ++i) {
-        const auto& fr = step.call_stack[i];
-        ImGui::Text("%s [%zu] %s() : Ln %d", (i == 0 ? ">" : " "), i, fr.name.c_str(), fr.line);
-      }
-      ImGui::EndTooltip();
-    }
   }
   if (m_monoFont) ImGui::PopFont();
 
@@ -155,17 +140,19 @@ void UIOverlay::renderTopControlBar(const StepRecord& step, const ExecutionTrace
           ? m_prebakedSteps[state.current_step].candidates
           : TraceVisualAdapter::discoverDataStructures(step, trace);
   std::vector<std::pair<std::string, std::string>> opts;
-  opts.push_back({"", "Auto / Active Scope"});
-  opts.push_back({"call_stack", "[Stack] Call Stack"});
+  opts.push_back({"", "Auto"});
+  opts.push_back({"call_stack", "Call Stack"});
   for (const auto& c : candidates) {
-    opts.push_back({c.name, std::string(topology_badge_tag(c.topology)) + c.name + " (" + c.type + ")"});
+    opts.push_back({c.name, c.name + " (" + c.type + ")"});
   }
-  std::string curLabel = "Auto / Active Scope";
+  std::string curLabel = "Auto";
   for (const auto& o : opts) {
     if (o.first == state.selected_data_structure) { curLabel = o.second; break; }
   }
 
-  ImGui::SetNextItemWidth(isCompact ? 160.0f : 190.0f);
+  ImGui::TextDisabled("Watch:");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(isCompact ? 150.0f : 180.0f);
   if (ImGui::BeginCombo("##DSTarget", curLabel.c_str(), ImGuiComboFlags_HeightRegular)) {
     for (const auto& o : opts) {
       bool sel = (o.first == state.selected_data_structure);
@@ -178,26 +165,12 @@ void UIOverlay::renderTopControlBar(const StepRecord& step, const ExecutionTrace
     ImGui::EndCombo();
   }
 
-  ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
-
-  if (!trace.steps.empty()) {
-    std::string narration = generateNarrationText(step);
-    if (m_monoFont) ImGui::PushFont(m_monoFont);
-    ImGui::TextColored(ImVec4(0.860f, 0.880f, 0.910f, 1.0f), "%s", narration.c_str());
-    if (m_monoFont) ImGui::PopFont();
-  }
-
-  float rightW = isCompact ? 380.0f : 430.0f;
+  float rightW = isCompact ? 210.0f : 235.0f;
   float rightX = ImGui::GetWindowWidth() - rightW;
-  if (rightX > 660.0f) ImGui::SameLine(rightX);
+  if (rightX > 480.0f) ImGui::SameLine(rightX);
   else ImGui::SameLine();
 
   if (ImGui::SmallButton("Fit [F]")) m_needsFitCamera = true;
-  ImGui::SameLine();
-  if (ImGui::SmallButton("Cmd [Ctrl+K]")) m_commandPaletteOpen = true;
-  ImGui::SameLine();
-  const char* densityLbl = (m_density == DensityMode::COMPACT) ? "Compact" : "Comfy";
-  if (ImGui::SmallButton(densityLbl)) toggleDensity();
   ImGui::SameLine();
 
   if (m_monoFont) ImGui::PushFont(m_monoFont);
@@ -360,10 +333,13 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
   float leftHudY = origin.y + 12.0f;
   if (!trace.steps.empty() && state.current_step < trace.steps.size()) {
     const StepRecord& activeStep = trace.steps[state.current_step];
-    std::string hudText = "Scope: " + format_scope_breadcrumb(activeStep) +
+    std::string hudText = format_scope_breadcrumb(activeStep) +
                           "  |  Ln " + std::to_string(activeStep.line);
-    if (!state.selected_data_structure.empty()) {
-      hudText += "  |  " + state.selected_data_structure;
+    if (!m_cache.scene.title.empty()) {
+      hudText += "  |  " + m_cache.scene.title;
+      if (!m_cache.scene.scope_source.empty()) {
+        hudText += " (" + m_cache.scene.scope_source + ")";
+      }
     }
     ImVec2 textSz = ImGui::CalcTextSize(hudText.c_str());
     ImVec2 pillMin(origin.x + 12.0f, leftHudY);
@@ -373,14 +349,31 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
     dl->AddText(ImVec2(pillMin.x + 10.0f, pillMin.y + 6.0f),
                 IM_COL32(215, 228, 245, 255), hudText.c_str());
     leftHudY = pillMax.y + 6.0f;
-  }
 
-  if (!m_cache.scene.title.empty()) {
-    std::string header = m_cache.scene.title;
-    if (!m_cache.scene.type_name.empty()) header += " : " + m_cache.scene.type_name;
-    if (!m_cache.scene.graph.description.empty()) header += "  [" + m_cache.scene.graph.description + "]";
-    draw_canvas_pill(dl, origin.x + 12.0f, leftHudY, header, IM_COL32(226, 232, 240, 255));
-    leftHudY += ImGui::GetTextLineHeight() + 18.0f;
+    // Function-call / return scope transition banner at top-center
+    if (state.current_step > 0) {
+      const StepRecord& prevStep = trace.steps[state.current_step - 1];
+      std::string scopeBanner;
+      ImU32 bannerCol = IM_COL32(86, 182, 240, 255);
+      if (activeStep.call_stack.size() > prevStep.call_stack.size()) {
+        scopeBanner = "-> Entered " + activeStep.function_name + "()";
+        if (!prevStep.function_name.empty()) {
+          scopeBanner += "  (from " + prevStep.function_name + "() Ln " + std::to_string(prevStep.line) + ")";
+        }
+      } else if (activeStep.call_stack.size() < prevStep.call_stack.size()) {
+        scopeBanner = "<- Returned to " + activeStep.function_name + "()";
+        bannerCol = IM_COL32(78, 201, 176, 255);
+      } else if (activeStep.function_name != prevStep.function_name && !activeStep.function_name.empty()) {
+        scopeBanner = "Scope -> " + activeStep.function_name + "()";
+      }
+      if (!scopeBanner.empty()) {
+        ImVec2 bsz = ImGui::CalcTextSize(scopeBanner.c_str());
+        float bx = origin.x + (sz.x - bsz.x - 20.0f) * 0.5f;
+        if (bx > pillMax.x + 12.0f) {
+          draw_canvas_pill(dl, bx, origin.y + 12.0f, scopeBanner, bannerCol);
+        }
+      }
+    }
   }
 
   if (!m_cache.scene.narration.empty()) {
@@ -392,46 +385,30 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
     draw_canvas_pill(dl, origin.x + 12.0f, leftHudY, m_cache.scene.compare_summary, IM_COL32(86, 182, 240, 255));
   }
 
-  if (!m_cache.scene.complexity_hint.empty()) {
-    std::string badge = "Time: " + m_cache.scene.complexity_hint;
-    ImVec2 tsz = ImGui::CalcTextSize(badge.c_str());
-    draw_canvas_pill(dl, origin.x + sz.x - tsz.x - 30.0f, origin.y + 12.0f, badge, IM_COL32(230, 185, 40, 255));
-  }
-
-  // Off-Focus Side Change Pop-up (Picture-in-Picture)
+  // Local Variables Island (secondary active-scope variables + mid-run value editing)
   if (!trace.steps.empty() && state.current_step < trace.steps.size()) {
     const StepRecord& activeStep = trace.steps[state.current_step];
-    std::vector<std::string> offFocusLines;
-    std::string focusTargetVar;
-
-    for (const auto& mut : activeStep.delta.array_mutations) {
-      if (mut.variable_name != m_cache.scene.title) {
-        offFocusLines.push_back(mut.variable_name + "[" + std::to_string(mut.index) +
-                                "]: " + mut.prev_value + " -> " + mut.curr_value);
-        if (focusTargetVar.empty()) focusTargetVar = mut.variable_name;
-      }
-    }
-    for (const auto& mv : activeStep.delta.modified_vars) {
-      if (mv == m_cache.scene.title) continue;
-      bool alreadyListed = false;
-      for (const auto& mut : activeStep.delta.array_mutations) {
-        if (mut.variable_name == mv) { alreadyListed = true; break; }
-      }
-      if (alreadyListed) continue;
-      std::string valStr;
-      for (const auto& v : activeStep.variables) {
-        if (v.first == mv) { valStr = v.second.to_string(); break; }
-      }
-      if (valStr.size() > 26) valStr = valStr.substr(0, 23) + "...";
-      offFocusLines.push_back(valStr.empty() ? mv : (mv + " = " + valStr));
-      if (focusTargetVar.empty()) {
-        for (const auto& v : activeStep.variables) {
-          if (v.first == mv && (v.second.kind == ValueKind::ARRAY || v.second.kind == ValueKind::STRUCT)) {
-            focusTargetVar = mv;
-            break;
-          }
-        }
-      }
+    std::unordered_set<std::string> modSet(activeStep.delta.modified_vars.begin(),
+                                           activeStep.delta.modified_vars.end());
+    struct IslandVar {
+      std::string name;
+      std::string value;
+      bool isMutated = false;
+      bool isPrimitive = false;
+      bool isStructured = false;
+    };
+    std::vector<IslandVar> islandVars;
+    for (const auto& v : activeStep.variables) {
+      if (v.first == m_cache.scene.title) continue;
+      if (v.first == "(Return Value)") continue;
+      IslandVar iv;
+      iv.name = v.first;
+      iv.value = v.second.to_string();
+      if (iv.value.size() > 22) iv.value = iv.value.substr(0, 19) + "...";
+      iv.isMutated = modSet.count(v.first) > 0;
+      iv.isPrimitive = (v.second.kind == ValueKind::PRIMITIVE);
+      iv.isStructured = (v.second.kind == ValueKind::ARRAY || v.second.kind == ValueKind::STRUCT);
+      islandVars.push_back(std::move(iv));
     }
 
     // Check if any mutated node in the current main DS is panned/zoomed off-screen
@@ -449,40 +426,77 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
       }
     }
 
-    if (!offFocusLines.empty() || hasOffScreenMut) {
-      float popW = 268.0f;
-      size_t shownCount = std::min<size_t>(offFocusLines.size(), 4);
-      float popH = 42.0f + static_cast<float>(std::max<size_t>(shownCount, 1)) * 18.0f;
+    if (!islandVars.empty() || hasOffScreenMut) {
+      float popW = 286.0f;
+      size_t shownCount = std::min<size_t>(islandVars.size(), 5);
+      bool editingActive = !m_editVarName.empty();
+      float popH = 42.0f + static_cast<float>(std::max<size_t>(shownCount, 1)) * 22.0f +
+                   (editingActive ? 32.0f : 0.0f);
       ImGui::SetCursorScreenPos(ImVec2(origin.x + sz.x - popW - 12.0f,
                                        origin.y + sz.y - popH - 12.0f));
-      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.110f, 0.125f, 0.160f, 0.94f));
-      ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.900f, 0.720f, 0.160f, 0.85f));
-      ImGui::BeginChild("OffFocusChangePopup", ImVec2(popW, popH), true, ImGuiWindowFlags_NoScrollbar);
-      ImGui::TextColored(ImVec4(0.900f, 0.720f, 0.160f, 1.0f),
-                         hasOffScreenMut ? "Off-Screen Mutation" : "Off-Focus Change");
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.105f, 0.120f, 0.155f, 0.94f));
+      ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.275f, 0.450f, 0.650f, 0.85f));
+      ImGui::BeginChild("VariablesIsland", ImVec2(popW, popH), true, ImGuiWindowFlags_NoScrollbar);
+      ImGui::TextColored(ImVec4(0.337f, 0.710f, 0.940f, 1.0f),
+                         hasOffScreenMut ? "Variables  [Off-Screen]" : "Variables Island");
       if (hasOffScreenMut) {
-        ImGui::SameLine(popW - 60.0f);
+        ImGui::SameLine(popW - 54.0f);
         if (ImGui::SmallButton("Pan")) {
           m_autoFitCamera = false;
           m_camera.panX = offScreenWorld.x;
           m_camera.panY = offScreenWorld.y;
         }
-      } else if (!focusTargetVar.empty()) {
-        ImGui::SameLine(popW - 68.0f);
-        if (ImGui::SmallButton("Focus")) {
-          state.selected_data_structure = focusTargetVar;
-          m_needsFitCamera = true;
-        }
       }
       ImGui::Separator();
-      if (hasOffScreenMut && offFocusLines.empty()) {
+      if (islandVars.empty()) {
         ImGui::TextDisabled("Mutated node is outside view.");
       } else {
         for (size_t li = 0; li < shownCount; ++li) {
-          ImGui::TextUnformatted(offFocusLines[li].c_str());
+          const auto& iv = islandVars[li];
+          std::string lbl = iv.name + " = " + iv.value;
+          if (iv.isMutated) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.950f, 0.780f, 0.250f, 1.0f));
+          }
+          if (iv.isPrimitive) {
+            if (ImGui::Selectable((lbl + "##iv" + std::to_string(li)).c_str(),
+                                  m_editVarName == iv.name,
+                                  ImGuiSelectableFlags_AllowDoubleClick)) {
+              m_editVarName = iv.name;
+              std::snprintf(m_editVarBuf, sizeof(m_editVarBuf), "%s", iv.value.c_str());
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to edit %s mid-run", iv.name.c_str());
+          } else if (iv.isStructured) {
+            if (ImGui::Selectable((lbl + " [watch]##iv" + std::to_string(li)).c_str(), false)) {
+              state.selected_data_structure = iv.name;
+              m_needsFitCamera = true;
+            }
+          } else {
+            ImGui::TextUnformatted(lbl.c_str());
+          }
+          if (iv.isMutated) ImGui::PopStyleColor();
         }
-        if (offFocusLines.size() > shownCount) {
-          ImGui::TextDisabled("+%zu more...", offFocusLines.size() - shownCount);
+        if (islandVars.size() > shownCount) {
+          ImGui::TextDisabled("+%zu more in Inspector -> Vars", islandVars.size() - shownCount);
+        }
+      }
+
+      if (editingActive) {
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(0.306f, 0.788f, 0.690f, 1.0f), "%s =", m_editVarName.c_str());
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100.0f);
+        bool enterHit = ImGui::InputText("##MidRunEditVal", m_editVarBuf, sizeof(m_editVarBuf),
+                                         ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Apply") || enterHit) {
+          if (m_editVarBuf[0] != '\0') {
+            m_pendingMidRunEdit = {state.current_step, m_editVarName, m_editVarBuf, true};
+          }
+          m_editVarName.clear();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("x##CancelEdit")) {
+          m_editVarName.clear();
         }
       }
       ImGui::EndChild();
@@ -492,7 +506,7 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
 
   ImGui::SetCursorScreenPos(ImVec2(origin.x + 12.0f, origin.y + sz.y - 36.0f));
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.095f, 0.110f, 0.140f, 0.88f));
-  ImGui::BeginChild("CanvasCameraHUD", ImVec2(370.0f, 26.0f), true, ImGuiWindowFlags_NoScrollbar);
+  ImGui::BeginChild("CanvasCameraHUD", ImVec2(170.0f, 26.0f), true, ImGuiWindowFlags_NoScrollbar);
   if (ImGui::SmallButton("Fit")) m_needsFitCamera = true;
   ImGui::SameLine();
   if (ImGui::SmallButton(m_autoFitCamera ? "Auto:On" : "Auto:Off")) {
@@ -502,12 +516,6 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
   if (ImGui::SmallButton("1:1")) {
     m_autoFitCamera = false;
     m_camera.zoom = 1.0f;
-  }
-  ImGui::SameLine();
-  ImGui::TextDisabled("Zoom: %d%%", static_cast<int>(std::round(m_camera.zoom * 100.0f)));
-  if (!m_selectedNodeKey.empty()) {
-    ImGui::SameLine();
-    ImGui::TextColored(ImVec4(0.337f, 0.710f, 0.940f, 1.0f), "| %s", m_selectedNodeKey.c_str());
   }
   ImGui::EndChild();
   ImGui::PopStyleColor();
@@ -649,8 +657,7 @@ void UIOverlay::renderExplorerUI(ExecutionTrace& trace, UIPlaybackState& state) 
 
   const bool isCompact = (m_density == DensityMode::COMPACT);
   const float dockH    = isCompact ? 36.0f : 44.0f;
-  const float statusH  = 22.0f;
-  float totalH = ImGui::GetContentRegionAvail().y - dockH - statusH - (isCompact ? 8.0f : 12.0f);
+  float totalH = ImGui::GetContentRegionAvail().y - dockH - (isCompact ? 4.0f : 6.0f);
   float totalW = ImGui::GetContentRegionAvail().x;
   float inspW  = isCompact ? 310.0f : 350.0f;
   float canvasW = m_inspectorOpen ? (totalW - inspW - (isCompact ? 6.0f : 8.0f)) : totalW;
@@ -662,13 +669,6 @@ void UIOverlay::renderExplorerUI(ExecutionTrace& trace, UIPlaybackState& state) 
   }
 
   renderBottomMediaDock(state);
-
-  std::string complexity, topology;
-  if (m_cache.hasScene && !m_cache.scene.is_empty) {
-    complexity = m_cache.scene.complexity_hint;
-    topology   = m_cache.scene.graph.description;
-  }
-  renderStatusBar(complexity, topology);
 
   renderCommandPalette(cur, trace, state);
 }

@@ -301,6 +301,12 @@ std::string UIOverlay::consumeRequestedSavePath() {
   return out;
 }
 
+MidRunEditRequest UIOverlay::consumeRequestedMidRunEdit() {
+  MidRunEditRequest req = std::move(m_pendingMidRunEdit);
+  m_pendingMidRunEdit = MidRunEditRequest{};
+  return req;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Scene + GPU Layout Cache (Zero redundant IPC per frame)
 // ─────────────────────────────────────────────────────────────────────────────

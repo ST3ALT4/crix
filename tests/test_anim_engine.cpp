@@ -223,6 +223,23 @@ int run_anim_engine_tests() {
   // Siblings t4 and t5 must not overlap horizontally
   assert(std::abs(treeLayout.nodes[3].currPos[0] - treeLayout.nodes[4].currPos[0]) >= 50.0f);
 
+  // 6. Caller-frame scope continuity when entering a helper function
+  StepRecord helperStep;
+  helperStep.line = 4;
+  helperStep.function_name = "swap_helper";
+  RuntimeValue ptrA{ValueKind::POINTER, "int *", "0x1000", {}, {}};
+  RuntimeValue tmpV{ValueKind::PRIMITIVE, "int", "7", {}, {}};
+  helperStep.variables = {{"a", ptrA}, {"tmp", tmpV}};
+  StackFrameInfo topFr{1, "swap_helper", "test.c", 4, 1, helperStep.variables};
+  StackFrameInfo callerFr{2, "main", "test.c", 18, 1, {{"data", bsArr}}};
+  helperStep.call_stack = {topFr, callerFr};
+  ExecutionTrace helperTrace;
+  helperTrace.steps.push_back(helperStep);
+  VisualScene helperScene = TraceVisualAdapter::buildVisualScene(helperStep, helperTrace, "", 1.0f);
+  assert(!helperScene.is_empty);
+  assert(helperScene.title == "data");
+  assert(helperScene.scope_source == "from main()");
+
   TopologyInferrer::shutdown();
   std::cout << "[Test] All AnimationEngine tests passed!\n";
   return 0;

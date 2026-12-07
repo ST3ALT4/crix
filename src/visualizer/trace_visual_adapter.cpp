@@ -35,7 +35,7 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
   VisualScene scene;
   scene.is_empty = true;
 
-  if (step.variables.empty()) return scene;
+  if (step.variables.empty() && step.call_stack.size() <= 1) return scene;
 
   // ── Resolve target variable via zero-name ML step analysis ────────────────
   StepAnalysisResult step_res = TopologyInferrer::analyze_step(step, trace);
@@ -45,12 +45,49 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
     resolvedName = step_res.primary_var;
   }
 
+  const StepRecord *activeStepPtr = &step;
+  StepRecord callerStepStorage;
+
   const std::pair<std::string, RuntimeValue> *chosen = nullptr;
   if (!resolvedName.empty()) {
     for (const auto &v : step.variables) {
       if (v.first == resolvedName) { chosen = &v; break; }
     }
   }
+  if (!chosen && !step.variables.empty() && targetVarName.empty()) {
+    chosen = &step.variables[0];
+  }
+
+  // Scope continuity: if pinned targetVarName isn't in top frame, OR if top frame
+  // only has a scalar/pointer while a caller frame holds a structured DS, look up caller frames.
+  bool needCallerFallback = (!targetVarName.empty() && !chosen) ||
+                            (targetVarName.empty() && step.call_stack.size() > 1 &&
+                             (!chosen || (chosen->second.kind != ValueKind::ARRAY &&
+                                          chosen->second.kind != ValueKind::STRUCT)));
+  if (needCallerFallback && step.call_stack.size() > 1) {
+    for (size_t fi = 1; fi < step.call_stack.size(); ++fi) {
+      const auto &fr = step.call_stack[fi];
+      for (const auto &v : fr.variables) {
+        bool match = !targetVarName.empty()
+                         ? (v.first == targetVarName)
+                         : (v.second.kind == ValueKind::ARRAY || v.second.kind == ValueKind::STRUCT);
+        if (match) {
+          callerStepStorage = step;
+          callerStepStorage.variables = fr.variables;
+          callerStepStorage.function_name = fr.name;
+          activeStepPtr = &callerStepStorage;
+          resolvedName = v.first;
+          for (const auto &cv : activeStepPtr->variables) {
+            if (cv.first == resolvedName) { chosen = &cv; break; }
+          }
+          scene.scope_source = "from " + fr.name + "()";
+          break;
+        }
+      }
+      if (!scene.scope_source.empty()) break;
+    }
+  }
+
   if (!chosen && !step.variables.empty()) chosen = &step.variables[0];
   if (!chosen) return scene;
 
@@ -60,7 +97,7 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
   scene.title     = varName;
   scene.type_name = val.type_name;
   scene.is_empty  = false;
-  scene.graph     = TopologyInferrer::infer(step, trace, resolvedName);
+  scene.graph     = TopologyInferrer::infer(*activeStepPtr, trace, resolvedName);
 
   // ── Complexity hint (computed once per scene from full trace) ─────────────
   ComplexityHint cx = ComplexityEstimator::estimate(trace, varName);

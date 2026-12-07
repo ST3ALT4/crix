@@ -1,0 +1,103 @@
+# CRIX Codebase & Architecture Guide
+
+This document provides a fast, structured map of the CRIX codebase for navigating between modules, understanding the execution-to-animation pipeline, and making changes.
+
+---
+
+## High-Level Pipeline
+
+```mermaid
+flowchart LR
+    Src["Source File / Arena Code"] --> Comp["compiler_helper / harness_generator"]
+    Src --> LSP["lsp_analyzer (clangd, etc.)"]
+    Comp --> DAP["runtime_analyze_dap (cppdap + lldb-dap)"]
+    DAP --> Trace["ExecutionTrace (StepRecord[])"]
+    LSP --> Trace
+    Trace --> Infer["topology_inferrer + topology_detector"]
+    Infer --> Adapter["TraceVisualAdapter (VisualScene)"]
+    Adapter --> Anim["AnimationEngine + LayoutBuilder (BuiltLayout)"]
+    Anim --> GPU["SceneRenderer (Vulkan SDF Shaders)"]
+    Anim --> UI["UIOverlay (ImGui Overlays & Controls)"]
+```
+
+---
+
+## Directory & File Map
+
+### 1. Entry Point & Reporting
+| File | Responsibility |
+|------|----------------|
+| `src/main.cpp` | CLI argument parsing (`--headless`, `--arena`, `--json`, `--out`, `--max-steps`), dispatches to headless report or GUI `run_visualizer()`. |
+| `include/report/report.h`, `src/report/report.cpp` | Prints headless summary tables and JSON reports. |
+
+### 2. Common Models & Tooling (`include/common/`, `src/common/`)
+| File | Key Symbols & Responsibility |
+|------|------------------------------|
+| `trace_model.h`, `trace_model.cpp` | `ExecutionTrace`, `StepRecord`, `StepDelta`, `ArrayMutation`, `StackFrameInfo`, `RuntimeValue`, `compute_delta()`. |
+| `compiler_helper.h`, `compiler_helper.cpp` | `prepare_target()`, `detect_dap_adapter()`, `detect_lsp_server()` — compiles C/C++/Rust/Go with debug info. |
+| `value_utils.h`, `value_utils.cpp` | String/number parsing (`parse_strict_int64`) and value formatting helpers. |
+| `track_spec.h`, `track_spec.cpp` | `TrackSpec` for specifying tracked heap/pointer variables. |
+| `graph_snapshot.h`, `graph_snapshot.cpp` | `GraphSnapshot` serialization for dynamic pointer graphs. |
+
+### 3. Static Analysis (`include/static/`, `src/static/`)
+| File | Key Symbols & Responsibility |
+|------|------------------------------|
+| `lsp_analyzer.h`, `lsp_analyzer.cpp` | `lsp_analyze()`, `annotate_trace()` — queries LSP servers for symbol scopes and kinds. |
+| `lsif_analyzer.h`, `lsif_analyzer.cpp` | Optional LSIF index parsing. |
+
+### 4. Runtime Tracing & Topology Inference (`include/runtime/`, `src/runtime/`)
+| File | Key Symbols & Responsibility |
+|------|------------------------------|
+| `runtime_analyze.h`, `runtime_analyze.cpp` | `runtime_analyze_dap()`, `RuntimeConfig`, `MidRunOverride` — drives `lldb-dap` step-by-step, applies mid-run variable overrides, and records `StepRecord`s. |
+| `graph_snapshotter.h`, `graph_snapshotter.cpp` | `GraphSnapshotter::capture()` — dereferences pointers via DAP to snapshot linked structures. |
+| `topology_detector.h`, `topology_detector.cpp` | `DSATopology`, `TopologyGraph` — builds `TopologyNode`/`TopologyEdge` graphs and detects `window_start`, `window_end`, `focus_index`, `compare_a`, `compare_b`. |
+| `topology_inferrer.h`, `topology_inferrer.cpp` | `TopologyInferrer` — ML-assisted variable role (`PRIMARY_ROOT`, `INDEX_CURSOR`, `WINDOW_BOUND`) and topology classification. |
+| `behavior_analyzer.h`, `behavior_analyzer.cpp` | Extracts behavioral features across trace steps for ML inference. |
+| `complexity_estimator.h`, `complexity_estimator.cpp` | `ComplexityEstimator::estimate()` — heuristic Big-O estimation. |
+| `harness_generator.h`, `harness_generator.cpp` | `HarnessGenerator` — wraps LeetCode-style Arena snippets in runnable harnesses. |
+
+### 5. Visualizer, Animation Engine & Vulkan (`include/visualizer/`, `src/visualizer/`, `shaders/`)
+| File | Key Symbols & Responsibility |
+|------|------------------------------|
+| `visualizer_app.h`, `visualizer_app.cpp` | `VisualizerApp` — SDL3/Vulkan main loop, async trace loading, `MidRunOverride` re-tracing, adaptive playback pacing (`step_speed_factor`, `transition_duration`). |
+| `visual_model.h` | `VisualScene`, `VisualNode`, `VisualProperty`, `VisualPointer` — decoupled UI-agnostic scene representation. |
+| `trace_visual_adapter.h`, `trace_visual_adapter.cpp` | `TraceVisualAdapter::buildVisualScene()` & `discoverDataStructures()` — maps `StepRecord` + `TopologyGraph` to `VisualScene`, including caller-frame fallback (`scope_source`), narration, and `compare_summary`. |
+| `anim_engine.h`, `anim_engine.cpp` | `AnimationEngine` — `easeSmooth()`, `evaluateEdges()`, `renderTextOverlays()`, `computeFitCamera()`, `hitTest()`, `resetTransitions()`. |
+| `layout_builders.cpp` | `AnimationEngine::buildLayout()` & `LayoutBuilder` — computes world-space geometry for Linked Lists, Trees, Graphs, Grids, Stacks, Queues, Hash Maps, Recursion Trees, and Arrays (swap arcs, comparison brackets, active-window frames). |
+| `scene_renderer.h`, `scene_renderer.cpp` | `SceneRenderer` — manages Vulkan UBO/SSBO buffers (`NodeInstanceData`, `EdgeInstanceData`) and issues instanced SDF draw calls. |
+| `vk_context.h`, `vk_context.cpp` | `VulkanContext` — SDL3 window, Vulkan instance/device/swapchain, input/scroll/cursor state. |
+| `vk_pipeline.h`, `vk_pipeline.cpp` | `VulkanPipeline` — loads `shaders/*.spv` and configures graphics pipelines. |
+| `ui_overlay.h`, `ui_overlay.cpp` | `UIOverlay`, `UIPlaybackState`, `SceneCache` — manages `ensureSceneCache()`, trace handoff, and frame rendering. |
+| `ui_overlay_explorer.cpp` | Explorer UI: top bar, canvas interaction, scope transition banners, **Variables Island** (`VariablesIsland`) with mid-run editing, Inspector drawer, Command Palette. |
+| `explorer_inspector.cpp` | Tabbed Inspector (`Code`, `Vars`, `Stack`, `Stdout`) with syntax-tokenized source view. |
+| `explorer_media_dock.cpp` | Bottom playback bar (`Play/Pause`, step buttons, speed `-/+`, `Adaptive:On/Off` toggle, seek scrubber). |
+| `ui_overlay_arena.cpp` | LeetCode Arena editor and testcase runner UI. |
+| `ui_overlay_file_dialog.cpp` | Native/ImGui file picker modals. |
+| `shaders/*.slang` | Slang SDF shaders (`node_sdf.slang`, `edge_sdf.slang`, `bar_visualizer.slang`, `canvas_bg.slang`) and precompiled `.spv`. |
+
+### 6. Tests & ML Sidecar (`tests/`, `model/`)
+| Path | Responsibility |
+|------|----------------|
+| `tests/test_runner.cpp` | Test runner entrypoint for `crix-test`. |
+| `tests/test_harness_gen.cpp` | Multi-language Arena harness generation tests. |
+| `tests/test_topology_inferrer.cpp` | Topology/role label mapping and inference tests. |
+| `tests/test_compiler_and_trace.cpp` | Compilation and trace delta tests. |
+| `tests/test_anim_engine.cpp` | `AnimationEngine` easing, directional transitions, edge evaluation, swap/comparison layouts, and caller-frame scope continuity tests. |
+| `model/` | Python training/evaluation/ONNX export scripts and weights for topology & role inference. |
+
+---
+
+## Key Code Flows
+
+### How a Step Is Animated
+1. `VisualizerApp::run()` advances `m_playbackState` (`current_step`, `animation_progress`, `step_speed_factor`) and calls `m_renderer->updateFrameState(timeSeconds, animation_progress)`.
+2. `UIOverlay::ensureSceneCache()` builds/retrieves `VisualScene` via `TraceVisualAdapter::buildVisualScene()`.
+3. When the step, hover, selection, or density changes, `AnimationEngine::buildLayout()` computes `BuiltLayout` (`nodes`, `animatedEdges`, `texts`, `pointerOverlays`, `hitboxes`) using `m_prevCenters` / `m_prevSizes` / `m_prevEdges`.
+4. During transitions (`animation_progress < 1.0f`), `UIOverlay::ensureSceneCache()` calls `AnimationEngine::evaluateEdges()` and uploads updated edge endpoints via `SceneRenderer::updateEdges()`.
+5. `SceneRenderer::render()` draws GPU SDF nodes (`node_sdf.slang`) and edges (`edge_sdf.slang`), followed by `AnimationEngine::renderTextOverlays()` for synchronized ImGui text and pointer labels.
+
+### How Mid-Run Variable Editing Works
+1. In `ui_overlay_explorer.cpp`, clicking a primitive variable in **Variables Island** opens an inline editor; clicking `Apply` populates `m_pendingMidRunEdit` (`step_index`, `var_name`, `new_value`).
+2. `VisualizerApp::run()` consumes it via `consumeRequestedMidRunEdit()`, stores it in `m_activeOverrides`, sets `m_restoreStepAfterLoad = edit.step_index`, and calls `startExplorerLoadAsync()`.
+3. `runtime_analyze_dap()` steps through the program and, at `cur_step_idx == ov.step_index`, sends `dap::EvaluateRequest` (`var = new_value`) before continuing execution.
+4. Once the new trace finishes loading, `VisualizerApp` restores `current_step` to `m_restoreStepAfterLoad`.

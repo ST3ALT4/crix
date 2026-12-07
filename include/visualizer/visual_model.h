@@ -50,6 +50,7 @@ struct VisualScene {
   std::string type_name;
   std::string narration;
   std::string compare_summary;
+  std::string scope_source;
   TopologyGraph graph;
   std::vector<VisualNode> nodes;
   std::vector<VisualPointer> pointers;

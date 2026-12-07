@@ -2,6 +2,7 @@
 #define VISUALIZER_APP_H
 
 #include "trace_model.h"
+#include "runtime_analyze.h"
 #include "visualizer/visualizer_config.h"
 #include "visualizer/vk_context.h"
 #include "visualizer/vk_pipeline.h"
@@ -47,6 +48,9 @@ private:
   vk::Fence     m_inFlightFence;
 
   std::string m_lastTitle;
+  std::vector<MidRunOverride> m_activeOverrides;
+  bool   m_hasRestoreStep       = false;
+  size_t m_restoreStepAfterLoad = 0;
 };
 
 void run_visualizer(const VisualizerConfig& cfg);
