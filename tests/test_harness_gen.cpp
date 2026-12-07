@@ -4,7 +4,7 @@
 #include <fstream>
 #include <sstream>
 
-int main() {
+int run_harness_gen_tests() {
   std::cout << "[Test] Running HarnessGenerator multi-language tests...\n";
 
   // Test 1: C harness
@@ -82,6 +82,8 @@ int main() {
     std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     assert(s.find("class Solution:") != std::string::npos);
     assert(s.find("sol.twoSum(nums, target)") != std::string::npos);
+    assert(s.find("__CRIX_OUTPUT__:") != std::string::npos);
+    assert(s.find("class ListNode:") != std::string::npos);
   }
 
   // Test 4: Rust harness
@@ -118,6 +120,35 @@ int main() {
     GeneratedHarness h = generate_harness(spec);
     assert(h.success);
     std::cout << "  Go harness generated: " << h.source_path << "\n";
+  }
+
+  // Test 6: Java harness + language detection
+  {
+    std::string java_src =
+        "public class Solution {\n"
+        "  public int[] twoSum(int[] nums, int target) {\n"
+        "    return new int[]{0, 1};\n"
+        "  }\n"
+        "}";
+    assert(detect_harness_language(java_src) == HarnessLanguage::JAVA);
+
+    HarnessSpec spec;
+    spec.language = HarnessLanguage::JAVA;
+    spec.function_name = "twoSum";
+    spec.function_body = java_src;
+    spec.inputs = {
+      {"nums", "int[]", "[2,7,11,15]"},
+      {"target", "int", "9"}
+    };
+
+    GeneratedHarness h = generate_harness(spec);
+    assert(h.success);
+    std::ifstream f(h.source_path);
+    std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    assert(s.find("public class Main") != std::string::npos);
+    assert(s.find("sol.twoSum(nums, target)") != std::string::npos);
+    assert(s.find("__CRIX_OUTPUT__:") != std::string::npos);
+    std::cout << "  Java harness generated: " << h.source_path << "\n";
   }
 
   std::cout << "[Test] All HarnessGenerator tests passed successfully!\n";

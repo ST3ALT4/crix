@@ -51,13 +51,18 @@ struct UIPlaybackState {
   size_t current_step = 0;
   size_t total_steps  = 0;
   bool   is_paused    = true;
-  float  step_duration = 0.8f;
+  float  step_duration = 0.85f;
   float  timer = 0.0f;
 
   float animation_progress  = 1.0f;
   float transition_timer    = 0.0f;
-  float transition_duration = 0.14f;
+  float transition_duration = 0.30f;
   bool  in_transition       = false;
+  bool  skip_transition     = false;
+
+  bool        adaptive_speed    = true;
+  float       step_speed_factor = 1.0f;
+  std::string pace_reason;
 
   bool   step_forward  = false;
   bool   step_backward = false;
@@ -91,7 +96,6 @@ struct ArenaState {
 
 struct PrebakedStep {
   VisualScene scene;
-  BuiltLayout defaultLayout;
   std::vector<DataStructureCandidate> candidates;
 };
 
@@ -116,6 +120,7 @@ struct SceneCache {
   BuiltLayout layout;
   bool        hasScene  = false;
   bool        hasLayout = false;
+  float       lastAnimProgress = -1.0f;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -175,7 +180,7 @@ private:
   void applyModernWebTheme();
   void applyDensityStyles();
   void loadSourceFile(const std::string& path);
-  void ensureSceneCache(const ExecutionTrace& trace, const UIPlaybackState& state);
+  void ensureSceneCache(const ExecutionTrace& trace, UIPlaybackState& state);
   void triggerOpenSourceDialog();
   void triggerSaveTraceDialog();
   void triggerOpenArenaJsonDialog();
@@ -191,7 +196,7 @@ private:
   void renderTopControlBar(const StepRecord& step, const ExecutionTrace& trace,
                            UIPlaybackState& state);
   void renderAnimationCanvasPane(const ExecutionTrace& trace,
-                                 const UIPlaybackState& state,
+                                 UIPlaybackState& state,
                                  float width, float height);
   void renderInspectorDrawer(const StepRecord& step, float width, float height);
   void renderBottomMediaDock(UIPlaybackState& state);
@@ -243,6 +248,7 @@ private:
   AnimationEngine m_animEngine;
   Camera2D        m_camera{};
   bool        m_needsFitCamera = true;
+  bool        m_autoFitCamera  = true;
   bool        m_isPanning      = false;
   std::string m_hoveredNodeKey;
   std::string m_selectedNodeKey;

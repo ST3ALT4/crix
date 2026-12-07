@@ -15,11 +15,30 @@ enum class DensityMode {
 };
 
 struct TextOverlayCmd {
+  float prevWorldX = 0.0f;
+  float prevWorldY = 0.0f;
   float worldX = 0.0f;
   float worldY = 0.0f;
   ImU32 color = IM_COL32(204, 204, 204, 255);
   std::string text;
   bool centered = true;
+  bool isNew = false;
+};
+
+struct AnimatedEdge {
+  std::string key;
+  float prevP0[2]   = {0.0f, 0.0f};
+  float prevCtrl[2] = {0.0f, 0.0f};
+  float prevP1[2]   = {0.0f, 0.0f};
+  float currP0[2]   = {0.0f, 0.0f};
+  float currCtrl[2] = {0.0f, 0.0f};
+  float currP1[2]   = {0.0f, 0.0f};
+  float thickness   = 1.8f;
+  float hasArrow    = 1.0f;
+  float color[4]    = {0.11f, 0.56f, 0.92f, 1.0f};
+  float flowSpeed   = 0.0f;
+  float isMutated   = 0.0f;
+  bool  isNew       = false;
 };
 
 struct InteractiveNodeHitbox {
@@ -41,6 +60,7 @@ struct PointerOverlay {
 struct BuiltLayout {
   std::vector<NodeInstanceData> nodes;
   std::vector<EdgeInstanceData> edges;
+  std::vector<AnimatedEdge> animatedEdges;
   std::vector<TextOverlayCmd> texts;
   std::vector<PointerOverlay> pointerOverlays;
   std::vector<InteractiveNodeHitbox> hitboxes;
@@ -51,6 +71,12 @@ struct BuiltLayout {
 
 class AnimationEngine {
 public:
+  struct EdgeEndpoints {
+    float p0[2];
+    float ctrl[2];
+    float p1[2];
+  };
+
   AnimationEngine() = default;
   ~AnimationEngine() = default;
 
@@ -68,6 +94,16 @@ public:
                           ImVec2 canvasSize,
                           const Camera2D &camera,
                           float animationProgress);
+
+  // Clear stored previous-step positions (e.g. on scrub/restart/new trace)
+  void resetTransitions();
+
+  // Smoothstep easing matching node_sdf.slang
+  static float easeSmooth(float p);
+
+  // Evaluate interpolated EdgeInstanceData at animationProgress in [0, 1]
+  static std::vector<EdgeInstanceData> evaluateEdges(const BuiltLayout &layout,
+                                                     float animationProgress);
 
   // Fit Camera2D nicely to the built layout bounds inside canvasSize
   static Camera2D computeFitCamera(const BuiltLayout &layout, ImVec2 canvasSize);
@@ -91,6 +127,8 @@ private:
   std::unordered_map<std::string, std::pair<float, float>> m_prevSizes;
   std::unordered_map<std::string, std::pair<float, float>> m_currCenters;
   std::unordered_map<std::string, std::pair<float, float>> m_currSizes;
+  std::unordered_map<std::string, EdgeEndpoints> m_prevEdges;
+  std::unordered_map<std::string, EdgeEndpoints> m_currEdges;
 };
 
 #endif // ANIM_ENGINE_H

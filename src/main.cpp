@@ -29,10 +29,8 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "Usage:\n"
      << "  " << p << " [options] [file] [-- args...]\n\n"
      << "Modes:\n"
-     << "  Explorer              Visualize a source file end-to-end (default GUI)\n"
-     << "  --arena               Launch GUI in LeetCode-style Arena mode\n"
-     << "  --headless            Run trace & print summary without opening GUI\n"
-     << "  --json                Shorthand for --headless --format=json\n\n"
+     << "  GUI (default)         Visualize a source file end-to-end\n"
+     << "  --headless            Run trace & print summary without opening GUI\n\n"
      << "Options:\n"
      << "  --format=<table|json> Headless summary format (default: table)\n"
      << "  --out=<path.json>     Export full step-by-step trace JSON\n"
@@ -44,9 +42,8 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "  -h, --help            Show this help message and exit\n\n"
      << "Examples:\n"
      << "  " << p << " tests/binary_tree.c\n"
-     << "  " << p << " --arena tests/lc_two_sum.c\n"
      << "  " << p << " --headless tests/binary_tree.c\n"
-     << "  " << p << " --json tests/binary_tree.cpp\n"
+     << "  " << p << " --headless --format=json tests/binary_tree.cpp\n"
      << "  " << p << " --headless --out=trace.json tests/bubble_sort.c\n";
   std::exit(exit_code);
 }
@@ -92,13 +89,8 @@ int main(int argc, char** argv) {
     } else if (arg == "--version" || arg == "-V") {
       std::cout << "crix " << CRIX_VERSION << "\n";
       return EXIT_SUCCESS;
-    } else if (arg == "--arena") {
-      cfg.arena_mode = true;
     } else if (arg == "--headless") {
       headless = true;
-    } else if (arg == "--json") {
-      headless = true;
-      format = "json";
     } else if (arg == "--verbose" || arg == "-v") {
       cfg.verbose = true;
     } else if (arg == "--format" || arg.rfind("--format=", 0) == 0) {
@@ -191,7 +183,7 @@ int main(int argc, char** argv) {
       annotate_trace(res.trace, cfg.lsp_symbols);
     }
 
-    TopologyInferrer::init("model/infer.py", cfg.verbose);
+    TopologyInferrer::init("model/onnx", "general", cfg.verbose);
 
     if (!cfg.out_json_path.empty()) {
       if (export_trace_json(res.trace, cfg.out_json_path) && cfg.verbose) {

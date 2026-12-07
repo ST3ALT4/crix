@@ -75,9 +75,9 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
   switch (val.kind) {
 
   case ValueKind::ARRAY: {
-    std::unordered_set<size_t> mutatedIndices;
+    std::unordered_map<size_t, std::string> mutatedPrev;
     for (const auto &mut : step.delta.array_mutations) {
-      if (mut.variable_name == varName) mutatedIndices.insert(mut.index);
+      if (mut.variable_name == varName) mutatedPrev[mut.index] = mut.prev_value;
     }
 
     const size_t count = val.elements.size();
@@ -88,8 +88,76 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
       node.value      = val.elements[i].to_string();
       node.type       = val.elements[i].type_name;
       node.kind       = VisualNodeKind::ARRAY_CELL;
-      node.is_mutated = (mutatedIndices.find(i) != mutatedIndices.end());
+      auto mIt = mutatedPrev.find(i);
+      if (mIt != mutatedPrev.end()) {
+        node.is_mutated = true;
+        node.prev_value = mIt->second;
+      }
       scene.nodes.push_back(std::move(node));
+    }
+
+    // Build concise narration & comparison summary for array operations
+    bool isSwap = false;
+    if (!step.delta.array_mutations.empty()) {
+      const auto &muts = step.delta.array_mutations;
+      if (muts.size() == 2 &&
+          muts[0].variable_name == varName && muts[1].variable_name == varName &&
+          muts[0].prev_value == muts[1].curr_value &&
+          muts[0].curr_value == muts[1].prev_value) {
+        isSwap = true;
+        scene.narration = "Swap " + varName + "[" + std::to_string(muts[0].index) + "] (" +
+                          muts[0].prev_value + ") <-> [" + std::to_string(muts[1].index) +
+                          "] (" + muts[1].prev_value + ")";
+      } else {
+        std::string narr;
+        size_t shown = std::min<size_t>(muts.size(), 2);
+        for (size_t k = 0; k < shown; ++k) {
+          if (k > 0) narr += "  |  ";
+          narr += muts[k].variable_name + "[" + std::to_string(muts[k].index) + "]: " +
+                  muts[k].prev_value + " -> " + muts[k].curr_value;
+        }
+        if (muts.size() > 2) narr += " (+" + std::to_string(muts.size() - 2) + ")";
+        scene.narration = std::move(narr);
+      }
+    }
+
+    auto formatRel = [](const std::string &aStr, const std::string &bStr) -> std::string {
+      try {
+        size_t p1 = 0, p2 = 0;
+        double da = std::stod(aStr, &p1);
+        double db = std::stod(bStr, &p2);
+        if (p1 == aStr.size() && p2 == bStr.size()) {
+          if (da < db) return "<";
+          if (da > db) return ">";
+          return "==";
+        }
+      } catch (...) {}
+      return (aStr == bStr) ? "==" : "!=";
+    };
+
+    if (!isSwap && scene.graph.compare_a >= 0 && scene.graph.compare_b >= 0 &&
+        static_cast<size_t>(scene.graph.compare_a) < count &&
+        static_cast<size_t>(scene.graph.compare_b) < count &&
+        scene.graph.compare_a != scene.graph.compare_b) {
+      size_t ia = static_cast<size_t>(scene.graph.compare_a);
+      size_t ib = static_cast<size_t>(scene.graph.compare_b);
+      const std::string &va = scene.nodes[ia].value;
+      const std::string &vb = scene.nodes[ib].value;
+      scene.compare_summary = "Compare " + varName + "[" + std::to_string(ia) + "] (" + va + ") " +
+                              formatRel(va, vb) + " [" + std::to_string(ib) + "] (" + vb + ")";
+    } else if (scene.graph.window_start != -1 && scene.graph.focus_index >= 0 &&
+               static_cast<size_t>(scene.graph.focus_index) < count) {
+      size_t mid = static_cast<size_t>(scene.graph.focus_index);
+      const std::string &vm = scene.nodes[mid].value;
+      for (const auto &v : step.variables) {
+        if (v.first == "target" || v.first == "key" || v.first == "val" ||
+            v.first == "x" || v.first == "k") {
+          std::string vt = v.second.to_string();
+          scene.compare_summary = "Compare " + varName + "[" + std::to_string(mid) + "] (" + vm +
+                                  ") " + formatRel(vm, vt) + " " + v.first + " (" + vt + ")";
+          break;
+        }
+      }
     }
 
     // Reuse role-filtered cursor/bound labels populated on scene.graph.nodes
@@ -147,6 +215,23 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
     scene.nodes.push_back(std::move(node));
     break;
   }
+  }
+
+  if (scene.narration.empty()) {
+    if (!step.delta.modified_vars.empty()) {
+      std::string narr = "Updated ";
+      size_t shown = std::min<size_t>(step.delta.modified_vars.size(), 3);
+      for (size_t i = 0; i < shown; ++i) {
+        if (i > 0) narr += ", ";
+        narr += step.delta.modified_vars[i];
+      }
+      if (step.delta.modified_vars.size() > 3) {
+        narr += " (+" + std::to_string(step.delta.modified_vars.size() - 3) + ")";
+      }
+      scene.narration = std::move(narr);
+    } else if (!step.function_name.empty()) {
+      scene.narration = step.function_name + "() : line " + std::to_string(step.line);
+    }
   }
 
   return scene;

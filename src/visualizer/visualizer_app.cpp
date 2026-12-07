@@ -13,9 +13,9 @@
 VisualizerApp::VisualizerApp(const VisualizerConfig& cfg)
     : m_cfg(cfg) {
   initVulkan();
-  TopologyInferrer::init("model/infer.py", m_cfg.verbose);
+  TopologyInferrer::init("model/onnx", "general", m_cfg.verbose);
 
-  if (!m_cfg.arena_mode && !m_cfg.initial_file.empty()) {
+  if (!m_cfg.initial_file.empty()) {
     startExplorerLoadAsync(m_cfg.initial_file, m_cfg.lsp_symbols);
   }
 }
@@ -99,16 +99,11 @@ void VisualizerApp::startExplorerLoadAsync(const std::string& filePath,
     std::string dapStat = std::to_string(res.trace.steps.size()) + " steps";
     std::vector<PrebakedStep> prebaked;
     prebaked.reserve(res.trace.steps.size());
-    {
-      AnimationEngine localAnim;
-      for (const auto& stepRec : res.trace.steps) {
-        PrebakedStep ps;
-        ps.candidates = TraceVisualAdapter::discoverDataStructures(stepRec, res.trace);
-        ps.scene = TraceVisualAdapter::buildVisualScene(stepRec, res.trace, "", 1.0f);
-        ps.defaultLayout = localAnim.buildLayout(
-            ps.scene, DensityMode::COMFORTABLE, "", "", /*stepTransition=*/true);
-        prebaked.push_back(std::move(ps));
-      }
+    for (const auto& stepRec : res.trace.steps) {
+      PrebakedStep ps;
+      ps.candidates = TraceVisualAdapter::discoverDataStructures(stepRec, res.trace);
+      ps.scene = TraceVisualAdapter::buildVisualScene(stepRec, res.trace, "", 1.0f);
+      prebaked.push_back(std::move(ps));
     }
     if (m_uiOverlay) {
       m_uiOverlay->submitPendingTrace(std::move(res.trace), filePath, !symbols.empty(),
@@ -145,7 +140,7 @@ void VisualizerApp::initVulkan() {
       m_pipeline->getRenderPass(),
       static_cast<uint32_t>(m_swapChainFramebuffers.size()),
       m_cfg.initial_file,
-      m_cfg.arena_mode);
+      false);
   m_uiOverlay->attachPlatform(m_context.get(), m_renderer.get());
 }
 
@@ -250,7 +245,7 @@ void VisualizerApp::run() {
   uint64_t lastTicks  = startTicks;
   if (m_cfg.verbose) {
     std::cout << "[CRIX] Visualizer running. Mode: "
-              << (m_cfg.arena_mode ? "Arena" : "Explorer") << "\n";
+              << "Explorer\n";
   }
 
   while (!m_context->shouldClose()) {
@@ -315,12 +310,14 @@ void VisualizerApp::run() {
         m_playbackState.timer = 0.0f;
         m_playbackState.animation_progress = 1.0f;
         m_playbackState.in_transition = false;
+        m_playbackState.skip_transition = true;
       } else if (m_playbackState.step_forward) {
         if (m_playbackState.current_step + 1 < m_trace.steps.size()) {
           m_playbackState.current_step++;
           m_playbackState.transition_timer = 0.0f;
           m_playbackState.in_transition = true;
           m_playbackState.animation_progress = 0.0f;
+          m_playbackState.skip_transition = false;
         }
         m_playbackState.step_forward = false;
       } else if (m_playbackState.step_backward) {
@@ -329,6 +326,7 @@ void VisualizerApp::run() {
           m_playbackState.transition_timer = 0.0f;
           m_playbackState.in_transition = true;
           m_playbackState.animation_progress = 0.0f;
+          m_playbackState.skip_transition = false;
         }
         m_playbackState.step_backward = false;
       } else if (m_playbackState.scrubbed) {
@@ -337,19 +335,59 @@ void VisualizerApp::run() {
               m_playbackState.scrub_target, m_trace.steps.size() - 1);
           m_playbackState.animation_progress = 1.0f;
           m_playbackState.in_transition = false;
+          m_playbackState.skip_transition = true;
         }
         m_playbackState.scrubbed = false;
       } else if (!m_playbackState.is_paused && !m_trace.steps.empty()) {
+        // Compute pedagogical step importance for adaptive pacing
+        float importanceFactor = 1.0f;
+        std::string reason;
+        if (m_playbackState.current_step < m_trace.steps.size()) {
+          const StepRecord& s = m_trace.steps[m_playbackState.current_step];
+          const auto& muts = s.delta.array_mutations;
+          bool isSwap = (muts.size() == 2 &&
+                         muts[0].variable_name == muts[1].variable_name &&
+                         muts[0].prev_value == muts[1].curr_value &&
+                         muts[0].curr_value == muts[1].prev_value);
+          bool callDepthChanged = false;
+          if (m_playbackState.current_step > 0) {
+            callDepthChanged = (s.call_stack.size() !=
+                                m_trace.steps[m_playbackState.current_step - 1].call_stack.size());
+          }
+          if (isSwap) {
+            importanceFactor = 1.85f;
+            reason = "Slow-Mo: Swap";
+          } else if (!muts.empty()) {
+            importanceFactor = 1.45f;
+            reason = "Slow-Mo: Mutation";
+          } else if (callDepthChanged) {
+            importanceFactor = 1.45f;
+            reason = "Slow-Mo: Call";
+          } else if (!s.delta.modified_vars.empty()) {
+            importanceFactor = 1.0f;
+          } else {
+            importanceFactor = 0.65f;
+          }
+        }
+        m_playbackState.step_speed_factor = m_playbackState.adaptive_speed ? importanceFactor : 1.0f;
+        m_playbackState.pace_reason = m_playbackState.adaptive_speed ? reason : "";
+
+        float effectiveStepDur = m_playbackState.step_duration * m_playbackState.step_speed_factor;
         m_playbackState.timer += dt;
+        // Complete transition in the first ~55-60% of the step so the user has a
+        // clear settle/hold phase to read the new state before advancing.
+        float activeTransDur = std::min(m_playbackState.transition_duration * m_playbackState.step_speed_factor,
+                                        effectiveStepDur * 0.60f);
         m_playbackState.animation_progress =
-            m_playbackState.step_duration > 0.0f
-                ? std::clamp(m_playbackState.timer / m_playbackState.step_duration, 0.0f, 1.0f)
+            activeTransDur > 0.0f
+                ? std::clamp(m_playbackState.timer / activeTransDur, 0.0f, 1.0f)
                 : 1.0f;
-        if (m_playbackState.timer >= m_playbackState.step_duration) {
+        if (m_playbackState.timer >= effectiveStepDur) {
           m_playbackState.timer = 0.0f;
           if (m_playbackState.current_step + 1 < m_trace.steps.size()) {
             m_playbackState.current_step++;
             m_playbackState.animation_progress = 0.0f;
+            m_playbackState.skip_transition = false;
           } else {
             m_playbackState.is_paused = true;
             m_playbackState.animation_progress = 1.0f;

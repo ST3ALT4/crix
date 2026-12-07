@@ -32,11 +32,11 @@ void UIOverlay::renderBottomMediaDock(UIPlaybackState& state) {
   if (ImGui::Button("[L] >", ImVec2(56, btnH))) state.step_forward = true;
   ImGui::SameLine();
 
-  float speedMult = 0.8f / std::max(state.step_duration, 0.05f);
+  float speedMult = 0.85f / std::max(state.step_duration, 0.05f);
   if (ImGui::Button("-##SpeedDown", ImVec2(26, btnH))) {
     speedMult = std::max(0.25f, speedMult * 0.75f);
-    state.step_duration = 0.8f / speedMult;
-    state.transition_duration = std::clamp(state.step_duration * 0.45f, 0.08f, 0.35f);
+    state.step_duration = 0.85f / speedMult;
+    state.transition_duration = std::clamp(state.step_duration * 0.40f, 0.12f, 0.45f);
   }
   ImGui::SameLine(0, 4);
   char speedBuf[16];
@@ -45,8 +45,22 @@ void UIOverlay::renderBottomMediaDock(UIPlaybackState& state) {
   ImGui::SameLine(0, 4);
   if (ImGui::Button("+##SpeedUp", ImVec2(26, btnH))) {
     speedMult = std::min(8.0f, speedMult * 1.3333f);
-    state.step_duration = 0.8f / speedMult;
-    state.transition_duration = std::clamp(state.step_duration * 0.45f, 0.08f, 0.35f);
+    state.step_duration = 0.85f / speedMult;
+    state.transition_duration = std::clamp(state.step_duration * 0.40f, 0.12f, 0.45f);
+  }
+  ImGui::SameLine();
+
+  ImGui::PushStyleColor(ImGuiCol_Button,
+      state.adaptive_speed ? ImVec4(0.145f, 0.435f, 0.380f, 0.90f)
+                           : ImVec4(0.185f, 0.200f, 0.235f, 1.0f));
+  if (ImGui::Button(state.adaptive_speed ? "Adaptive:On" : "Adaptive:Off",
+                    ImVec2(isCompact ? 86.0f : 96.0f, btnH))) {
+    state.adaptive_speed = !state.adaptive_speed;
+  }
+  ImGui::PopStyleColor();
+  if (!state.is_paused && !state.pace_reason.empty() && state.step_speed_factor > 1.1f) {
+    ImGui::SameLine();
+    ImGui::TextColored(ImVec4(0.900f, 0.720f, 0.160f, 1.0f), "%s", state.pace_reason.c_str());
   }
   ImGui::SameLine();
 

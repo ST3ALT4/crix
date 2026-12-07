@@ -222,7 +222,7 @@ void UIOverlay::renderTopControlBar(const StepRecord& step, const ExecutionTrace
 // Explorer: Animation Canvas Pane
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
-                                          const UIPlaybackState& state,
+                                          UIPlaybackState& state,
                                           float width, float height) {
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
   ImGui::BeginChild("PaneAnimationCanvas", ImVec2(width, height), true,
@@ -295,6 +295,7 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
   if (m_needsFitCamera) {
     m_camera = AnimationEngine::computeFitCamera(m_cache.layout, sz);
     m_needsFitCamera = false;
+    m_autoFitCamera = true;
   }
 
   ImGui::InvisibleButton("##CanvasInteraction", sz,
@@ -308,6 +309,7 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
 
     float wheel = m_vkCtx ? m_vkCtx->consumeScrollDeltaY() : io.MouseWheel;
     if (std::abs(wheel) > 0.001f) {
+      m_autoFitCamera = false;
       ImVec2 before = AnimationEngine::screenToWorld(io.MousePos, origin, sz, m_camera);
       float factor = (wheel > 0.0f) ? 1.12f : 0.89f;
       m_camera.zoom = std::clamp(m_camera.zoom * factor, 0.20f, 4.0f);
@@ -329,6 +331,7 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
                       (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f) && m_hoveredNodeKey.empty()));
   m_isPanning = draggingPan;
   if (draggingPan) {
+    m_autoFitCamera = false;
     float zoom = std::max(m_camera.zoom, 0.1f);
     m_camera.panX -= io.MouseDelta.x / zoom;
     m_camera.panY -= io.MouseDelta.y / zoom;
@@ -343,10 +346,18 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
     io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
   }
 
-  if (m_renderer) m_renderer->setCamera(m_camera);
   ensureSceneCache(trace, state);
+  if (m_autoFitCamera && m_cache.hasLayout && !m_isPanning) {
+    Camera2D targetCam = AnimationEngine::computeFitCamera(m_cache.layout, sz);
+    float k = std::clamp(io.DeltaTime * 8.0f, 0.05f, 1.0f);
+    m_camera.panX += (targetCam.panX - m_camera.panX) * k;
+    m_camera.panY += (targetCam.panY - m_camera.panY) * k;
+    m_camera.zoom += (targetCam.zoom - m_camera.zoom) * k;
+  }
+  if (m_renderer) m_renderer->setCamera(m_camera);
   m_animEngine.renderTextOverlays(dl, m_cache.layout, origin, sz, m_camera, state.animation_progress);
 
+  float leftHudY = origin.y + 12.0f;
   if (!trace.steps.empty() && state.current_step < trace.steps.size()) {
     const StepRecord& activeStep = trace.steps[state.current_step];
     std::string hudText = "Scope: " + format_scope_breadcrumb(activeStep) +
@@ -355,19 +366,30 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
       hudText += "  |  " + state.selected_data_structure;
     }
     ImVec2 textSz = ImGui::CalcTextSize(hudText.c_str());
-    ImVec2 pillMin(origin.x + 12.0f, origin.y + 12.0f);
+    ImVec2 pillMin(origin.x + 12.0f, leftHudY);
     ImVec2 pillMax(pillMin.x + textSz.x + 20.0f, pillMin.y + textSz.y + 12.0f);
     dl->AddRectFilled(pillMin, pillMax, IM_COL32(18, 22, 30, 215), 6.0f);
     dl->AddRect(pillMin, pillMax, IM_COL32(68, 132, 204, 160), 6.0f, 0, 1.0f);
     dl->AddText(ImVec2(pillMin.x + 10.0f, pillMin.y + 6.0f),
                 IM_COL32(215, 228, 245, 255), hudText.c_str());
+    leftHudY = pillMax.y + 6.0f;
   }
 
   if (!m_cache.scene.title.empty()) {
     std::string header = m_cache.scene.title;
     if (!m_cache.scene.type_name.empty()) header += " : " + m_cache.scene.type_name;
     if (!m_cache.scene.graph.description.empty()) header += "  [" + m_cache.scene.graph.description + "]";
-    draw_canvas_pill(dl, origin.x + 12.0f, origin.y + 12.0f, header, IM_COL32(226, 232, 240, 255));
+    draw_canvas_pill(dl, origin.x + 12.0f, leftHudY, header, IM_COL32(226, 232, 240, 255));
+    leftHudY += ImGui::GetTextLineHeight() + 18.0f;
+  }
+
+  if (!m_cache.scene.narration.empty()) {
+    draw_canvas_pill(dl, origin.x + 12.0f, leftHudY, m_cache.scene.narration, IM_COL32(230, 185, 40, 255));
+    leftHudY += ImGui::GetTextLineHeight() + 18.0f;
+  }
+
+  if (!m_cache.scene.compare_summary.empty()) {
+    draw_canvas_pill(dl, origin.x + 12.0f, leftHudY, m_cache.scene.compare_summary, IM_COL32(86, 182, 240, 255));
   }
 
   if (!m_cache.scene.complexity_hint.empty()) {
@@ -376,12 +398,111 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
     draw_canvas_pill(dl, origin.x + sz.x - tsz.x - 30.0f, origin.y + 12.0f, badge, IM_COL32(230, 185, 40, 255));
   }
 
+  // Off-Focus Side Change Pop-up (Picture-in-Picture)
+  if (!trace.steps.empty() && state.current_step < trace.steps.size()) {
+    const StepRecord& activeStep = trace.steps[state.current_step];
+    std::vector<std::string> offFocusLines;
+    std::string focusTargetVar;
+
+    for (const auto& mut : activeStep.delta.array_mutations) {
+      if (mut.variable_name != m_cache.scene.title) {
+        offFocusLines.push_back(mut.variable_name + "[" + std::to_string(mut.index) +
+                                "]: " + mut.prev_value + " -> " + mut.curr_value);
+        if (focusTargetVar.empty()) focusTargetVar = mut.variable_name;
+      }
+    }
+    for (const auto& mv : activeStep.delta.modified_vars) {
+      if (mv == m_cache.scene.title) continue;
+      bool alreadyListed = false;
+      for (const auto& mut : activeStep.delta.array_mutations) {
+        if (mut.variable_name == mv) { alreadyListed = true; break; }
+      }
+      if (alreadyListed) continue;
+      std::string valStr;
+      for (const auto& v : activeStep.variables) {
+        if (v.first == mv) { valStr = v.second.to_string(); break; }
+      }
+      if (valStr.size() > 26) valStr = valStr.substr(0, 23) + "...";
+      offFocusLines.push_back(valStr.empty() ? mv : (mv + " = " + valStr));
+      if (focusTargetVar.empty()) {
+        for (const auto& v : activeStep.variables) {
+          if (v.first == mv && (v.second.kind == ValueKind::ARRAY || v.second.kind == ValueKind::STRUCT)) {
+            focusTargetVar = mv;
+            break;
+          }
+        }
+      }
+    }
+
+    // Check if any mutated node in the current main DS is panned/zoomed off-screen
+    bool hasOffScreenMut = false;
+    ImVec2 offScreenWorld(0.0f, 0.0f);
+    for (const auto& nd : m_cache.layout.nodes) {
+      if (nd.isMutated > 0.5f) {
+        ImVec2 sp = AnimationEngine::worldToScreen(nd.currPos[0], nd.currPos[1], origin, sz, m_camera);
+        if (sp.x < origin.x + 8.0f || sp.x > origin.x + sz.x - 8.0f ||
+            sp.y < origin.y + 8.0f || sp.y > origin.y + sz.y - 8.0f) {
+          hasOffScreenMut = true;
+          offScreenWorld = ImVec2(nd.currPos[0], nd.currPos[1]);
+          break;
+        }
+      }
+    }
+
+    if (!offFocusLines.empty() || hasOffScreenMut) {
+      float popW = 268.0f;
+      size_t shownCount = std::min<size_t>(offFocusLines.size(), 4);
+      float popH = 42.0f + static_cast<float>(std::max<size_t>(shownCount, 1)) * 18.0f;
+      ImGui::SetCursorScreenPos(ImVec2(origin.x + sz.x - popW - 12.0f,
+                                       origin.y + sz.y - popH - 12.0f));
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.110f, 0.125f, 0.160f, 0.94f));
+      ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.900f, 0.720f, 0.160f, 0.85f));
+      ImGui::BeginChild("OffFocusChangePopup", ImVec2(popW, popH), true, ImGuiWindowFlags_NoScrollbar);
+      ImGui::TextColored(ImVec4(0.900f, 0.720f, 0.160f, 1.0f),
+                         hasOffScreenMut ? "Off-Screen Mutation" : "Off-Focus Change");
+      if (hasOffScreenMut) {
+        ImGui::SameLine(popW - 60.0f);
+        if (ImGui::SmallButton("Pan")) {
+          m_autoFitCamera = false;
+          m_camera.panX = offScreenWorld.x;
+          m_camera.panY = offScreenWorld.y;
+        }
+      } else if (!focusTargetVar.empty()) {
+        ImGui::SameLine(popW - 68.0f);
+        if (ImGui::SmallButton("Focus")) {
+          state.selected_data_structure = focusTargetVar;
+          m_needsFitCamera = true;
+        }
+      }
+      ImGui::Separator();
+      if (hasOffScreenMut && offFocusLines.empty()) {
+        ImGui::TextDisabled("Mutated node is outside view.");
+      } else {
+        for (size_t li = 0; li < shownCount; ++li) {
+          ImGui::TextUnformatted(offFocusLines[li].c_str());
+        }
+        if (offFocusLines.size() > shownCount) {
+          ImGui::TextDisabled("+%zu more...", offFocusLines.size() - shownCount);
+        }
+      }
+      ImGui::EndChild();
+      ImGui::PopStyleColor(2);
+    }
+  }
+
   ImGui::SetCursorScreenPos(ImVec2(origin.x + 12.0f, origin.y + sz.y - 36.0f));
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.095f, 0.110f, 0.140f, 0.88f));
-  ImGui::BeginChild("CanvasCameraHUD", ImVec2(320.0f, 26.0f), true, ImGuiWindowFlags_NoScrollbar);
+  ImGui::BeginChild("CanvasCameraHUD", ImVec2(370.0f, 26.0f), true, ImGuiWindowFlags_NoScrollbar);
   if (ImGui::SmallButton("Fit")) m_needsFitCamera = true;
   ImGui::SameLine();
-  if (ImGui::SmallButton("1:1")) m_camera.zoom = 1.0f;
+  if (ImGui::SmallButton(m_autoFitCamera ? "Auto:On" : "Auto:Off")) {
+    m_autoFitCamera = !m_autoFitCamera;
+  }
+  ImGui::SameLine();
+  if (ImGui::SmallButton("1:1")) {
+    m_autoFitCamera = false;
+    m_camera.zoom = 1.0f;
+  }
   ImGui::SameLine();
   ImGui::TextDisabled("Zoom: %d%%", static_cast<int>(std::round(m_camera.zoom * 100.0f)));
   if (!m_selectedNodeKey.empty()) {

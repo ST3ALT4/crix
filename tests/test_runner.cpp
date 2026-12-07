@@ -1,0 +1,55 @@
+#include <iostream>
+#include <string>
+#include <vector>
+
+int run_harness_gen_tests();
+int run_topology_inferrer_tests();
+int run_compiler_and_trace_tests();
+int run_anim_engine_tests();
+
+struct Suite {
+  const char *name;
+  int (*fn)();
+};
+
+int main(int argc, char **argv) {
+  std::string filter;
+  for (int i = 1; i < argc; ++i) {
+    std::string arg = argv[i];
+    const std::string prefix = "--filter=";
+    if (arg.rfind(prefix, 0) == 0) {
+      filter = arg.substr(prefix.size());
+    }
+  }
+
+  std::vector<Suite> suites = {
+      {"harness_gen", run_harness_gen_tests},
+      {"topology_inferrer", run_topology_inferrer_tests},
+      {"compiler_and_trace", run_compiler_and_trace_tests},
+      {"anim_engine", run_anim_engine_tests},
+  };
+
+  int passed = 0;
+  int failed = 0;
+
+  for (const auto &s : suites) {
+    if (!filter.empty() && std::string(s.name).find(filter) == std::string::npos) {
+      continue;
+    }
+    std::cout << "\n=== Suite: " << s.name << " ===\n";
+    int rc = s.fn();
+    if (rc == 0) {
+      std::cout << "[PASS] " << s.name << "\n";
+      ++passed;
+    } else {
+      std::cout << "[FAIL] " << s.name << " (exit " << rc << ")\n";
+      ++failed;
+    }
+  }
+
+  std::cout << "\n========================================\n"
+            << "crix-test summary: " << passed << " passed, " << failed << " failed\n"
+            << "========================================\n";
+
+  return failed == 0 ? 0 : 1;
+}

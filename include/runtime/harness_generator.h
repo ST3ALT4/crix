@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 
-enum class HarnessLanguage { C, CPP, PYTHON, RUST, GO };
+enum class HarnessLanguage { C, CPP, PYTHON, RUST, GO, JAVA };
 
 // Auto-detect language from source text heuristics
 HarnessLanguage detect_harness_language(const std::string& src);

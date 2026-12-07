@@ -304,7 +304,7 @@ std::string UIOverlay::consumeRequestedSavePath() {
 // ─────────────────────────────────────────────────────────────────────────────
 // Scene + GPU Layout Cache (Zero redundant IPC per frame)
 // ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::ensureSceneCache(const ExecutionTrace& trace, const UIPlaybackState& state) {
+void UIOverlay::ensureSceneCache(const ExecutionTrace& trace, UIPlaybackState& state) {
   if (trace.steps.empty() || state.current_step >= trace.steps.size()) {
     if (m_cache.hasLayout) {
       m_cache = SceneCache{};
@@ -313,8 +313,9 @@ void UIOverlay::ensureSceneCache(const ExecutionTrace& trace, const UIPlaybackSt
     return;
   }
 
+  bool traceChanged = (m_cache.traceGen != m_traceGeneration);
   bool sceneDirty = !m_cache.hasScene ||
-                    m_cache.traceGen  != m_traceGeneration ||
+                    traceChanged ||
                     m_cache.stepIdx   != state.current_step ||
                     m_cache.targetVar != state.selected_data_structure;
 
@@ -333,7 +334,12 @@ void UIOverlay::ensureSceneCache(const ExecutionTrace& trace, const UIPlaybackSt
     m_cache.hasScene = true;
   }
 
-  bool stepTransition = sceneDirty && (m_cache.stepIdx != state.current_step);
+  if (traceChanged || state.skip_transition) {
+    m_animEngine.resetTransitions();
+    state.skip_transition = false;
+  }
+
+  bool stepTransition = sceneDirty && (m_cache.stepIdx != state.current_step) && !traceChanged;
   bool layoutDirty = sceneDirty ||
                      !m_cache.hasLayout ||
                      m_cache.density     != m_density ||
@@ -341,15 +347,8 @@ void UIOverlay::ensureSceneCache(const ExecutionTrace& trace, const UIPlaybackSt
                      m_cache.selectedKey != m_selectedNodeKey;
 
   if (layoutDirty) {
-    if (canUsePrebakedScene &&
-        m_density == DensityMode::COMFORTABLE &&
-        m_hoveredNodeKey.empty() &&
-        m_selectedNodeKey.empty()) {
-      m_cache.layout = m_prebakedSteps[state.current_step].defaultLayout;
-    } else {
-      m_cache.layout = m_animEngine.buildLayout(
-          m_cache.scene, m_density, m_hoveredNodeKey, m_selectedNodeKey, stepTransition);
-    }
+    m_cache.layout = m_animEngine.buildLayout(
+        m_cache.scene, m_density, m_hoveredNodeKey, m_selectedNodeKey, stepTransition);
     m_cache.traceGen    = m_traceGeneration;
     m_cache.stepIdx     = state.current_step;
     m_cache.targetVar   = state.selected_data_structure;
@@ -357,10 +356,18 @@ void UIOverlay::ensureSceneCache(const ExecutionTrace& trace, const UIPlaybackSt
     m_cache.hoveredKey  = m_hoveredNodeKey;
     m_cache.selectedKey = m_selectedNodeKey;
     m_cache.hasLayout   = true;
+    m_cache.lastAnimProgress = state.animation_progress;
 
     if (m_renderer) {
-      m_renderer->setSceneGeometry(m_cache.layout.nodes, m_cache.layout.edges);
+      m_renderer->setSceneGeometry(
+          m_cache.layout.nodes,
+          AnimationEngine::evaluateEdges(m_cache.layout, state.animation_progress));
     }
+  } else if (m_renderer &&
+             std::abs(m_cache.lastAnimProgress - state.animation_progress) > 1e-4f) {
+    m_cache.lastAnimProgress = state.animation_progress;
+    m_renderer->updateEdges(
+        AnimationEngine::evaluateEdges(m_cache.layout, state.animation_progress));
   }
 }
 

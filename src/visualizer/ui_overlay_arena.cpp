@@ -120,6 +120,7 @@ bool UIOverlay::loadArenaJsonFile(const std::string& filepath) {
     else if (l == "python" || l == "py") m_arena.language_idx = 2;
     else if (l == "rust" || l == "rs") m_arena.language_idx = 3;
     else if (l == "go") m_arena.language_idx = 4;
+    else if (l == "java") m_arena.language_idx = 5;
   }
 
   if (root.isMember("function_name") && root["function_name"].isString()) {
@@ -286,7 +287,7 @@ void UIOverlay::renderArenaUI(UIPlaybackState& state) {
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  const char* languages[] = {"C", "C++", "Python", "Rust", "Go"};
+  const char* languages[] = {"C", "C++", "Python", "Rust", "Go", "Java"};
   ImGui::TextDisabled("Lang:");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(isCompact ? 72.0f : 86.0f);

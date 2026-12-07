@@ -16,6 +16,11 @@ HarnessLanguage detect_harness_language(const std::string& src) {
       src.find("self") != std::string::npos) return HarnessLanguage::PYTHON;
   if (src.find("func ") != std::string::npos &&
       src.find("package") != std::string::npos) return HarnessLanguage::GO;
+  if (src.find("public class Solution") != std::string::npos ||
+      src.find("import java.util.") != std::string::npos ||
+      (src.find("int[]") != std::string::npos && src.find("public ") != std::string::npos)) {
+    return HarnessLanguage::JAVA;
+  }
   if (src.find("class ") != std::string::npos &&
       (src.find("public ") != std::string::npos ||
        src.find("private ") != std::string::npos ||
@@ -30,6 +35,7 @@ std::string adapter_for_language(HarnessLanguage lang) {
   switch (lang) {
     case HarnessLanguage::PYTHON: return detect_dap_adapter("harness.py");
     case HarnessLanguage::GO:     return detect_dap_adapter("harness.go");
+    case HarnessLanguage::JAVA:   return detect_dap_adapter("harness.java");
     case HarnessLanguage::RUST:
     case HarnessLanguage::C:
     case HarnessLanguage::CPP:
@@ -195,14 +201,30 @@ static std::string build_cpp_harness(const HarnessSpec& spec) {
 // ─────────────────────────────────────────────────────────────────────────────
 static std::string build_python_harness(const HarnessSpec& spec) {
   std::ostringstream out;
-  out << "# CRIX Arena Harness — auto-generated (Python)\n\n";
-  out << "class Solution:\n";
-  std::istringstream ss(spec.function_body);
-  std::string line;
-  while (std::getline(ss, line)) {
-    out << "    " << line << "\n";
+  out << "# CRIX Arena Harness — auto-generated (Python)\n"
+      << "import json\n"
+      << "from typing import List, Optional, Dict, Tuple, Set\n\n"
+      << "class ListNode:\n"
+      << "    def __init__(self, val=0, next=None):\n"
+      << "        self.val = val\n"
+      << "        self.next = next\n\n"
+      << "class TreeNode:\n"
+      << "    def __init__(self, val=0, left=None, right=None):\n"
+      << "        self.val = val\n"
+      << "        self.left = left\n"
+      << "        self.right = right\n\n";
+  if (spec.function_body.find("class Solution") != std::string::npos) {
+    out << spec.function_body << "\n\n";
+  } else {
+    out << "class Solution:\n";
+    std::istringstream ss(spec.function_body);
+    std::string line;
+    while (std::getline(ss, line)) {
+      out << "    " << line << "\n";
+    }
+    out << "\n";
   }
-  out << "\n\nif __name__ == \"__main__\":\n";
+  out << "if __name__ == \"__main__\":\n";
   out << "    sol = Solution()\n";
   for (const auto& inp : spec.inputs) {
     out << "    " << inp.name << " = " << inp.value << "\n";
@@ -215,6 +237,7 @@ static std::string build_python_harness(const HarnessSpec& spec) {
     out << inp.name;
   }
   out << ")\n";
+  out << "    print(\"__CRIX_OUTPUT__:\" + json.dumps(_result, default=str))\n";
   return out.str();
 }
 
@@ -247,13 +270,22 @@ static std::string build_rust_harness(const HarnessSpec& spec) {
 // ─────────────────────────────────────────────────────────────────────────────
 static std::string build_go_harness(const HarnessSpec& spec) {
   std::ostringstream out;
-  out << "// CRIX Arena Harness — auto-generated (Go)\npackage main\n\nimport \"fmt\"\n\n";
+  out << "// CRIX Arena Harness — auto-generated (Go)\npackage main\n\n"
+      << "import (\n\t\"encoding/json\"\n\t\"fmt\"\n)\n\n"
+      << "type ListNode struct {\n\tVal  int\n\tNext *ListNode\n}\n\n"
+      << "type TreeNode struct {\n\tVal   int\n\tLeft  *TreeNode\n\tRight *TreeNode\n}\n\n";
   out << spec.function_body << "\n\n";
   out << "func main() {\n";
   for (const auto& inp : spec.inputs) {
-    std::string type = inp.type.empty() ? "int" : inp.type;
-    out << "  " << inp.name << " := " << inp.value << "\n";
-    (void)type;
+    std::string val = inp.value;
+    // Convert JSON-style "[2,7,11,15]" to Go slice literal "[]int{2,7,11,15}" if type is int[]
+    if (!val.empty() && val.front() == '[' && val.back() == ']') {
+      std::string inner = val.substr(1, val.size() - 2);
+      if (inp.type.find("int[]") != std::string::npos || inp.type.find("[]int") != std::string::npos) {
+        val = "[]int{" + inner + "}";
+      }
+    }
+    out << "  " << inp.name << " := " << val << "\n";
   }
   out << "  _result := " << spec.function_name << "(";
   bool first = true;
@@ -263,9 +295,69 @@ static std::string build_go_harness(const HarnessSpec& spec) {
     out << inp.name;
   }
   out << ")\n";
-  out << "  _ = _result\n";
-  out << "  fmt.Println(\"CRIX Arena done\")\n";
+  out << "  _b, _ := json.Marshal(_result)\n";
+  out << "  fmt.Println(\"__CRIX_OUTPUT__:\" + string(_b))\n";
   out << "}\n";
+  return out.str();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Java harness
+// ─────────────────────────────────────────────────────────────────────────────
+static std::string build_java_harness(const HarnessSpec& spec) {
+  std::ostringstream out;
+  out << "// CRIX Arena Harness — auto-generated (Java)\n"
+      << "import java.util.*;\n\n"
+      << "class ListNode {\n"
+      << "    int val;\n    ListNode next;\n"
+      << "    ListNode() {}\n    ListNode(int val) { this.val = val; }\n"
+      << "    ListNode(int val, ListNode next) { this.val = val; this.next = next; }\n"
+      << "}\n\n"
+      << "class TreeNode {\n"
+      << "    int val;\n    TreeNode left;\n    TreeNode right;\n"
+      << "    TreeNode() {}\n    TreeNode(int val) { this.val = val; }\n"
+      << "    TreeNode(int val, TreeNode left, TreeNode right) { this.val = val; this.left = left; this.right = right; }\n"
+      << "}\n\n";
+  if (spec.function_body.find("class Solution") != std::string::npos) {
+    // Strip 'public ' from 'public class Solution' so it can coexist with public class Main
+    std::string body = spec.function_body;
+    size_t pos = body.find("public class Solution");
+    if (pos != std::string::npos) {
+      body.replace(pos, 21, "class Solution");
+    }
+    out << body << "\n\n";
+  } else {
+    out << "class Solution {\n" << spec.function_body << "\n}\n\n";
+  }
+  out << "public class Main {\n"
+      << "    public static void main(String[] args) {\n"
+      << "        Solution sol = new Solution();\n";
+  for (const auto& inp : spec.inputs) {
+    std::string jtype = inp.type.empty() ? "int" : inp.type;
+    std::string val = inp.value;
+    if (jtype == "string" || jtype == "String") jtype = "String";
+    if (!val.empty() && val.front() == '[' && val.back() == ']') {
+      val.front() = '{';
+      val.back()  = '}';
+      val = "new " + jtype + val;
+    }
+    out << "        " << jtype << " " << inp.name << " = " << val << ";\n";
+  }
+  out << "        Object _result = sol." << spec.function_name << "(";
+  bool first = true;
+  for (const auto& inp : spec.inputs) {
+    if (!first) out << ", ";
+    first = false;
+    out << inp.name;
+  }
+  out << ");\n"
+      << "        if (_result instanceof int[]) {\n"
+      << "            System.out.println(\"__CRIX_OUTPUT__:\" + Arrays.toString((int[]) _result).replace(\" \", \"\"));\n"
+      << "        } else {\n"
+      << "            System.out.println(\"__CRIX_OUTPUT__:\" + String.valueOf(_result));\n"
+      << "        }\n"
+      << "    }\n"
+      << "}\n";
   return out.str();
 }
 
@@ -291,7 +383,8 @@ GeneratedHarness generate_harness(const HarnessSpec& spec) {
     case HarnessLanguage::CPP:    source = build_cpp_harness(spec);    ext = ".cpp"; break;
     case HarnessLanguage::PYTHON: source = build_python_harness(spec); ext = ".py";  break;
     case HarnessLanguage::RUST:   source = build_rust_harness(spec);   ext = ".rs";  break;
-    case HarnessLanguage::GO:     source = build_go_harness(spec);     ext = ".go";  break;
+    case HarnessLanguage::GO:     source = build_go_harness(spec);     ext = ".go";   break;
+    case HarnessLanguage::JAVA:   source = build_java_harness(spec);   ext = ".java"; break;
     default:                      source = build_c_harness(spec);      ext = ".c";   break;
   }
 

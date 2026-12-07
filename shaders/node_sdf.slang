@@ -114,7 +114,11 @@ float4 fragmentMain(VSOutput input) : SV_Target {
         glowAlpha = max(glowAlpha, aura);
     }
 
-    if (isHovered > 0.5) {
+    if (isHovered > 1.5) {
+        float cmpHalo = exp(-max(dist, 0.0) * 0.24 * zoom) * 0.55;
+        glowCol   = lerp(glowCol, float3(0.95, 0.74, 0.20), clamp(cmpHalo * 2.0, 0.0, 1.0));
+        glowAlpha = max(glowAlpha, cmpHalo);
+    } else if (isHovered > 0.5) {
         float halo = exp(-max(dist, 0.0) * 0.26 * zoom) * 0.55;
         glowCol   = lerp(glowCol, float3(0.28, 0.72, 0.98), clamp(halo * 2.0, 0.0, 1.0));
         glowAlpha = max(glowAlpha, halo);
@@ -137,7 +141,9 @@ float4 fragmentMain(VSOutput input) : SV_Target {
     }
 
     float4 borderCol = input.borderColor;
-    if (isHovered > 0.5) {
+    if (isHovered > 1.5) {
+        borderCol = float4(0.96, 0.76, 0.22, 1.0);
+    } else if (isHovered > 0.5) {
         borderCol = float4(0.35, 0.78, 1.0, 1.0);
     }
 

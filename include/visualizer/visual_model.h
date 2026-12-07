@@ -19,6 +19,7 @@ enum class VisualNodeKind {
 struct VisualProperty {
   std::string name;
   std::string value;
+  std::string prev_value;
   std::string type;
   bool is_mutated = false;
 };
@@ -35,6 +36,7 @@ struct VisualNode {
   int64_t id = 0;
   std::string label;
   std::string value;
+  std::string prev_value;
   std::string type;
   VisualNodeKind kind = VisualNodeKind::SCALAR;
   std::vector<VisualProperty> properties; // for structs / records
@@ -47,6 +49,7 @@ struct VisualScene {
   std::string title;
   std::string type_name;
   std::string narration;
+  std::string compare_summary;
   TopologyGraph graph;
   std::vector<VisualNode> nodes;
   std::vector<VisualPointer> pointers;

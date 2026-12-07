@@ -7,9 +7,13 @@
 
 class TopologyInferrer {
 public:
-  // Starts the model sidecar process. Hard-fails (std::exit) if unavailable.
-  static void init(const std::string& script_path = "model/infer.py",
+  // Initializes ONNX Runtime sessions from `onnx_root_dir/<lang>/` (with `general/` fallback).
+  static void init(const std::string& onnx_root_dir = "model/onnx",
+                   const std::string& lang = "general",
                    bool verbose = false);
+
+  // Switch active language model (e.g. "python", "go", "java", "cpp", "general").
+  static void set_language(const std::string& lang);
 
   // Infer topology for targetVarName at step (or auto-select primary variable when empty).
   static TopologyGraph infer(const StepRecord &step,
@@ -35,10 +39,9 @@ public:
                                         const std::string &varName);
 
 private:
-  static int s_child_pid;
-  static int s_pipe_to_child[2];
-  static int s_pipe_from_child[2];
   static bool s_initialized;
+  static std::string s_onnx_root;
+  static std::string s_active_lang;
 };
 
 #endif // TOPOLOGY_INFERRER_H

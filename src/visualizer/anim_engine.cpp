@@ -90,34 +90,78 @@ std::string AnimationEngine::hitTest(const BuiltLayout &layout,
   return "";
 }
 
+void AnimationEngine::resetTransitions() {
+  m_prevCenters.clear();
+  m_prevSizes.clear();
+  m_currCenters.clear();
+  m_currSizes.clear();
+  m_prevEdges.clear();
+  m_currEdges.clear();
+}
+
+float AnimationEngine::easeSmooth(float p) {
+  float t = std::clamp(p, 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+std::vector<EdgeInstanceData>
+AnimationEngine::evaluateEdges(const BuiltLayout &layout, float animationProgress) {
+  if (layout.animatedEdges.empty()) {
+    return layout.edges;
+  }
+  float ease = easeSmooth(animationProgress);
+  std::vector<EdgeInstanceData> out;
+  out.reserve(layout.animatedEdges.size());
+  for (const auto &ae : layout.animatedEdges) {
+    EdgeInstanceData e{};
+    if (ae.isNew) {
+      // Grow newly created edge smoothly from p0 toward currP1
+      e.p0[0] = ae.currP0[0];
+      e.p0[1] = ae.currP0[1];
+      e.ctrl[0] = ae.currP0[0] + (ae.currCtrl[0] - ae.currP0[0]) * ease;
+      e.ctrl[1] = ae.currP0[1] + (ae.currCtrl[1] - ae.currP0[1]) * ease;
+      e.p1[0] = ae.currP0[0] + (ae.currP1[0] - ae.currP0[0]) * ease;
+      e.p1[1] = ae.currP0[1] + (ae.currP1[1] - ae.currP0[1]) * ease;
+    } else {
+      e.p0[0]   = ae.prevP0[0]   + (ae.currP0[0]   - ae.prevP0[0])   * ease;
+      e.p0[1]   = ae.prevP0[1]   + (ae.currP0[1]   - ae.prevP0[1])   * ease;
+      e.ctrl[0] = ae.prevCtrl[0] + (ae.currCtrl[0] - ae.prevCtrl[0]) * ease;
+      e.ctrl[1] = ae.prevCtrl[1] + (ae.currCtrl[1] - ae.prevCtrl[1]) * ease;
+      e.p1[0]   = ae.prevP1[0]   + (ae.currP1[0]   - ae.prevP1[0])   * ease;
+      e.p1[1]   = ae.prevP1[1]   + (ae.currP1[1]   - ae.prevP1[1])   * ease;
+    }
+    e.thickness = ae.thickness;
+    e.hasArrow  = ae.hasArrow;
+    e.color[0]  = ae.color[0];
+    e.color[1]  = ae.color[1];
+    e.color[2]  = ae.color[2];
+    e.color[3]  = ae.isNew ? (ae.color[3] * std::clamp(ease * 1.25f, 0.0f, 1.0f)) : ae.color[3];
+    e.flowSpeed = ae.flowSpeed;
+    e.isMutated = ae.isMutated;
+    out.push_back(e);
+  }
+  return out;
+}
+
 void AnimationEngine::renderTextOverlays(ImDrawList *drawList,
                                          const BuiltLayout &layout,
                                          ImVec2 canvasOrigin,
                                          ImVec2 canvasSize,
                                          const Camera2D &camera,
                                          float animationProgress) {
-  float p = std::clamp(animationProgress, 0.0f, 1.0f);
-  float ease = 1.0f - (1.0f - p) * (1.0f - p) * (1.0f - p);
+  float ease = easeSmooth(animationProgress);
 
   drawList->PushClipRect(
       canvasOrigin,
       ImVec2(canvasOrigin.x + canvasSize.x, canvasOrigin.y + canvasSize.y),
       true);
 
-  // Per-pointer overlays: interpolate only pointers that actually moved
+  // Per-pointer overlays: interpolate using the exact same smoothstep as node_sdf.slang
   for (const auto &po : layout.pointerOverlays) {
     bool moved = (po.prevX != po.currX) || (po.prevY != po.currY);
     float wx = moved ? (po.prevX + (po.currX - po.prevX) * ease) : po.currX;
     float wy = moved ? (po.prevY + (po.currY - po.prevY) * ease) : po.currY;
     ImVec2 sp = worldToScreen(wx, wy, canvasOrigin, canvasSize, camera);
-
-    if (moved) {
-      float hw = po.w * 0.5f * camera.zoom + 4.0f;
-      float hh = po.h * 0.5f * camera.zoom + 4.0f;
-      drawList->AddRect(ImVec2(sp.x - hw, sp.y - hh),
-                        ImVec2(sp.x + hw, sp.y + hh),
-                        po.color, 6.0f, 0, 2.0f);
-    }
 
     ImVec2 tsz = ImGui::CalcTextSize(po.name.c_str());
     drawList->AddText(ImVec2(sp.x - tsz.x * 0.5f, sp.y - tsz.y * 0.5f),
@@ -125,7 +169,9 @@ void AnimationEngine::renderTextOverlays(ImDrawList *drawList,
   }
 
   for (const auto &cmd : layout.texts) {
-    ImVec2 sp = worldToScreen(cmd.worldX, cmd.worldY, canvasOrigin, canvasSize, camera);
+    float wx = cmd.prevWorldX + (cmd.worldX - cmd.prevWorldX) * ease;
+    float wy = cmd.prevWorldY + (cmd.worldY - cmd.prevWorldY) * ease;
+    ImVec2 sp = worldToScreen(wx, wy, canvasOrigin, canvasSize, camera);
     if (sp.x < canvasOrigin.x - 160.0f || sp.x > canvasOrigin.x + canvasSize.x + 160.0f ||
         sp.y < canvasOrigin.y - 60.0f  || sp.y > canvasOrigin.y + canvasSize.y + 60.0f) {
       continue;
@@ -139,7 +185,8 @@ void AnimationEngine::renderTextOverlays(ImDrawList *drawList,
     }
     ImU32 col = cmd.color;
     uint32_t a = (col >> IM_COL32_A_SHIFT) & 0xFF;
-    uint32_t fadedA = static_cast<uint32_t>(a * (0.25f + 0.75f * ease));
+    float fadeFactor = cmd.isNew ? ease : (0.70f + 0.30f * ease);
+    uint32_t fadedA = static_cast<uint32_t>(a * fadeFactor);
     col = (col & ~(0xFFu << IM_COL32_A_SHIFT)) | (fadedA << IM_COL32_A_SHIFT);
     drawList->AddText(sp, col, cmd.text.c_str());
   }

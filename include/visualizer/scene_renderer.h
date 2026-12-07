@@ -60,6 +60,7 @@ public:
   void setCamera(const Camera2D &cam);
   void setSceneGeometry(std::vector<NodeInstanceData> nodes,
                         std::vector<EdgeInstanceData> edges);
+  void updateEdges(std::vector<EdgeInstanceData> edges);
   void updateFrameState(float timeSeconds, float animProgress);
   void render(uint32_t imageIndex, vk::CommandBuffer cmd);
 

@@ -2,10 +2,12 @@
 """
 export_onnx.py
 
-Exports trained TopologyMLP model to ONNX format for optional pure C++ / ONNX Runtime execution.
+Exports trained TopologyMLP and RoleMLP models + normalization stats to ONNX format
+for pure C++ / ONNX Runtime execution (per-language and generalized fallback).
 """
 
 import argparse
+import json
 import os
 import sys
 import torch
@@ -17,17 +19,7 @@ if SCRIPT_DIR not in sys.path:
 from train import TopologyMLP  # noqa: E402
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Export TopologyMLP to ONNX")
-    parser.add_argument("--model-dir", default="model/fine_tuned", help="Trained model dir")
-    parser.add_argument("--out-dir", default="model/onnx", help="Output ONNX directory")
-    args = parser.parse_args()
-
-    pt_path = os.path.join(args.model_dir, "topology_mlp.pt")
-    if not os.path.exists(pt_path):
-        print(f"Error: checkpoint {pt_path} not found! Run model/train.py first.", file=sys.stderr)
-        sys.exit(1)
-
+def export_model(pt_path: str, out_onnx: str, input_name: str = "features", output_name: str = "logits"):
     ckpt = torch.load(pt_path, map_location="cpu", weights_only=True)
     model = TopologyMLP(
         in_dim=ckpt["in_dim"],
@@ -37,24 +29,56 @@ def main():
     model.load_state_dict(ckpt["state_dict"])
     model.eval()
 
-    os.makedirs(args.out_dir, exist_ok=True)
-    out_onnx = os.path.join(args.out_dir, "topology_mlp.onnx")
     dummy_input = torch.randn(1, ckpt["in_dim"], dtype=torch.float32)
+    torch.onnx.export(
+        model,
+        dummy_input,
+        out_onnx,
+        input_names=[input_name],
+        output_names=[output_name],
+        dynamic_axes={input_name: {0: "batch"}, output_name: {0: "batch"}},
+        opset_version=17,
+    )
+    print(f"ONNX export succeeded: {out_onnx}")
 
-    try:
-        torch.onnx.export(
-            model,
-            dummy_input,
-            out_onnx,
-            input_names=["features"],
-            output_names=["logits"],
-            dynamic_axes={"features": {0: "batch"}, "logits": {0: "batch"}},
-            opset_version=17,
-        )
-        print(f"ONNX export succeeded: {out_onnx}")
-    except Exception as e:
-        print(f"ONNX export failed ({e}). Ensure 'onnx' / 'onnxscript' packages are installed.", file=sys.stderr)
+
+def main():
+    parser = argparse.ArgumentParser(description="Export TopologyMLP & RoleMLP to ONNX")
+    parser.add_argument("--model-dir", default="model/fine_tuned", help="Trained model dir")
+    parser.add_argument("--out-dir", default="model/onnx/general", help="Output ONNX directory")
+    parser.add_argument("--lang", default="", help="Optional language subdir (e.g. python, go, java, cpp)")
+    args = parser.parse_args()
+
+    model_dir = os.path.join(args.model_dir, args.lang) if args.lang else args.model_dir
+    out_dir = os.path.join("model/onnx", args.lang) if args.lang else args.out_dir
+    os.makedirs(out_dir, exist_ok=True)
+
+    topo_pt = os.path.join(model_dir, "topology_mlp.pt")
+    if not os.path.exists(topo_pt):
+        print(f"Error: checkpoint {topo_pt} not found! Run model/train.py first.", file=sys.stderr)
         sys.exit(1)
+
+    export_model(topo_pt, os.path.join(out_dir, "topology_mlp.onnx"))
+
+    role_pt = os.path.join(model_dir, "role_mlp.pt")
+    if os.path.exists(role_pt):
+        export_model(role_pt, os.path.join(out_dir, "role_mlp.onnx"))
+
+    # Copy normalization stats & labels for C++ ONNX Runtime
+    stats = {}
+    for key, cfg_name in [("topology", "config.json"), ("role", "role_config.json")]:
+        cfg_path = os.path.join(model_dir, cfg_name)
+        if os.path.exists(cfg_path):
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            stats[key] = {
+                "labels": cfg["labels"],
+                "mean": cfg["mean"],
+                "std": cfg["std"],
+            }
+    with open(os.path.join(out_dir, "norm_stats.json"), "w", encoding="utf-8") as f:
+        json.dump(stats, f, indent=2)
+    print(f"Wrote normalization stats: {os.path.join(out_dir, 'norm_stats.json')}")
 
 
 if __name__ == "__main__":

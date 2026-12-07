@@ -79,6 +79,12 @@ prepare_target(const std::string &input_path,
     cmd = "rustc -g \"" + input_path + "\" -o \"" + out_bin + "\"";
   } else if (ends_with(input_path, ".go")) {
     cmd = "go build -gcflags=\"all=-N -l\" -o \"" + out_bin + "\" \"" + input_path + "\"";
+  } else if (ends_with(input_path, ".java")) {
+    std::string class_dir = out_bin + "_classes";
+    std::string mkdir_cmd = "mkdir -p \"" + class_dir + "\"";
+    (void)system(mkdir_cmd.c_str());
+    cmd = "javac -g -d \"" + class_dir + "\" \"" + input_path + "\"";
+    out_bin = class_dir;
   } else {
     cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
   }
@@ -127,6 +133,9 @@ std::string detect_dap_adapter(const std::string &source_path) {
   if (ends_with(source_path, ".go")) {
     if (command_exists("dlv")) return "dlv-dap";
     return "lldb-dap";
+  }
+  if (ends_with(source_path, ".java")) {
+    return "java-debug";
   }
   return "lldb-dap";
 }

@@ -148,6 +148,12 @@ void SceneRenderer::setSceneGeometry(std::vector<NodeInstanceData> nodes,
   m_dirtyEdges = true;
 }
 
+void SceneRenderer::updateEdges(std::vector<EdgeInstanceData> edges) {
+  if (edges.size() > MAX_EDGES) edges.resize(MAX_EDGES);
+  m_edges = std::move(edges);
+  m_dirtyEdges = true;
+}
+
 void SceneRenderer::updateFrameState(float timeSeconds, float animProgress) {
   m_timeSeconds  = timeSeconds;
   m_animProgress = std::clamp(animProgress, 0.0f, 1.0f);

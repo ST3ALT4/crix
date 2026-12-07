@@ -65,9 +65,26 @@ struct StepRecord {
   std::vector<GraphSnapshot> snapshots;
 };
 
+enum class TraceErrorKind {
+  NONE,
+  COMPILE_ERROR,
+  RUNTIME_EXCEPTION,
+  SEGFAULT,
+  TLE_MAX_STEPS,
+  WRONG_ANSWER
+};
+
 struct ExecutionTrace {
   std::string source_file;
   std::vector<StepRecord> steps;
+
+  // Diagnostics & LeetCode verification
+  TraceErrorKind error_kind = TraceErrorKind::NONE;
+  int error_line = -1;
+  std::string error_message;
+  std::string actual_output;
+  std::string expected_output;
+  std::unordered_map<int, int> line_hits;
 
   std::string to_json(bool pretty = true) const;
 };

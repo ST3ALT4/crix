@@ -251,14 +251,35 @@ target_link_libraries(crix PRIVATE
 
 enable_testing()
 
-add_executable(test_harness_gen
+add_executable(crix-test
     src/runtime/harness_generator.cpp
+    src/runtime/topology_inferrer.cpp
+    src/runtime/topology_detector.cpp
+    src/runtime/behavior_analyzer.cpp
     src/common/compiler_helper.cpp
+    src/common/trace_model.cpp
+    src/common/value_utils.cpp
+    src/common/graph_snapshot.cpp
+    src/runtime/complexity_estimator.cpp
+    src/visualizer/anim_engine.cpp
+    src/visualizer/layout_builders.cpp
+    src/visualizer/trace_visual_adapter.cpp
+    tests/test_runner.cpp
     tests/test_harness_gen.cpp
+    tests/test_topology_inferrer.cpp
+    tests/test_compiler_and_trace.cpp
+    tests/test_anim_engine.cpp
 )
-target_include_directories(test_harness_gen PRIVATE
+target_include_directories(crix-test PRIVATE
     ${CMAKE_SOURCE_DIR}/include
     ${CMAKE_SOURCE_DIR}/include/common
     ${CMAKE_SOURCE_DIR}/include/runtime
+    ${CMAKE_SOURCE_DIR}/include/visualizer
+    ${JSONCPP_INCLUDE_DIRS}
 )
-add_test(NAME harness_gen COMMAND test_harness_gen)
+target_link_libraries(crix-test PRIVATE
+    ${JSONCPP_LIBRARIES}
+    ${CRIX_IMGUI_TARGET}
+    Vulkan::Vulkan
+)
+add_test(NAME crix-test COMMAND crix-test)
