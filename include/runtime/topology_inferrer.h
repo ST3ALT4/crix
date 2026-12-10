@@ -1,8 +1,8 @@
 #ifndef TOPOLOGY_INFERRER_H
 #define TOPOLOGY_INFERRER_H
 
-#include "topology_detector.h"
-#include "trace_model.h"
+#include "runtime/topology_detector.h"
+#include "common/trace_model.h"
 #include <string>
 
 class TopologyInferrer {

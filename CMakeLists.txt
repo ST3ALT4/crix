@@ -29,12 +29,15 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/external/imgui/imgui.h")
         external/imgui/backends
     )
     target_link_libraries(imgui PUBLIC Vulkan::Vulkan)
-    set(CRIX_IMGUI_TARGET imgui)
-    set(CRIX_USE_VENDORED_IMGUI_BACKENDS OFF)
 else()
     message(STATUS "Using system imgui + vendored backends")
-    set(CRIX_IMGUI_TARGET imgui)
-    set(CRIX_USE_VENDORED_IMGUI_BACKENDS ON)
+    find_library(IMGUI_SYSTEM_LIBRARY NAMES imgui REQUIRED)
+    add_library(imgui STATIC
+        src/visualizer/imgui/imgui_impl_sdl3.cpp
+        src/visualizer/imgui/imgui_impl_vulkan.cpp
+    )
+    target_include_directories(imgui PUBLIC include/visualizer/imgui)
+    target_link_libraries(imgui PUBLIC ${IMGUI_SYSTEM_LIBRARY} Vulkan::Vulkan)
 endif()
 
 # 2. SDL3
@@ -54,9 +57,7 @@ else()
     endif()
 endif()
 
-if(TARGET imgui AND NOT CRIX_USE_VENDORED_IMGUI_BACKENDS)
-    target_link_libraries(imgui PUBLIC ${CRIX_SDL3_TARGET})
-endif()
+target_link_libraries(imgui PUBLIC ${CRIX_SDL3_TARGET})
 
 # 3. cppdap
 if(EXISTS "${CMAKE_SOURCE_DIR}/external/cppdap/CMakeLists.txt")
@@ -94,42 +95,11 @@ else()
     endif()
 endif()
 
-# ── System / Toolchain dependencies ───────────────────────────────────────────
-
-# libdw / libelf
-pkg_check_modules(LIBDW QUIET IMPORTED_TARGET libdw)
-if(LIBDW_FOUND)
-    set(CRIX_LIBDW_TARGET PkgConfig::LIBDW)
-else()
-    set(CRIX_LIBDW_TARGET dw elf)
-endif()
-
-# LLVM flags (matching Makefile: strip -fno-exceptions)
-find_program(LLVM_CONFIG_EXECUTABLE NAMES llvm-config)
-set(CRIX_LLVM_CXXFLAGS "")
-set(CRIX_LLVM_LDFLAGS "")
-if(LLVM_CONFIG_EXECUTABLE)
-    execute_process(
-        COMMAND ${LLVM_CONFIG_EXECUTABLE} --cxxflags
-        OUTPUT_VARIABLE _llvm_cxxflags
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    string(REPLACE "-fno-exceptions" "" _llvm_cxxflags "${_llvm_cxxflags}")
-    separate_arguments(CRIX_LLVM_CXXFLAGS UNIX_COMMAND "${_llvm_cxxflags}")
-
-    execute_process(
-        COMMAND ${LLVM_CONFIG_EXECUTABLE} --ldflags
-        OUTPUT_VARIABLE _llvm_ldflags
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    separate_arguments(CRIX_LLVM_LDFLAGS UNIX_COMMAND "${_llvm_ldflags}")
-endif()
-
 # ── Shader compilation ────────────────────────────────────────────────────────
 
 find_program(SLANGC_EXECUTABLE NAMES slangc HINTS /opt/slang/bin)
 
-set(CRIX_SHADER_NAMES bar_visualizer canvas_bg node_sdf edge_sdf)
+set(CRIX_SHADER_NAMES canvas_bg node_sdf edge_sdf)
 set(CRIX_SHADER_OUTPUTS "")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/shaders")
 
@@ -151,7 +121,6 @@ foreach(SHADER_NAME IN LISTS CRIX_SHADER_NAMES)
             add_custom_command(
                 OUTPUT "${SPV_OUT}"
                 COMMAND "${SLANGC_EXECUTABLE}" "${SLANG_SRC}" -target spirv -entry "${ENTRY}" -stage "${STAGE}" -o "${SPV_OUT}"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SPV_OUT}" "${SPV_PREBUILT}"
                 DEPENDS "${SLANG_SRC}"
                 COMMENT "Compiling Slang shader ${SHADER_NAME}.${EXT}.spv"
                 VERBATIM
@@ -174,10 +143,9 @@ endforeach()
 
 add_custom_target(crix_shaders ALL DEPENDS ${CRIX_SHADER_OUTPUTS})
 
-# ── Main executable ───────────────────────────────────────────────────────────
+# ── Core library (shared by crix and crix-test) ───────────────────────────────
 
-set(CRIX_SOURCES
-    src/main.cpp
+add_library(crix_core STATIC
     src/common/compiler_helper.cpp
     src/common/trace_model.cpp
     src/common/value_utils.cpp
@@ -196,6 +164,20 @@ set(CRIX_SOURCES
     src/visualizer/anim_engine.cpp
     src/visualizer/layout_builders.cpp
     src/visualizer/trace_visual_adapter.cpp
+)
+target_include_directories(crix_core PUBLIC ${CMAKE_SOURCE_DIR}/include)
+target_compile_options(crix_core PRIVATE -Wall -Wextra)
+target_link_libraries(crix_core PUBLIC
+    ${CRIX_CPPDAP_TARGET}
+    ${CRIX_JSONCPP_TARGET}
+    imgui
+    Threads::Threads
+)
+
+# ── Main executable ───────────────────────────────────────────────────────────
+
+add_executable(crix
+    src/main.cpp
     src/visualizer/vk_context.cpp
     src/visualizer/vk_pipeline.cpp
     src/visualizer/scene_renderer.cpp
@@ -207,44 +189,13 @@ set(CRIX_SOURCES
     src/visualizer/ui_overlay_file_dialog.cpp
     src/visualizer/ui_overlay_arena.cpp
 )
-
-if(CRIX_USE_VENDORED_IMGUI_BACKENDS)
-    list(APPEND CRIX_SOURCES
-        src/visualizer/imgui/imgui_impl_sdl3.cpp
-        src/visualizer/imgui/imgui_impl_vulkan.cpp
-    )
-endif()
-
-add_executable(crix ${CRIX_SOURCES})
 add_dependencies(crix crix_shaders)
-
-target_include_directories(crix PRIVATE
-    ${CMAKE_SOURCE_DIR}/include
-    ${CMAKE_SOURCE_DIR}/include/common
-    ${CMAKE_SOURCE_DIR}/include/static
-    ${CMAKE_SOURCE_DIR}/include/runtime
-    ${CMAKE_SOURCE_DIR}/include/visualizer
-    ${CMAKE_SOURCE_DIR}/include/visualizer/imgui
-    ${CMAKE_SOURCE_DIR}/include/report
-)
-
-target_compile_options(crix PRIVATE
-    -Wall
-    -Wextra
-    -fexceptions
-    ${CRIX_LLVM_CXXFLAGS}
-)
-
-target_link_options(crix PRIVATE ${CRIX_LLVM_LDFLAGS})
-
+target_compile_options(crix PRIVATE -Wall -Wextra)
 target_link_libraries(crix PRIVATE
-    ${CRIX_LIBDW_TARGET}
-    ${CRIX_CPPDAP_TARGET}
-    ${CRIX_JSONCPP_TARGET}
+    crix_core
     ${CRIX_SDL3_TARGET}
-    ${CRIX_IMGUI_TARGET}
+    imgui
     Vulkan::Vulkan
-    Threads::Threads
 )
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
@@ -252,34 +203,12 @@ target_link_libraries(crix PRIVATE
 enable_testing()
 
 add_executable(crix-test
-    src/runtime/harness_generator.cpp
-    src/runtime/topology_inferrer.cpp
-    src/runtime/topology_detector.cpp
-    src/runtime/behavior_analyzer.cpp
-    src/common/compiler_helper.cpp
-    src/common/trace_model.cpp
-    src/common/value_utils.cpp
-    src/common/graph_snapshot.cpp
-    src/runtime/complexity_estimator.cpp
-    src/visualizer/anim_engine.cpp
-    src/visualizer/layout_builders.cpp
-    src/visualizer/trace_visual_adapter.cpp
     tests/test_runner.cpp
     tests/test_harness_gen.cpp
     tests/test_topology_inferrer.cpp
     tests/test_compiler_and_trace.cpp
     tests/test_anim_engine.cpp
 )
-target_include_directories(crix-test PRIVATE
-    ${CMAKE_SOURCE_DIR}/include
-    ${CMAKE_SOURCE_DIR}/include/common
-    ${CMAKE_SOURCE_DIR}/include/runtime
-    ${CMAKE_SOURCE_DIR}/include/visualizer
-    ${JSONCPP_INCLUDE_DIRS}
-)
-target_link_libraries(crix-test PRIVATE
-    ${JSONCPP_LIBRARIES}
-    ${CRIX_IMGUI_TARGET}
-    Vulkan::Vulkan
-)
+target_compile_options(crix-test PRIVATE -Wall -Wextra)
+target_link_libraries(crix-test PRIVATE crix_core)
 add_test(NAME crix-test COMMAND crix-test)

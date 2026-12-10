@@ -1,5 +1,5 @@
-#include "topology_inferrer.h"
-#include "topology_detector.h"
+#include "runtime/topology_inferrer.h"
+#include "runtime/topology_detector.h"
 #include "runtime/behavior_analyzer.h"
 #include <iostream>
 #include <sstream>

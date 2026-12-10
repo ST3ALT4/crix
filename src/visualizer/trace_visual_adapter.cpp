@@ -1,5 +1,5 @@
 #include "visualizer/trace_visual_adapter.h"
-#include "complexity_estimator.h"
+#include "runtime/complexity_estimator.h"
 #include "runtime/topology_inferrer.h"
 #include <algorithm>
 #include <unordered_map>

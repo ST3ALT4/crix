@@ -1,6 +1,6 @@
-#include "runtime_analyze.h"
-#include "compiler_helper.h"
-#include "trace_model.h"
+#include "runtime/runtime_analyze.h"
+#include "common/compiler_helper.h"
+#include "common/trace_model.h"
 #include "common/value_utils.h"
 #include "runtime/graph_snapshotter.h"
 

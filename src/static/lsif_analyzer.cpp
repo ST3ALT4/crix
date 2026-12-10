@@ -1,4 +1,4 @@
-#include "lsif_analyzer.h"
+#include "static/lsif_analyzer.h"
 
 #include <iostream>
 #include <fstream>

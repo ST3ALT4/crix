@@ -1,7 +1,7 @@
 #ifndef COMPLEXITY_ESTIMATOR_H
 #define COMPLEXITY_ESTIMATOR_H
 
-#include "trace_model.h"
+#include "common/trace_model.h"
 #include <string>
 
 struct ComplexityHint {

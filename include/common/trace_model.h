@@ -5,7 +5,7 @@
 #include <vector>
 #include <unordered_map>
 #include <memory>
-#include "graph_snapshot.h"
+#include "common/graph_snapshot.h"
 
 enum class ValueKind {
   PRIMITIVE,

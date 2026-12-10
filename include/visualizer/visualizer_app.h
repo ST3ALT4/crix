@@ -1,8 +1,8 @@
 #ifndef VISUALIZER_APP_H
 #define VISUALIZER_APP_H
 
-#include "trace_model.h"
-#include "runtime_analyze.h"
+#include "common/trace_model.h"
+#include "runtime/runtime_analyze.h"
 #include "visualizer/visualizer_config.h"
 #include "visualizer/vk_context.h"
 #include "visualizer/vk_pipeline.h"

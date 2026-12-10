@@ -1,6 +1,6 @@
 #include "visualizer/ui_overlay.h"
-#include "visualizer/imgui/imgui_impl_sdl3.h"
-#include "visualizer/imgui/imgui_impl_vulkan.h"
+#include "imgui_impl_sdl3.h"
+#include "imgui_impl_vulkan.h"
 #include "visualizer/trace_visual_adapter.h"
 #include <imgui.h>
 

@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 #include <optional>
-#include "trace_model.h"
+#include "common/trace_model.h"
 #include "common/track_spec.h"
 
 struct MidRunOverride {

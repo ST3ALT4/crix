@@ -1,7 +1,7 @@
 #ifndef UI_OVERLAY_H
 #define UI_OVERLAY_H
 
-#include "trace_model.h"
+#include "common/trace_model.h"
 #include "visualizer/anim_engine.h"
 #include "visualizer/scene_renderer.h"
 #include "visualizer/trace_visual_adapter.h"

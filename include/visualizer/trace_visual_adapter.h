@@ -1,9 +1,9 @@
 #ifndef TRACE_VISUAL_ADAPTER_H
 #define TRACE_VISUAL_ADAPTER_H
 
-#include "trace_model.h"
+#include "common/trace_model.h"
 #include "visualizer/visual_model.h"
-#include "topology_detector.h"
+#include "runtime/topology_detector.h"
 #include <string>
 #include <vector>
 

@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "compiler_helper.h"
+#include "common/compiler_helper.h"
 #include "static/lsp_analyzer.h"
 #include "report/report.h"
 #include "runtime/runtime_analyze.h"
@@ -41,10 +41,10 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "  -V, --version         Print version and exit\n"
      << "  -h, --help            Show this help message and exit\n\n"
      << "Examples:\n"
-     << "  " << p << " tests/binary_tree.c\n"
-     << "  " << p << " --headless tests/binary_tree.c\n"
-     << "  " << p << " --headless --format=json tests/binary_tree.cpp\n"
-     << "  " << p << " --headless --out=trace.json tests/bubble_sort.c\n";
+     << "  " << p << " examples/binary_tree.c\n"
+     << "  " << p << " --headless examples/binary_tree.c\n"
+     << "  " << p << " --headless --format=json examples/binary_tree.cpp\n"
+     << "  " << p << " --headless --out=trace.json examples/bubble_sort.c\n";
   std::exit(exit_code);
 }
 

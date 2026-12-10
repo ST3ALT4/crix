@@ -1,5 +1,5 @@
-#include "lsp_analyzer.h"
-#include "trace_model.h"
+#include "static/lsp_analyzer.h"
+#include "common/trace_model.h"
 
 #include <json/json.h>
 

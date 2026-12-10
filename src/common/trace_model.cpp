@@ -1,4 +1,4 @@
-#include "trace_model.h"
+#include "common/trace_model.h"
 #include <sstream>
 #include <algorithm>
 #include <iomanip>

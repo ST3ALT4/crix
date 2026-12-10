@@ -1,7 +1,7 @@
 #ifndef BEHAVIOR_ANALYZER_H
 #define BEHAVIOR_ANALYZER_H
 
-#include "trace_model.h"
+#include "common/trace_model.h"
 #include <string>
 #include <vector>
 #include <unordered_map>

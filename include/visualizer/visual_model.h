@@ -1,7 +1,7 @@
 #ifndef VISUAL_MODEL_H
 #define VISUAL_MODEL_H
 
-#include "topology_detector.h"
+#include "runtime/topology_detector.h"
 #include <cstdint>
 #include <string>
 #include <vector>

@@ -253,11 +253,11 @@ void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
       ImGui::Spacing();
       ImGui::TextDisabled("Quick Samples:");
       ImGui::SameLine();
-      if (ImGui::SmallButton("Binary Tree (C++)")) m_requestedFileLoad = "tests/binary_tree.cpp";
+      if (ImGui::SmallButton("Binary Tree (C++)")) m_requestedFileLoad = "examples/binary_tree.cpp";
       ImGui::SameLine();
-      if (ImGui::SmallButton("Bubble Sort")) m_requestedFileLoad = "tests/bubble_sort.c";
+      if (ImGui::SmallButton("Bubble Sort")) m_requestedFileLoad = "examples/bubble_sort.c";
       ImGui::SameLine();
-      if (ImGui::SmallButton("Two Sum")) m_requestedFileLoad = "tests/lc_two_sum.c";
+      if (ImGui::SmallButton("Two Sum")) m_requestedFileLoad = "examples/lc_two_sum.c";
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();

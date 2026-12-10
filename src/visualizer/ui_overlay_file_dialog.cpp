@@ -28,7 +28,7 @@ std::string default_dir_for_mode(FileDialogMode mode) {
   std::filesystem::path cwd = std::filesystem::current_path(ec);
   if (ec) return ".";
   if (mode == FileDialogMode::OPEN_SOURCE) {
-    std::filesystem::path p = cwd / "tests";
+    std::filesystem::path p = cwd / "examples";
     if (std::filesystem::is_directory(p, ec)) return p.lexically_normal().string();
   } else if (mode == FileDialogMode::OPEN_ARENA_JSON) {
     std::filesystem::path p = cwd / "tests" / "fixtures";
@@ -89,7 +89,7 @@ void UIOverlay::triggerNativeFileDialog(FileDialogMode mode) {
         {"All Files", "*"}
     };
     m_vkCtx->showOpenFileDialog("open_source", filters, 2,
-                                m_fileDialog.current_dir.empty() ? "tests" : m_fileDialog.current_dir);
+                                m_fileDialog.current_dir.empty() ? "examples" : m_fileDialog.current_dir);
   } else if (mode == FileDialogMode::OPEN_ARENA_JSON) {
     static const SDL_DialogFileFilter filters[] = {
         {"Arena Testcase JSON", "json"},

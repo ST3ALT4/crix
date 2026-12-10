@@ -1,7 +1,7 @@
 #ifndef TOPOLOGY_DETECTOR_H
 #define TOPOLOGY_DETECTOR_H
 
-#include "trace_model.h"
+#include "common/trace_model.h"
 #include <cstdint>
 #include <string>
 #include <vector>

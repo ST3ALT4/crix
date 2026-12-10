@@ -1,5 +1,5 @@
 #include "visualizer/ui_overlay.h"
-#include "compiler_helper.h"
+#include "common/compiler_helper.h"
 #include "static/lsp_analyzer.h"
 #include "runtime/runtime_analyze.h"
 #include "runtime/harness_generator.h"

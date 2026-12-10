@@ -1,9 +1,9 @@
-#include "report.h"
-#include "trace_model.h"
+#include "report/report.h"
+#include "common/trace_model.h"
 #include "common/value_utils.h"
-#include "lsp_analyzer.h"
-#include "complexity_estimator.h"
-#include "topology_detector.h"
+#include "static/lsp_analyzer.h"
+#include "runtime/complexity_estimator.h"
+#include "runtime/topology_detector.h"
 #include "runtime/topology_inferrer.h"
 
 #include <iostream>

@@ -1,7 +1,7 @@
 #ifndef REPORT_H
 #define REPORT_H
 
-#include "trace_model.h"
+#include "common/trace_model.h"
 #include <string>
 
 // Output A: Step-by-step execution timeline for DSA visualizer

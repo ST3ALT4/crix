@@ -1,7 +1,7 @@
 #ifndef LSIF_ANALYZER_H
 #define LSIF_ANALYZER_H
 
-#include "lsp_analyzer.h"
+#include "static/lsp_analyzer.h"
 #include <string>
 
 // Configuration for LSIF index ingestion
