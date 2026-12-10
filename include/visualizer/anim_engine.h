@@ -43,8 +43,6 @@ struct AnimatedEdge {
 
 struct InteractiveNodeHitbox {
   std::string key;
-  std::string label;
-  std::string value;
   float minX = 0.0f, minY = 0.0f;
   float maxX = 0.0f, maxY = 0.0f;
 };
@@ -53,13 +51,10 @@ struct PointerOverlay {
   std::string name;
   float prevX = 0.0f, prevY = 0.0f;
   float currX = 0.0f, currY = 0.0f;
-  float w = 0.0f, h = 0.0f;
-  ImU32 color = 0;
 };
 
 struct BuiltLayout {
   std::vector<NodeInstanceData> nodes;
-  std::vector<EdgeInstanceData> edges;
   std::vector<AnimatedEdge> animatedEdges;
   std::vector<TextOverlayCmd> texts;
   std::vector<PointerOverlay> pointerOverlays;

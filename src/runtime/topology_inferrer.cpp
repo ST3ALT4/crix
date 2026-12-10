@@ -3,11 +3,7 @@
 #include "runtime/behavior_analyzer.h"
 #include <iostream>
 #include <sstream>
-#include <cctype>
-#include <cmath>
-#include <fstream>
 #include <unordered_map>
-#include <json/json.h>
 
 #ifdef CRIX_HAS_ONNX
 #include <onnxruntime_cxx_api.h>
@@ -19,8 +15,7 @@ std::string TopologyInferrer::s_active_lang = "general";
 
 static std::unordered_map<std::string, StepAnalysisResult> s_step_cache;
 
-// In-process C++ topology & role classification (ONNX Runtime when available,
-// with deterministic structural fallback).
+// Deterministic structural topology & role classification over serialized features.
 static std::pair<std::string, float> classify_topology_cpp(const std::string &feat) {
   auto has = [&](const char *tok) { return feat.find(tok) != std::string::npos; };
   if (has("self_ref_fields:2") || (has("kind:POINTER") && has("ptr_out_deg:2"))) {
@@ -190,8 +185,6 @@ std::string TopologyInferrer::serialize_features(const StepRecord &step,
   return ss.str();
 }
 
-
-
 static std::string serialize_role_features(const VariableRoleProfile &rp) {
   std::ostringstream role_ss;
   role_ss << "is_composite:" << rp.is_composite << " "
@@ -210,7 +203,7 @@ static std::string serialize_role_features(const VariableRoleProfile &rp) {
 StepAnalysisResult TopologyInferrer::analyze_step(const StepRecord &step,
                                                   const ExecutionTrace &trace) {
   if (!s_initialized) {
-    std::cerr << "[TopologyInferrer] Fatal error: topology inference model sidecar is not initialized!\n";
+    std::cerr << "[TopologyInferrer] Fatal error: TopologyInferrer::init() was not called!\n";
     std::exit(EXIT_FAILURE);
   }
 
@@ -221,28 +214,17 @@ StepAnalysisResult TopologyInferrer::analyze_step(const StepRecord &step,
 
   std::vector<VariableRoleProfile> role_profiles = BehaviorAnalyzer::analyze_roles(step, trace);
 
-  Json::Value req(Json::objectValue);
-  req["action"] = "analyze_step";
-  Json::Value vars_arr(Json::arrayValue);
-
+  std::vector<std::string> feats(step.variables.size());
+  std::vector<std::string> role_feats(step.variables.size());
   std::ostringstream cache_key_ss;
   cache_key_ss << trace.source_file << "|" << trace.steps.size() << "|"
                << step.step_number << "|" << step.variables.size();
 
   for (size_t i = 0; i < step.variables.size(); ++i) {
-    const std::string &var_name = step.variables[i].first;
-    std::string feat = serialize_features(step, trace, var_name);
-    std::string role_feat = serialize_role_features(role_profiles[i]);
-
-    Json::Value entry(Json::objectValue);
-    entry["id"] = static_cast<int>(i);
-    entry["features"] = feat;
-    entry["role_features"] = role_feat;
-    vars_arr.append(entry);
-
-    cache_key_ss << ";" << var_name << "=" << feat << "#" << role_feat;
+    feats[i] = serialize_features(step, trace, step.variables[i].first);
+    role_feats[i] = serialize_role_features(role_profiles[i]);
+    cache_key_ss << ";" << step.variables[i].first << "=" << feats[i] << "#" << role_feats[i];
   }
-  req["variables"] = vars_arr;
 
   std::string cache_key = cache_key_ss.str();
   auto cached = s_step_cache.find(cache_key);
@@ -250,31 +232,24 @@ StepAnalysisResult TopologyInferrer::analyze_step(const StepRecord &step,
     return cached->second;
   }
 
-  int primary_id = 0;
   float best_score = -1.0f;
   for (size_t i = 0; i < step.variables.size(); ++i) {
-    const std::string &var_name = step.variables[i].first;
-    std::string feat = serialize_features(step, trace, var_name);
-    std::string role_feat = vars_arr[static_cast<Json::ArrayIndex>(i)]["role_features"].asString();
-    auto [topo_lbl, topo_conf] = classify_topology_cpp(feat);
-    auto [role_lbl, role_conf] = classify_role_cpp(topo_lbl, role_feat);
+    auto [topo_lbl, topo_conf] = classify_topology_cpp(feats[i]);
+    auto [role_lbl, role_conf] = classify_role_cpp(topo_lbl, role_feats[i]);
 
     VariableRoleResult res;
-    res.name = var_name;
+    res.name = step.variables[i].first;
     res.topology = label_to_topology(topo_lbl);
     res.role = label_to_role(role_lbl);
-    res.topo_confidence = topo_conf;
     res.role_confidence = role_conf;
     float score = (res.topology == DSATopology::GENERIC_SCALAR) ? 0.1f : topo_conf;
     if (score > best_score) {
       best_score = score;
-      primary_id = static_cast<int>(i);
       out.primary_var = res.name;
       out.primary_topology = res.topology;
     }
     out.variables.push_back(std::move(res));
   }
-  (void)primary_id;
 
   if (out.primary_var.empty() && !step.variables.empty()) {
     out.primary_var = step.variables[0].first;
@@ -289,9 +264,10 @@ StepAnalysisResult TopologyInferrer::analyze_step(const StepRecord &step,
 
 TopologyGraph TopologyInferrer::infer(const StepRecord &step,
                                       const ExecutionTrace &trace,
-                                      const std::string &targetVarName) {
+                                      const std::string &targetVarName,
+                                      const StepAnalysisResult *precomputed) {
   if (!s_initialized) {
-    std::cerr << "[TopologyInferrer] Fatal error: topology inference model sidecar is not initialized!\n";
+    std::cerr << "[TopologyInferrer] Fatal error: TopologyInferrer::init() was not called!\n";
     std::exit(EXIT_FAILURE);
   }
 
@@ -299,7 +275,9 @@ TopologyGraph TopologyInferrer::infer(const StepRecord &step,
     return TopologyDetector::buildGraph(step, trace, targetVarName, DSATopology::RECURSION_TREE);
   }
 
-  StepAnalysisResult step_res = analyze_step(step, trace);
+  StepAnalysisResult local_res;
+  if (!precomputed) local_res = analyze_step(step, trace);
+  const StepAnalysisResult &step_res = precomputed ? *precomputed : local_res;
 
   std::string varName = targetVarName;
   DSATopology topo = DSATopology::GENERIC_SCALAR;
@@ -321,9 +299,7 @@ TopologyGraph TopologyInferrer::infer(const StepRecord &step,
 
   if (!found_in_step) {
     std::string feat = serialize_features(step, trace, varName);
-    auto [lbl, conf] = classify_topology_cpp(feat);
-    (void)conf;
-    topo = label_to_topology(lbl);
+    topo = label_to_topology(classify_topology_cpp(feat).first);
   }
 
   return TopologyDetector::buildGraph(step, trace, varName, topo, &step_res);

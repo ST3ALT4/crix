@@ -1,15 +1,10 @@
 #include "runtime/complexity_estimator.h"
+#include "common/value_utils.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
-
-static std::string toLowerStr(const std::string &s) {
-  std::string r = s;
-  for (char &c : r) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return r;
-}
 
 ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
                                              const std::string &primaryVarName) {
@@ -42,7 +37,7 @@ ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
     int64_t curJ = -1;
 
     for (const auto &v : step.variables) {
-      std::string lo = toLowerStr(v.first);
+      std::string lo = crix::to_lower(v.first);
       if (lo == "left" || lo == "low" || lo == "lo") hasLeft = true;
       if (lo == "right" || lo == "high" || lo == "hi") hasRight = true;
       if (lo == "mid" || lo == "middle") {

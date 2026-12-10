@@ -1,5 +1,6 @@
 #include "visualizer/ui_overlay.h"
 #include "visualizer/explorer_panels.h"
+#include "visualizer/theme.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -20,13 +21,10 @@ void UIOverlay::renderBottomMediaDock(UIPlaybackState& state) {
   ImGui::SameLine();
 
   const char* ppLabel = state.is_paused ? "Play [Space]" : "Pause [Space]";
-  ImGui::PushStyleColor(ImGuiCol_Button,
-      !state.is_paused ? ImVec4(0.110f, 0.560f, 0.920f, 0.90f)
-                       : ImVec4(0.185f, 0.200f, 0.235f, 1.0f));
-  if (ImGui::Button(ppLabel, ImVec2(isCompact ? 105.0f : 118.0f, btnH))) {
+  if (theme::ToggleButton(ppLabel, !state.is_paused, ImVec4(0.110f, 0.560f, 0.920f, 0.90f),
+                          ImVec2(isCompact ? 105.0f : 118.0f, btnH))) {
     state.is_paused = !state.is_paused;
   }
-  ImGui::PopStyleColor();
   ImGui::SameLine();
 
   if (ImGui::Button("[L] >", ImVec2(56, btnH))) state.step_forward = true;
@@ -50,14 +48,11 @@ void UIOverlay::renderBottomMediaDock(UIPlaybackState& state) {
   }
   ImGui::SameLine();
 
-  ImGui::PushStyleColor(ImGuiCol_Button,
-      state.adaptive_speed ? ImVec4(0.145f, 0.435f, 0.380f, 0.90f)
-                           : ImVec4(0.185f, 0.200f, 0.235f, 1.0f));
-  if (ImGui::Button(state.adaptive_speed ? "Adaptive:On" : "Adaptive:Off",
-                    ImVec2(isCompact ? 86.0f : 96.0f, btnH))) {
+  if (theme::ToggleButton(state.adaptive_speed ? "Adaptive:On" : "Adaptive:Off",
+                          state.adaptive_speed, ImVec4(0.145f, 0.435f, 0.380f, 0.90f),
+                          ImVec2(isCompact ? 86.0f : 96.0f, btnH))) {
     state.adaptive_speed = !state.adaptive_speed;
   }
-  ImGui::PopStyleColor();
   if (!state.is_paused && !state.pace_reason.empty() && state.step_speed_factor > 1.1f) {
     ImGui::SameLine();
     ImGui::TextColored(ImVec4(0.900f, 0.720f, 0.160f, 1.0f), "%s", state.pace_reason.c_str());
@@ -103,35 +98,3 @@ void UIOverlay::renderBottomMediaDock(UIPlaybackState& state) {
   }
   ImGui::EndChild();
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Explorer: Status Bar & Command Palette
-// ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::renderStatusBar(const std::string& complexity, const std::string& topology) {
-  std::string lspStat, dapStat;
-  bool lspOk;
-  {
-    std::lock_guard<std::mutex> lk(m_statusMutex);
-    lspStat = m_lspStatus;
-    dapStat = m_dapStatus;
-    lspOk   = m_lspActive;
-  }
-
-  const float barH = 22.0f;
-  ImGui::BeginChild("StatusBar", ImVec2(0, barH), false, ImGuiWindowFlags_NoScrollbar);
-  ImGui::Separator();
-  if (lspOk) ImGui::TextColored(ImVec4(0.306f, 0.788f, 0.690f, 1.0f), "[LSP: %s]", lspStat.c_str());
-  else       ImGui::TextDisabled("[LSP: %s]", lspStat.c_str());
-  ImGui::SameLine();
-  ImGui::TextDisabled("|  DAP: %s  |  Topology: %s  |  Big-O: %s  |  Drag/Wheel: Pan/Zoom  [F]: Fit",
-      dapStat.c_str(),
-      topology.empty() ? "-" : topology.c_str(),
-      complexity.empty() ? "-" : complexity.c_str());
-  ImGui::EndChild();
-}
-
-struct CommandAction {
-  std::string category, name, shortcut;
-  std::function<void()> execute;
-};
-

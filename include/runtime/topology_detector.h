@@ -52,7 +52,6 @@ struct TopologyGraph {
   int64_t compare_b = -1;    // active comparison pair index b
 
   // Heuristic complexity badge — filled by ComplexityEstimator
-  std::string complexity_hint; // e.g. "O(n²)"
 };
 
 enum class VariableRole {
@@ -67,7 +66,6 @@ struct VariableRoleResult {
   std::string name;
   DSATopology topology = DSATopology::GENERIC_SCALAR;
   VariableRole role = VariableRole::SCRATCH_OR_ACCUM;
-  float topo_confidence = 0.0f;
   float role_confidence = 0.0f;
 };
 
@@ -79,11 +77,6 @@ struct StepAnalysisResult {
 
 class TopologyDetector {
 public:
-  // Analyze active execution step and trace history to discover DSA topology
-  static TopologyGraph discover(const StepRecord &step,
-                                const ExecutionTrace &trace,
-                                const std::string &targetVarName);
-
   // Layout nodes and edges for the target variable according to specified/inferred topology
   static TopologyGraph buildGraph(const StepRecord &step,
                                   const ExecutionTrace &trace,

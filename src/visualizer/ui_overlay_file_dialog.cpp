@@ -1,4 +1,5 @@
 #include "visualizer/ui_overlay.h"
+#include "common/value_utils.h"
 #include <imgui.h>
 
 #include <algorithm>
@@ -11,8 +12,7 @@ namespace {
 bool matches_dialog_filter(const std::string& name, FileDialogMode mode) {
   auto dot = name.rfind('.');
   if (dot == std::string::npos) return false;
-  std::string ext = name.substr(dot + 1);
-  for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const std::string ext = crix::to_lower(name.substr(dot + 1));
   if (mode == FileDialogMode::OPEN_SOURCE) {
     return ext == "c" || ext == "cpp" || ext == "cc" || ext == "cxx" ||
            ext == "h" || ext == "hpp" || ext == "rs" || ext == "go" || ext == "py";
@@ -73,10 +73,7 @@ void UIOverlay::refreshFileDialogEntries() {
   std::sort(m_fileDialog.entries.begin(), m_fileDialog.entries.end(),
             [](const FileDialogEntry& a, const FileDialogEntry& b) {
               if (a.is_dir != b.is_dir) return a.is_dir > b.is_dir;
-              std::string la = a.name, lb = b.name;
-              for (char& c : la) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-              for (char& c : lb) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-              return la < lb;
+              return crix::to_lower(a.name) < crix::to_lower(b.name);
             });
   m_fileDialog.needs_refresh = false;
 }
@@ -109,13 +106,19 @@ void UIOverlay::triggerNativeFileDialog(FileDialogMode mode) {
   }
 }
 
-void UIOverlay::triggerOpenSourceDialog() {
-  if (m_fileDialog.open && m_fileDialog.mode == FileDialogMode::OPEN_SOURCE) return;
-  m_fileDialog.mode = FileDialogMode::OPEN_SOURCE;
-  if (m_fileDialog.current_dir.empty() || !std::filesystem::is_directory(m_fileDialog.current_dir)) {
-    m_fileDialog.current_dir = default_dir_for_mode(FileDialogMode::OPEN_SOURCE);
+void UIOverlay::openFileDialog(FileDialogMode mode) {
+  if (m_fileDialog.open && m_fileDialog.mode == mode) return;
+  m_fileDialog.mode = mode;
+  // The source picker remembers the last directory; other modes reset to their default.
+  if (mode != FileDialogMode::OPEN_SOURCE || m_fileDialog.current_dir.empty() ||
+      !std::filesystem::is_directory(m_fileDialog.current_dir)) {
+    m_fileDialog.current_dir = default_dir_for_mode(mode);
   }
-  m_fileDialog.file_buf[0] = '\0';
+  if (mode == FileDialogMode::SAVE_TRACE_JSON) {
+    std::snprintf(m_fileDialog.file_buf, sizeof(m_fileDialog.file_buf), "trace.json");
+  } else {
+    m_fileDialog.file_buf[0] = '\0';
+  }
   m_fileDialog.selected_name.clear();
   m_fileDialog.error_msg.clear();
   m_fileDialog.show_all_files = false;
@@ -123,95 +126,50 @@ void UIOverlay::triggerOpenSourceDialog() {
   m_fileDialog.open = true;
 }
 
-void UIOverlay::triggerSaveTraceDialog() {
-  if (m_fileDialog.open && m_fileDialog.mode == FileDialogMode::SAVE_TRACE_JSON) return;
-  m_fileDialog.mode = FileDialogMode::SAVE_TRACE_JSON;
-  m_fileDialog.current_dir = default_dir_for_mode(FileDialogMode::SAVE_TRACE_JSON);
-  std::snprintf(m_fileDialog.file_buf, sizeof(m_fileDialog.file_buf), "trace.json");
-  m_fileDialog.selected_name.clear();
-  m_fileDialog.error_msg.clear();
-  m_fileDialog.show_all_files = false;
-  m_fileDialog.needs_refresh = true;
-  m_fileDialog.open = true;
-}
-
-void UIOverlay::triggerOpenArenaJsonDialog() {
-  if (m_fileDialog.open && m_fileDialog.mode == FileDialogMode::OPEN_ARENA_JSON) return;
-  m_fileDialog.mode = FileDialogMode::OPEN_ARENA_JSON;
-  m_fileDialog.current_dir = default_dir_for_mode(FileDialogMode::OPEN_ARENA_JSON);
-  m_fileDialog.file_buf[0] = '\0';
-  m_fileDialog.selected_name.clear();
-  m_fileDialog.error_msg.clear();
-  m_fileDialog.show_all_files = false;
-  m_fileDialog.needs_refresh = true;
-  m_fileDialog.open = true;
-}
-
-void UIOverlay::renderFileDialogModal(UIPlaybackState& state) {
-  (void)state;
-  if (!m_fileDialog.open) return;
-
-  if (m_fileDialog.needs_refresh) {
-    refreshFileDialogEntries();
+// Resolves a typed/picked path against the dialog's directory and acts on it:
+// navigate into directories, otherwise save / open / load per dialog mode.
+void UIOverlay::confirmFileDialogSelection(const std::string& pathStr) {
+  std::error_code ec;
+  std::filesystem::path p(pathStr);
+  if (p.is_relative()) {
+    p = std::filesystem::path(m_fileDialog.current_dir) / p;
   }
+  p = p.lexically_normal();
 
-  if (!ImGui::IsPopupOpen("CRIXFileDialogModal")) {
-    ImGui::OpenPopup("CRIXFileDialogModal");
-  }
-  ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-  ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(640, 440), ImGuiCond_Appearing);
-
-  const char* title = (m_fileDialog.mode == FileDialogMode::SAVE_TRACE_JSON)
-                          ? "Export Execution Trace JSON###CRIXFileDialogModal"
-                      : (m_fileDialog.mode == FileDialogMode::OPEN_ARENA_JSON)
-                          ? "Open Arena Testcase JSON###CRIXFileDialogModal"
-                          : "Open Source File###CRIXFileDialogModal";
-
-  if (!ImGui::BeginPopupModal(title, &m_fileDialog.open, ImGuiWindowFlags_NoCollapse)) {
+  if (m_fileDialog.mode == FileDialogMode::SAVE_TRACE_JSON) {
+    if (p.filename().empty()) {
+      m_fileDialog.error_msg = "Enter a file name to save.";
+      return;
+    }
+    m_requestedSavePath = p.string();
+    m_fileDialog.open = false;
+    ImGui::CloseCurrentPopup();
     return;
   }
 
-  auto confirm_selection = [&](const std::string& path_str) {
-    std::error_code ec;
-    std::filesystem::path p(path_str);
-    if (p.is_relative()) {
-      p = std::filesystem::path(m_fileDialog.current_dir) / p;
-    }
-    p = p.lexically_normal();
+  if (std::filesystem::is_directory(p, ec)) {
+    m_fileDialog.current_dir = p.string();
+    m_fileDialog.file_buf[0] = '\0';
+    m_fileDialog.selected_name.clear();
+    m_fileDialog.needs_refresh = true;
+    return;
+  }
+  if (!std::filesystem::exists(p, ec)) {
+    m_fileDialog.error_msg = "File not found: " + p.string();
+    return;
+  }
+  if (m_fileDialog.mode == FileDialogMode::OPEN_SOURCE) {
+    m_requestedFileLoad = p.string();
+    m_mode = UIMode::EXPLORER;
+  } else if (m_fileDialog.mode == FileDialogMode::OPEN_ARENA_JSON) {
+    loadArenaJsonFile(p.string());
+  }
+  m_fileDialog.open = false;
+  ImGui::CloseCurrentPopup();
+}
 
-    if (m_fileDialog.mode == FileDialogMode::SAVE_TRACE_JSON) {
-      if (p.filename().empty()) {
-        m_fileDialog.error_msg = "Enter a file name to save.";
-        return;
-      }
-      m_requestedSavePath = p.string();
-      m_fileDialog.open = false;
-      ImGui::CloseCurrentPopup();
-      return;
-    }
-
-    if (std::filesystem::is_directory(p, ec)) {
-      m_fileDialog.current_dir = p.string();
-      m_fileDialog.file_buf[0] = '\0';
-      m_fileDialog.selected_name.clear();
-      m_fileDialog.needs_refresh = true;
-      return;
-    }
-    if (!std::filesystem::exists(p, ec)) {
-      m_fileDialog.error_msg = "File not found: " + p.string();
-      return;
-    }
-    if (m_fileDialog.mode == FileDialogMode::OPEN_SOURCE) {
-      m_requestedFileLoad = p.string();
-      m_mode = UIMode::EXPLORER;
-    } else if (m_fileDialog.mode == FileDialogMode::OPEN_ARENA_JSON) {
-      loadArenaJsonFile(p.string());
-    }
-    m_fileDialog.open = false;
-    ImGui::CloseCurrentPopup();
-  };
-
+// Up / Tests / CWD / All-files buttons and the editable directory field.
+void UIOverlay::renderFileDialogToolbar() {
   if (ImGui::SmallButton("Up (..)")) {
     std::filesystem::path parent = std::filesystem::path(m_fileDialog.current_dir).parent_path();
     if (!parent.empty()) {
@@ -246,9 +204,10 @@ void UIOverlay::renderFileDialogModal(UIPlaybackState& state) {
     m_fileDialog.current_dir = m_fileDialog.dir_buf;
     m_fileDialog.needs_refresh = true;
   }
+}
 
-  ImGui::Separator();
-
+// Scrollable directory listing; double-click enters a directory or confirms a file.
+void UIOverlay::renderFileDialogEntries() {
   float listH = ImGui::GetContentRegionAvail().y - 76.0f;
   ImGui::BeginChild("FileEntries", ImVec2(0, std::max(120.0f, listH)), true);
   for (const auto& entry : m_fileDialog.entries) {
@@ -266,7 +225,7 @@ void UIOverlay::renderFileDialogModal(UIPlaybackState& state) {
           m_fileDialog.selected_name.clear();
           m_fileDialog.needs_refresh = true;
         } else {
-          confirm_selection(entry.name);
+          confirmFileDialogSelection(entry.name);
         }
       }
     }
@@ -280,6 +239,37 @@ void UIOverlay::renderFileDialogModal(UIPlaybackState& state) {
     }
   }
   ImGui::EndChild();
+}
+
+void UIOverlay::renderFileDialogModal() {
+  if (!m_fileDialog.open) return;
+
+  if (m_fileDialog.needs_refresh) {
+    refreshFileDialogEntries();
+  }
+
+  if (!ImGui::IsPopupOpen("CRIXFileDialogModal")) {
+    ImGui::OpenPopup("CRIXFileDialogModal");
+  }
+  ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+  ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(ImVec2(640, 440), ImGuiCond_Appearing);
+
+  const char* title = (m_fileDialog.mode == FileDialogMode::SAVE_TRACE_JSON)
+                          ? "Export Execution Trace JSON###CRIXFileDialogModal"
+                      : (m_fileDialog.mode == FileDialogMode::OPEN_ARENA_JSON)
+                          ? "Open Arena Testcase JSON###CRIXFileDialogModal"
+                          : "Open Source File###CRIXFileDialogModal";
+
+  if (!ImGui::BeginPopupModal(title, &m_fileDialog.open, ImGuiWindowFlags_NoCollapse)) {
+    return;
+  }
+
+  renderFileDialogToolbar();
+
+  ImGui::Separator();
+
+  renderFileDialogEntries();
 
   ImGui::TextDisabled("File:");
   ImGui::SameLine();
@@ -287,7 +277,7 @@ void UIOverlay::renderFileDialogModal(UIPlaybackState& state) {
   if (ImGui::InputText("##FileDlgInput", m_fileDialog.file_buf, sizeof(m_fileDialog.file_buf),
                        ImGuiInputTextFlags_EnterReturnsTrue) &&
       m_fileDialog.file_buf[0] != '\0') {
-    confirm_selection(m_fileDialog.file_buf);
+    confirmFileDialogSelection(m_fileDialog.file_buf);
   }
 
   if (!m_fileDialog.error_msg.empty()) {
@@ -299,9 +289,9 @@ void UIOverlay::renderFileDialogModal(UIPlaybackState& state) {
   const char* action_lbl = (m_fileDialog.mode == FileDialogMode::SAVE_TRACE_JSON) ? "Save" : "Open";
   if (ImGui::Button(action_lbl, ImVec2(90, 0))) {
     if (m_fileDialog.file_buf[0] != '\0') {
-      confirm_selection(m_fileDialog.file_buf);
+      confirmFileDialogSelection(m_fileDialog.file_buf);
     } else if (!m_fileDialog.selected_name.empty()) {
-      confirm_selection(m_fileDialog.selected_name);
+      confirmFileDialogSelection(m_fileDialog.selected_name);
     } else {
       m_fileDialog.error_msg = "Select a file first.";
     }

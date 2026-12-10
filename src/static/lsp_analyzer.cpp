@@ -1,4 +1,6 @@
 #include "static/lsp_analyzer.h"
+#include "common/language.h"
+#include "common/subprocess.h"
 #include "common/trace_model.h"
 
 #include <json/json.h>
@@ -43,21 +45,6 @@ static std::string path_to_uri(const std::string& path) {
 static std::string dir_of(const std::string& path) {
   size_t pos = path.find_last_of('/');
   return (pos == std::string::npos) ? "." : path.substr(0, pos);
-}
-
-static std::string lang_id_for(const std::string& path) {
-  auto dot = path.rfind('.');
-  if (dot == std::string::npos) return "plaintext";
-  std::string ext = path.substr(dot + 1);
-  if (ext == "c")                                       return "c";
-  if (ext == "cpp" || ext == "cc" || ext == "cxx")      return "cpp";
-  if (ext == "h"   || ext == "hpp")                     return "cpp";
-  if (ext == "rs")                                      return "rust";
-  if (ext == "py")                                      return "python";
-  if (ext == "go")                                      return "go";
-  if (ext == "js"  || ext == "jsx")                     return "javascript";
-  if (ext == "ts"  || ext == "tsx")                     return "typescript";
-  return "plaintext";
 }
 
 static bool read_file_content(const std::string& path, std::string& out) {
@@ -208,20 +195,11 @@ static void collect_symbols(const Json::Value& sym,
   const int kind         = sym.get("kind", 0).asInt();
   const std::string name = sym.get("name", "").asString();
 
-  int line = 0, col = 0;
-  if (sym.isMember("range") && sym["range"].isMember("start")) {
-    line = sym["range"]["start"].get("line", 0).asInt();
-    col  = sym["range"]["start"].get("character", 0).asInt();
-  }
-
   if (is_variable_kind(kind)) {
     LspSymbolInfo info;
     info.name       = name;
     info.kind       = static_cast<LspSymbolKind>(kind);
     info.scope_name = parent_scope;
-    info.line       = line;
-    info.col        = col;
-    info.detail     = sym.get("detail", "").asString();
     result.push_back(std::move(info));
   }
 
@@ -243,18 +221,23 @@ static void collect_symbols(const Json::Value& sym,
 // ─────────────────────────────────────────────────────────────────────────────
 
 std::string detect_lsp_server(const std::string& filepath) {
-  auto dot = filepath.rfind('.');
-  if (dot == std::string::npos) return "clangd";
-  const std::string ext = filepath.substr(dot + 1);
+  return crix::default_lsp_server(crix::language_from_path(filepath));
+}
 
-  if (ext == "c"   || ext == "cpp" || ext == "cc"  ||
-      ext == "cxx" || ext == "h"   || ext == "hpp")   return "clangd";
-  if (ext == "rs")                                     return "rust-analyzer";
-  if (ext == "py")                                     return "pyright --stdio";
-  if (ext == "go")                                     return "gopls";
-  if (ext == "js"  || ext == "jsx")                   return "typescript-language-server --stdio";
-  if (ext == "ts"  || ext == "tsx")                   return "typescript-language-server --stdio";
-  return "clangd"; // best-effort fallback
+// JSON-RPC message skeletons. Requests carry an id; notifications do not.
+static Json::Value lsp_request(int id, const char* method) {
+  Json::Value req;
+  req["jsonrpc"] = "2.0";
+  req["id"]      = id;
+  req["method"]  = method;
+  return req;
+}
+
+static Json::Value lsp_notification(const char* method) {
+  Json::Value notif;
+  notif["jsonrpc"] = "2.0";
+  notif["method"]  = method;
+  return notif;
 }
 
 SymbolList lsp_analyze(const std::string& filepath, const LspConfig& cfg) {
@@ -287,60 +270,22 @@ SymbolList lsp_analyze(const std::string& filepath, const LspConfig& cfg) {
   if (cmd_parts.empty()) return result;
 
   // ── Fork + exec language server ────────────────────────────────────────────
-  int to_srv[2], from_srv[2];
-  if (pipe(to_srv) != 0 || pipe(from_srv) != 0) {
-    std::cerr << "[lsp] pipe() failed\n";
+  crix::PipedChild server = crix::spawn_piped(cmd_parts, /*silence_stderr=*/true);
+  if (!server.ok()) {
+    std::cerr << "[lsp] failed to launch language server\n";
     return result;
   }
-
-  pid_t pid = fork();
-  if (pid < 0) {
-    std::cerr << "[lsp] fork() failed\n";
-    close(to_srv[0]); close(to_srv[1]);
-    close(from_srv[0]); close(from_srv[1]);
-    return result;
-  }
-
-  if (pid == 0) {
-    // Child: wire stdin/stdout, silence stderr, exec server
-    close(to_srv[1]);
-    close(from_srv[0]);
-    dup2(to_srv[0],   STDIN_FILENO);
-    dup2(from_srv[1], STDOUT_FILENO);
-    int devnull = open("/dev/null", O_WRONLY);
-    if (devnull >= 0) { dup2(devnull, STDERR_FILENO); close(devnull); }
-    close(to_srv[0]);
-    close(from_srv[1]);
-
-    std::vector<const char*> argv;
-    for (const auto& p : cmd_parts) argv.push_back(p.c_str());
-    argv.push_back(nullptr);
-    execvp(argv[0], const_cast<char* const*>(argv.data()));
-    _exit(127);
-  }
-
-  // Parent
-  close(to_srv[0]);
-  close(from_srv[1]);
-  const int wfd = to_srv[1];
-  const int rfd = from_srv[0];
+  const int wfd = server.stdin_fd;
+  const int rfd = server.stdout_fd;
   const int T   = cfg.timeout_ms;
 
-  auto cleanup = [&]() {
-    close(wfd);
-    close(rfd);
-    kill(pid, SIGKILL);
-    waitpid(pid, nullptr, 0);
-  };
+  auto cleanup = [&]() { crix::kill_and_reap(server); };
 
   int next_id = 1;
 
   // ── 1. initialize ──────────────────────────────────────────────────────────
   {
-    Json::Value req;
-    req["jsonrpc"] = "2.0";
-    req["id"]      = next_id;
-    req["method"]  = "initialize";
+    Json::Value req = lsp_request(next_id, "initialize");
     auto& p = req["params"];
     p["processId"] = static_cast<int>(getpid());
     p["clientInfo"]["name"]    = "crix";
@@ -365,21 +310,17 @@ SymbolList lsp_analyze(const std::string& filepath, const LspConfig& cfg) {
 
   // ── 2. initialized notification ────────────────────────────────────────────
   {
-    Json::Value notif;
-    notif["jsonrpc"] = "2.0";
-    notif["method"]  = "initialized";
-    notif["params"]  = Json::objectValue;
+    Json::Value notif = lsp_notification("initialized");
+    notif["params"]   = Json::objectValue;
     lsp_write_msg(wfd, notif);
   }
 
   // ── 3. textDocument/didOpen ────────────────────────────────────────────────
   {
-    Json::Value notif;
-    notif["jsonrpc"] = "2.0";
-    notif["method"]  = "textDocument/didOpen";
+    Json::Value notif = lsp_notification("textDocument/didOpen");
     auto& td = notif["params"]["textDocument"];
     td["uri"]        = file_uri;
-    td["languageId"] = lang_id_for(filepath);
+    td["languageId"] = crix::lsp_language_id(crix::language_from_path(filepath));
     td["version"]    = 1;
     td["text"]       = source;
     lsp_write_msg(wfd, notif);
@@ -388,10 +329,7 @@ SymbolList lsp_analyze(const std::string& filepath, const LspConfig& cfg) {
   // ── 4. textDocument/documentSymbol ────────────────────────────────────────
   const int sym_req_id = next_id++;
   {
-    Json::Value req;
-    req["jsonrpc"] = "2.0";
-    req["id"]      = sym_req_id;
-    req["method"]  = "textDocument/documentSymbol";
+    Json::Value req = lsp_request(sym_req_id, "textDocument/documentSymbol");
     req["params"]["textDocument"]["uri"] = file_uri;
     lsp_write_msg(wfd, req);
   }
@@ -412,17 +350,12 @@ SymbolList lsp_analyze(const std::string& filepath, const LspConfig& cfg) {
 
   // ── 5. shutdown + exit ────────────────────────────────────────────────────
   {
-    Json::Value shut;
-    shut["jsonrpc"] = "2.0";
-    shut["id"]      = next_id++;
-    shut["method"]  = "shutdown";
-    shut["params"]  = Json::nullValue;
+    Json::Value shut = lsp_request(next_id++, "shutdown");
+    shut["params"]   = Json::nullValue;
     lsp_write_msg(wfd, shut);
 
-    Json::Value ex;
-    ex["jsonrpc"] = "2.0";
-    ex["method"]  = "exit";
-    ex["params"]  = Json::nullValue;
+    Json::Value ex = lsp_notification("exit");
+    ex["params"]   = Json::nullValue;
     lsp_write_msg(wfd, ex);
   }
 

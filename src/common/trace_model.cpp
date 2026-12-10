@@ -1,29 +1,7 @@
 #include "common/trace_model.h"
+#include "common/value_utils.h"
 #include <sstream>
 #include <algorithm>
-#include <iomanip>
-
-static std::string escape_json(const std::string &s) {
-  std::ostringstream o;
-  for (char c : s) {
-    switch (c) {
-    case '"': o << "\\\""; break;
-    case '\\': o << "\\\\"; break;
-    case '\b': o << "\\b"; break;
-    case '\f': o << "\\f"; break;
-    case '\n': o << "\\n"; break;
-    case '\r': o << "\\r"; break;
-    case '\t': o << "\\t"; break;
-    default:
-      if ('\x00' <= c && c <= '\x1f') {
-        o << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(c);
-      } else {
-        o << c;
-      }
-    }
-  }
-  return o.str();
-}
 
 std::string RuntimeValue::to_string() const {
   if (kind == ValueKind::ARRAY) {
@@ -74,7 +52,7 @@ std::string RuntimeValue::to_string() const {
 static void value_to_json(const RuntimeValue &val, std::ostringstream &ss, int indent) {
   std::string ind(indent, ' ');
   ss << "{\n";
-  ss << ind << "  \"type\": \"" << escape_json(val.type_name) << "\",\n";
+  ss << ind << "  \"type\": \"" << crix::json_escape(val.type_name) << "\",\n";
   ss << ind << "  \"kind\": \"";
   switch (val.kind) {
   case ValueKind::PRIMITIVE: ss << "primitive"; break;
@@ -84,20 +62,20 @@ static void value_to_json(const RuntimeValue &val, std::ostringstream &ss, int i
   default: ss << "other"; break;
   }
   ss << "\",\n";
-  ss << ind << "  \"value\": \"" << escape_json(val.raw_value) << "\"";
+  ss << ind << "  \"value\": \"" << crix::json_escape(val.raw_value) << "\"";
 
   if (val.kind == ValueKind::ARRAY) {
     ss << ",\n" << ind << "  \"length\": " << val.elements.size() << ",\n";
     ss << ind << "  \"elements\": [";
     for (size_t i = 0; i < val.elements.size(); ++i) {
       if (i > 0) ss << ", ";
-      ss << "\"" << escape_json(val.elements[i].to_string()) << "\"";
+      ss << "\"" << crix::json_escape(val.elements[i].to_string()) << "\"";
     }
     ss << "]";
   } else if (val.kind == ValueKind::STRUCT) {
     ss << ",\n" << ind << "  \"fields\": {\n";
     for (size_t i = 0; i < val.fields.size(); ++i) {
-      ss << ind << "    \"" << escape_json(val.fields[i].first) << "\": ";
+      ss << ind << "    \"" << crix::json_escape(val.fields[i].first) << "\": ";
       value_to_json(val.fields[i].second, ss, indent + 4);
       if (i + 1 < val.fields.size()) ss << ",";
       ss << "\n";
@@ -140,11 +118,10 @@ StepDelta compute_delta(const StepRecord &prev, const StepRecord &curr) {
   return delta;
 }
 
-std::string ExecutionTrace::to_json(bool pretty) const {
-  (void)pretty;
+std::string ExecutionTrace::to_json() const {
   std::ostringstream ss;
   ss << "{\n";
-  ss << "  \"source_file\": \"" << escape_json(source_file) << "\",\n";
+  ss << "  \"source_file\": \"" << crix::json_escape(source_file) << "\",\n";
   ss << "  \"total_steps\": " << steps.size() << ",\n";
   ss << "  \"steps\": [\n";
 
@@ -152,23 +129,23 @@ std::string ExecutionTrace::to_json(bool pretty) const {
     const auto &s = steps[i];
     ss << "    {\n";
     ss << "      \"step\": " << s.step_number << ",\n";
-    ss << "      \"file\": \"" << escape_json(s.file) << "\",\n";
+    ss << "      \"file\": \"" << crix::json_escape(s.file) << "\",\n";
     ss << "      \"line\": " << s.line << ",\n";
     ss << "      \"column\": " << s.col << ",\n";
-    ss << "      \"function\": \"" << escape_json(s.function_name) << "\",\n";
+    ss << "      \"function\": \"" << crix::json_escape(s.function_name) << "\",\n";
 
     // Call stack
     ss << "      \"call_stack\": [";
     for (size_t f = 0; f < s.call_stack.size(); ++f) {
       if (f > 0) ss << ", ";
-      ss << "\"" << escape_json(s.call_stack[f].name) << "\"";
+      ss << "\"" << crix::json_escape(s.call_stack[f].name) << "\"";
     }
     ss << "],\n";
 
     // Variables
     ss << "      \"variables\": {\n";
     for (size_t v = 0; v < s.variables.size(); ++v) {
-      ss << "        \"" << escape_json(s.variables[v].first) << "\": ";
+      ss << "        \"" << crix::json_escape(s.variables[v].first) << "\": ";
       value_to_json(s.variables[v].second, ss, 8);
       if (v + 1 < s.variables.size()) ss << ",";
       ss << "\n";
@@ -180,22 +157,22 @@ std::string ExecutionTrace::to_json(bool pretty) const {
     ss << "        \"modified_vars\": [";
     for (size_t m = 0; m < s.delta.modified_vars.size(); ++m) {
       if (m > 0) ss << ", ";
-      ss << "\"" << escape_json(s.delta.modified_vars[m]) << "\"";
+      ss << "\"" << crix::json_escape(s.delta.modified_vars[m]) << "\"";
     }
     ss << "],\n";
     ss << "        \"array_mutations\": [\n";
     for (size_t a = 0; a < s.delta.array_mutations.size(); ++a) {
       const auto &mut = s.delta.array_mutations[a];
-      ss << "          {\"variable\": \"" << escape_json(mut.variable_name) << "\", ";
+      ss << "          {\"variable\": \"" << crix::json_escape(mut.variable_name) << "\", ";
       ss << "\"index\": " << mut.index << ", ";
-      ss << "\"prev\": \"" << escape_json(mut.prev_value) << "\", ";
-      ss << "\"curr\": \"" << escape_json(mut.curr_value) << "\"}";
+      ss << "\"prev\": \"" << crix::json_escape(mut.prev_value) << "\", ";
+      ss << "\"curr\": \"" << crix::json_escape(mut.curr_value) << "\"}";
       if (a + 1 < s.delta.array_mutations.size()) ss << ",";
       ss << "\n";
     }
     ss << "        ]\n";
     ss << "      },\n";
-    ss << "      \"stdout\": \"" << escape_json(s.stdout_chunk) << "\"";
+    ss << "      \"stdout\": \"" << crix::json_escape(s.stdout_chunk) << "\"";
 
     // LSP annotations (only emitted when present)
     if (!s.var_scope_names.empty()) {
@@ -203,8 +180,8 @@ std::string ExecutionTrace::to_json(bool pretty) const {
       bool first = true;
       for (const auto& kv : s.var_scope_names) {
         if (!first) ss << ", ";
-        ss << "\"" << escape_json(kv.first) << "\": \""
-           << escape_json(kv.second) << "\"";
+        ss << "\"" << crix::json_escape(kv.first) << "\": \""
+           << crix::json_escape(kv.second) << "\"";
         first = false;
       }
       ss << "}";
@@ -214,41 +191,12 @@ std::string ExecutionTrace::to_json(bool pretty) const {
       bool first = true;
       for (const auto& kv : s.var_symbol_kinds) {
         if (!first) ss << ", ";
-        ss << "\"" << escape_json(kv.first) << "\": " << kv.second;
+        ss << "\"" << crix::json_escape(kv.first) << "\": " << kv.second;
         first = false;
       }
       ss << "}";
     }
 
-    // Snapshots (only emitted when present)
-    if (!s.snapshots.empty()) {
-      ss << ",\n      \"snapshots\": [\n";
-      for (size_t sn_idx = 0; sn_idx < s.snapshots.size(); ++sn_idx) {
-        const auto &sn = s.snapshots[sn_idx];
-        ss << "        {\n";
-        ss << "          \"name\": \"" << escape_json(sn.structure_name) << "\",\n";
-        ss << "          \"topology\": \"" << escape_json(sn.topology) << "\",\n";
-        ss << "          \"nodes\": [";
-        for (size_t n_idx = 0; n_idx < sn.nodes.size(); ++n_idx) {
-          const auto &n = sn.nodes[n_idx];
-          if (n_idx > 0) ss << ", ";
-          ss << "{\"id\": \"" << escape_json(n.id) << "\", \"value\": \"" << escape_json(n.value)
-             << "\", \"is_new\": " << (n.is_new ? "true" : "false")
-             << ", \"is_modified\": " << (n.is_modified ? "true" : "false") << "}";
-        }
-        ss << "],\n";
-        ss << "          \"edges\": [";
-        for (size_t e_idx = 0; e_idx < sn.edges.size(); ++e_idx) {
-          const auto &e = sn.edges[e_idx];
-          if (e_idx > 0) ss << ", ";
-          ss << "{\"from\": \"" << escape_json(e.from_id) << "\", \"to\": \"" << escape_json(e.to_id)
-             << "\", \"label\": \"" << escape_json(e.label) << "\"}";
-        }
-        ss << "]\n";
-        ss << "        }" << (sn_idx + 1 < s.snapshots.size() ? "," : "") << "\n";
-      }
-      ss << "      ]";
-    }
     ss << "\n";
     ss << "    }" << (i + 1 < steps.size() ? "," : "") << "\n";
   }
@@ -256,4 +204,12 @@ std::string ExecutionTrace::to_json(bool pretty) const {
   ss << "  ]\n";
   ss << "}\n";
   return ss.str();
+}
+
+bool is_array_swap(const StepDelta &delta) {
+  const auto &m = delta.array_mutations;
+  return m.size() == 2 &&
+         m[0].variable_name == m[1].variable_name &&
+         m[0].prev_value == m[1].curr_value &&
+         m[0].curr_value == m[1].prev_value;
 }

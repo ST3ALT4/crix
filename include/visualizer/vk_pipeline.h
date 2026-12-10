@@ -14,7 +14,6 @@ public:
   vk::Pipeline getBgPipeline() const { return m_bgPipeline; }
   vk::Pipeline getEdgePipeline() const { return m_edgePipeline; }
   vk::Pipeline getNodePipeline() const { return m_nodePipeline; }
-  vk::Pipeline getPipeline() const { return m_nodePipeline; }
   vk::PipelineLayout getLayout() const { return m_layout; }
   vk::RenderPass getRenderPass() const { return m_renderPass; }
   vk::DescriptorSetLayout getDescriptorSetLayout() const { return m_descriptorSetLayout; }

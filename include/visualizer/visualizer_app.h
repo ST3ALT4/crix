@@ -3,6 +3,7 @@
 
 #include "common/trace_model.h"
 #include "runtime/runtime_analyze.h"
+#include "static/lsp_analyzer.h"
 #include "visualizer/visualizer_config.h"
 #include "visualizer/vk_context.h"
 #include "visualizer/vk_pipeline.h"
@@ -11,6 +12,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -28,12 +30,20 @@ private:
   void createSyncObjects();
   void recreateSwapChain();
   void drawFrame();
-  void startExplorerLoadAsync(const std::string& filePath, const SymbolList& precomputedSymbols = {});
+  void startExplorerLoadAsync(const std::string& filePath);
+
+  // Per-frame steps of run()
+  void handleDialogResults();
+  bool escapeRequestsExit();
+  void consumePendingTrace();
+  void advancePlayback(float dt);
+  void updateWindowTitle();
+  void handleUiRequests();
+  void paceIdleFrame(uint64_t frameStartNs);
 
   VisualizerConfig m_cfg;
   ExecutionTrace   m_trace;
   UIPlaybackState  m_playbackState;
-  std::atomic<bool> m_explorerLoading{false};
 
   std::unique_ptr<VulkanContext>  m_context;
   std::unique_ptr<VulkanPipeline> m_pipeline;
@@ -51,6 +61,11 @@ private:
   std::vector<MidRunOverride> m_activeOverrides;
   bool   m_hasRestoreStep       = false;
   size_t m_restoreStepAfterLoad = 0;
+
+  // LSP symbols from the last successful load, reused when re-tracing the same file.
+  std::mutex  m_symbolCacheMutex;
+  std::string m_symbolCachePath;
+  SymbolList  m_symbolCache;
 };
 
 void run_visualizer(const VisualizerConfig& cfg);

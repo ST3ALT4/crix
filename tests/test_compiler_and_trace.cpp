@@ -35,7 +35,7 @@ int run_compiler_and_trace_tests() {
   s.line = 3;
   trace.steps.push_back(s);
 
-  std::string json = trace.to_json(false);
+  std::string json = trace.to_json();
   assert(json.find("lc_two_sum.py") != std::string::npos);
   assert(trace.line_hits[4] == 4);
 

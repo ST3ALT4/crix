@@ -1,7 +1,7 @@
 #include "common/compiler_helper.h"
+#include "common/language.h"
 #include <cstdlib>
 #include <fstream>
-#include <iostream>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -13,13 +13,6 @@ static bool is_elf_file(const std::string &path) {
   f.read(magic, 4);
   return (magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' &&
           magic[3] == 'F');
-}
-
-static bool ends_with(const std::string &str, const std::string &suffix) {
-  if (str.length() < suffix.length())
-    return false;
-  return str.compare(str.length() - suffix.length(), suffix.length(), suffix) ==
-         0;
 }
 
 void CompiledTarget::cleanup() {
@@ -51,8 +44,10 @@ prepare_target(const std::string &input_path,
     return target;
   }
 
+  const crix::SourceLanguage lang = crix::language_from_path(input_path);
+
   // Interpreted scripts (Python) do not require compilation
-  if (ends_with(input_path, ".py")) {
+  if (lang == crix::SourceLanguage::PYTHON) {
     target.binary_path = input_path;
     target.is_temporary = false;
     target.success = true;
@@ -70,23 +65,27 @@ prepare_target(const std::string &input_path,
 
   std::string out_bin = temp_template;
   std::string cmd;
-  if (ends_with(input_path, ".c")) {
-    cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
-  } else if (ends_with(input_path, ".cpp") || ends_with(input_path, ".cc") ||
-             ends_with(input_path, ".cxx")) {
-    cmd = "clang++ -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
-  } else if (ends_with(input_path, ".rs")) {
-    cmd = "rustc -g \"" + input_path + "\" -o \"" + out_bin + "\"";
-  } else if (ends_with(input_path, ".go")) {
-    cmd = "go build -gcflags=\"all=-N -l\" -o \"" + out_bin + "\" \"" + input_path + "\"";
-  } else if (ends_with(input_path, ".java")) {
-    std::string class_dir = out_bin + "_classes";
-    std::string mkdir_cmd = "mkdir -p \"" + class_dir + "\"";
-    (void)system(mkdir_cmd.c_str());
-    cmd = "javac -g -d \"" + class_dir + "\" \"" + input_path + "\"";
-    out_bin = class_dir;
-  } else {
-    cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
+  switch (lang) {
+    case crix::SourceLanguage::CPP:
+      cmd = "clang++ -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
+      break;
+    case crix::SourceLanguage::RUST:
+      cmd = "rustc -g \"" + input_path + "\" -o \"" + out_bin + "\"";
+      break;
+    case crix::SourceLanguage::GO:
+      cmd = "go build -gcflags=\"all=-N -l\" -o \"" + out_bin + "\" \"" + input_path + "\"";
+      break;
+    case crix::SourceLanguage::JAVA: {
+      std::string class_dir = out_bin + "_classes";
+      std::string mkdir_cmd = "mkdir -p \"" + class_dir + "\"";
+      (void)system(mkdir_cmd.c_str());
+      cmd = "javac -g -d \"" + class_dir + "\" \"" + input_path + "\"";
+      out_bin = class_dir;
+      break;
+    }
+    default:
+      cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
+      break;
   }
   for (const auto &flag : extra_compile_flags) {
     cmd += " " + flag;
@@ -121,21 +120,6 @@ prepare_target(const std::string &input_path,
   return target;
 }
 
-static bool command_exists(const char *cmd) {
-  std::string probe = std::string("command -v ") + cmd + " >/dev/null 2>&1";
-  return system(probe.c_str()) == 0;
-}
-
 std::string detect_dap_adapter(const std::string &source_path) {
-  if (ends_with(source_path, ".py")) {
-    return "debugpy";
-  }
-  if (ends_with(source_path, ".go")) {
-    if (command_exists("dlv")) return "dlv-dap";
-    return "lldb-dap";
-  }
-  if (ends_with(source_path, ".java")) {
-    return "java-debug";
-  }
-  return "lldb-dap";
+  return crix::default_dap_adapter(crix::language_from_path(source_path));
 }

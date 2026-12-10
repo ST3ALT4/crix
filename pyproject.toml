@@ -1,11 +1,16 @@
 [project]
-name = "crix-model"
+name = "crix"
 version = "0.1.0"
 description = "Training, evaluation and ONNX export scripts for CRIX topology and role classifiers"
 readme = "README.md"
+authors = [
+    { name = "ST3ALT4", email = "anikait749@gmail.com" }
+]
 requires-python = ">=3.14"
 dependencies = [
     "torch>=2.0.0",
     "numpy>=1.26.0",
+    "onnx>=1.16.0",
+    "onnxscript>=0.1.0",
     "onnxruntime>=1.18.0",
 ]

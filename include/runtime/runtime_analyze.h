@@ -3,9 +3,7 @@
 
 #include <string>
 #include <vector>
-#include <optional>
 #include "common/trace_model.h"
-#include "common/track_spec.h"
 
 struct MidRunOverride {
   size_t step_index = 0;
@@ -17,9 +15,6 @@ struct RuntimeConfig {
   std::string adapter_path = "lldb-dap";
   size_t max_steps = 1000;
   bool step_into_user_functions = true;
-  std::string json_output_path;
-  bool interactive = false;
-  std::optional<TrackSpec> track_spec;
   std::vector<MidRunOverride> mid_run_overrides;
 };
 

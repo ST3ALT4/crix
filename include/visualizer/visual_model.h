@@ -11,8 +11,7 @@ enum class VisualNodeKind {
   SCALAR,
   ARRAY_CELL,
   STRUCT_RECORD,
-  POINTER_LINK,
-  CUSTOM
+  POINTER_LINK
 };
 
 // Key-value property for composite types (e.g. struct fields)
@@ -28,7 +27,6 @@ struct VisualProperty {
 struct VisualPointer {
   std::string label;        // e.g. "i", "j", "head"
   int64_t target_index = 0; // index in array or target node ID
-  uint32_t color_rgba = 0;  // solid color: IM_COL32 / 0xRRGGBBAA
 };
 
 // Generic visual node representation
@@ -41,7 +39,6 @@ struct VisualNode {
   VisualNodeKind kind = VisualNodeKind::SCALAR;
   std::vector<VisualProperty> properties; // for structs / records
   bool is_mutated = false;
-  float mutation_pulse = 0.0f;
 };
 
 // A complete decoupled visual scene ready for rendering
@@ -55,9 +52,6 @@ struct VisualScene {
   std::vector<VisualNode> nodes;
   std::vector<VisualPointer> pointers;
   bool is_empty = true;
-
-  // Heuristic Big-O complexity badge, e.g. "O(n²)" — from ComplexityEstimator
-  std::string complexity_hint;
 };
 
 #endif // VISUAL_MODEL_H

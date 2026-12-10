@@ -1,10 +1,10 @@
 # External Dependencies (`external/`)
 
-This directory holds optional `git submodule` dependencies for building CRIX without relying on system-installed C++ packages.
+This directory is **empty by default** — CRIX builds against system-installed packages. No submodules are registered in this repository.
 
-If a submodule is present, `CMakeLists.txt` will automatically build and link it. Otherwise, CMake falls back to system-installed packages.
+Optionally, you can vendor any of the libraries below here (as a git submodule or a plain checkout). If one is present, `CMakeLists.txt` builds and links it instead of the system package.
 
-## Supported Submodules
+## Supported Vendored Libraries
 
 | Directory | Repository | Purpose |
 |-----------|------------|---------|
@@ -13,9 +13,9 @@ If a submodule is present, `CMakeLists.txt` will automatically build and link it
 | `external/cppdap` | `https://github.com/google/cppdap.git` | Debug Adapter Protocol C++ library |
 | `external/jsoncpp` | `https://github.com/open-source-parsers/jsoncpp.git` | JSON-RPC serialization |
 
-## Adding / Initializing Submodules
+## Vendoring a Library
 
-To add these as git submodules in a fresh clone:
+To add any of them as a git submodule:
 
 ```bash
 git submodule add https://github.com/ocornut/imgui.git external/imgui
@@ -24,7 +24,7 @@ git submodule add https://github.com/google/cppdap.git external/cppdap
 git submodule add https://github.com/open-source-parsers/jsoncpp.git external/jsoncpp
 ```
 
-For users cloning the repository once submodules are registered:
+If you have registered submodules in your clone, initialize them with:
 
 ```bash
 git submodule update --init --recursive

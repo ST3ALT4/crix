@@ -1,18 +1,7 @@
 // shaders/node_sdf.slang
 // Slang shader for instanced SDF nodes, bars, cards, pills, and focus rings
 
-struct GlobalUniforms {
-    float2 viewportOrigin;
-    float2 viewportSize;
-    float2 cameraPan;
-    float  zoom;
-    float  time;
-    float  animProgress;
-    float3 pad;
-};
-
-[[vk::binding(0, 0)]]
-ConstantBuffer<GlobalUniforms> ubo;
+#include "common.slang"
 
 struct NodeInstance {
     float2 prevPos;
@@ -24,7 +13,7 @@ struct NodeInstance {
     float  cornerRadius;
     float  isMutated;
     float  isHovered;
-    float  shapeKind; // 0=card, 1=pill, 2=bar, 3=circle, 4=hollow frame
+    float  shapeKind; // 3=circle, >=3.5=hollow frame; anything else draws a rounded box
 };
 
 [[vk::binding(1, 0)]]
@@ -55,16 +44,12 @@ VSOutput vertexMain(VSInput input, uint instanceID : SV_InstanceID) {
     float2 center  = lerp(inst.prevPos, inst.currPos, eased);
     float2 boxSize = max(lerp(inst.prevSize, inst.currSize, eased), float2(2.0, 2.0));
 
-    float zoom = max(ubo.zoom, 0.1);
+    float zoom = cameraZoom();
     float margin = 12.0 / zoom;
     float2 expandedSize = boxSize + float2(margin * 2.0, margin * 2.0);
     float2 worldPos = center + (input.vertexPos - 0.5) * expandedSize;
 
-    float2 vpSize = max(ubo.viewportSize, float2(1.0, 1.0));
-    float2 screenPx = (worldPos - ubo.cameraPan) * zoom + vpSize * 0.5;
-    float2 ndc = (screenPx / vpSize) * 2.0 - 1.0;
-
-    output.position    = float4(ndc, 0.0, 1.0);
+    output.position    = worldToClip(worldPos);
     output.localWorld  = worldPos - center;
     output.halfSize    = boxSize * 0.5;
     output.fillColor   = inst.fillColor;
@@ -81,7 +66,7 @@ float sdRoundedBox(float2 p, float2 b, float r) {
 
 [shader("fragment")]
 float4 fragmentMain(VSOutput input) : SV_Target {
-    float zoom      = max(ubo.zoom, 0.1);
+    float zoom      = cameraZoom();
     float radius    = min(input.params.x, min(input.halfSize.x, input.halfSize.y));
     float isMutated = input.params.y;
     float isHovered = input.params.z;
@@ -127,7 +112,6 @@ float4 fragmentMain(VSOutput input) : SV_Target {
     // Body mask
     float bodyMask = 1.0 - smoothstep(-aa, aa, dist);
 
-    // Hollow bracket mode (shapeKind >= 3.5)
     float borderThick = ((isMutated > 0.5 || isHovered > 0.5) ? 1.8 : 1.2) * px;
     float borderMask  = (1.0 - smoothstep(0.0, aa, abs(dist + borderThick * 0.45) - borderThick * 0.5));
 
@@ -136,6 +120,7 @@ float4 fragmentMain(VSOutput input) : SV_Target {
     float sheen = clamp(1.0 - input.uv.y, 0.0, 1.0) * 0.06;
     bodyColor.rgb += sheen;
 
+    // Hollow frame mode: mostly transparent body, border only
     if (shapeKind >= 3.5) {
         bodyColor.a *= 0.14;
     }

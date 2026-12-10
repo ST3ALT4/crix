@@ -1,4 +1,5 @@
 #include "visualizer/vk_context.h"
+#include "imgui_impl_sdl3.h"
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -42,7 +43,6 @@ bool VulkanContext::pollEvents() {
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     // Forward every event to ImGui first
-    extern void ImGui_ImplSDL3_ProcessEvent(const SDL_Event *);
     ImGui_ImplSDL3_ProcessEvent(&event);
 
     if (event.type == SDL_EVENT_QUIT) {
@@ -50,9 +50,6 @@ bool VulkanContext::pollEvents() {
     } else if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
                event.type == SDL_EVENT_WINDOW_RESIZED) {
       m_framebufferResized = true;
-    } else if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
-      m_displayScaleChanged = true;
-      m_displayScale = m_window ? SDL_GetWindowDisplayScale(m_window) : 1.0f;
     } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
       m_scrollDeltaY += event.wheel.y;
     } else if (event.type == SDL_EVENT_KEY_DOWN &&
@@ -85,13 +82,6 @@ bool VulkanContext::consumeFramebufferResized() {
   bool v = m_framebufferResized;
   m_framebufferResized = false;
   return v;
-}
-
-bool VulkanContext::consumeDisplayScaleChanged(float &outScale) {
-  if (!m_displayScaleChanged) return false;
-  m_displayScaleChanged = false;
-  outScale = m_displayScale;
-  return true;
 }
 
 bool VulkanContext::consumeEscapePressed() {
@@ -134,27 +124,19 @@ void SDLCALL VulkanContext::onDialogComplete(void *userdata, const char * const 
   delete dctx;
 }
 
-void VulkanContext::showOpenFileDialog(const std::string &tag,
-                                         const SDL_DialogFileFilter *filters,
-                                         int nfilters,
-                                         const std::string &defaultLocation) {
+void VulkanContext::showFileDialog(bool save, const std::string &tag,
+                                   const SDL_DialogFileFilter *filters, int nfilters,
+                                   const std::string &defaultLocation) {
   if (m_dialogActive.exchange(true)) return;
   auto *dctx = new DialogContext{this, tag};
   std::string resolved = resolve_dialog_location(defaultLocation);
   const char *defLoc = resolved.empty() ? nullptr : resolved.c_str();
   // Pass nullptr for parent window to avoid Wayland modal/xdg-exporter deadlocks
-  SDL_ShowOpenFileDialog(onDialogComplete, dctx, nullptr, filters, nfilters, defLoc, false);
-}
-
-void VulkanContext::showSaveFileDialog(const std::string &tag,
-                                         const SDL_DialogFileFilter *filters,
-                                         int nfilters,
-                                         const std::string &defaultLocation) {
-  if (m_dialogActive.exchange(true)) return;
-  auto *dctx = new DialogContext{this, tag};
-  std::string resolved = resolve_dialog_location(defaultLocation);
-  const char *defLoc = resolved.empty() ? nullptr : resolved.c_str();
-  SDL_ShowSaveFileDialog(onDialogComplete, dctx, nullptr, filters, nfilters, defLoc);
+  if (save) {
+    SDL_ShowSaveFileDialog(onDialogComplete, dctx, nullptr, filters, nfilters, defLoc);
+  } else {
+    SDL_ShowOpenFileDialog(onDialogComplete, dctx, nullptr, filters, nfilters, defLoc, false);
+  }
 }
 
 bool VulkanContext::consumeDialogResult(std::string &outTag, std::string &outPath) {
@@ -177,7 +159,6 @@ void VulkanContext::initWindow(int width, int height, const std::string &title) 
     throw std::runtime_error(std::string("Failed to create SDL3 window: ") + SDL_GetError());
   }
   SDL_SetWindowMinimumSize(m_window, 960, 600);
-  m_displayScale = SDL_GetWindowDisplayScale(m_window);
 
   m_cursors[static_cast<size_t>(CursorKind::DEFAULT)] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_DEFAULT);
   m_cursors[static_cast<size_t>(CursorKind::POINTER)] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
@@ -413,7 +394,6 @@ void VulkanContext::recreateSwapChain() {
   while ((width == 0 || height == 0) && !m_shouldClose) {
     SDL_Event ev;
     if (SDL_WaitEvent(&ev)) {
-      extern void ImGui_ImplSDL3_ProcessEvent(const SDL_Event *);
       ImGui_ImplSDL3_ProcessEvent(&ev);
       if (ev.type == SDL_EVENT_QUIT) {
         m_shouldClose = true;

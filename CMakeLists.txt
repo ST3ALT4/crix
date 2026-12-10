@@ -121,7 +121,7 @@ foreach(SHADER_NAME IN LISTS CRIX_SHADER_NAMES)
             add_custom_command(
                 OUTPUT "${SPV_OUT}"
                 COMMAND "${SLANGC_EXECUTABLE}" "${SLANG_SRC}" -target spirv -entry "${ENTRY}" -stage "${STAGE}" -o "${SPV_OUT}"
-                DEPENDS "${SLANG_SRC}"
+                DEPENDS "${SLANG_SRC}" "${CMAKE_SOURCE_DIR}/shaders/common.slang"
                 COMMENT "Compiling Slang shader ${SHADER_NAME}.${EXT}.spv"
                 VERBATIM
             )
@@ -147,19 +147,18 @@ add_custom_target(crix_shaders ALL DEPENDS ${CRIX_SHADER_OUTPUTS})
 
 add_library(crix_core STATIC
     src/common/compiler_helper.cpp
+    src/common/language.cpp
+    src/common/subprocess.cpp
     src/common/trace_model.cpp
     src/common/value_utils.cpp
-    src/common/track_spec.cpp
-    src/common/graph_snapshot.cpp
     src/static/lsp_analyzer.cpp
-    src/static/lsif_analyzer.cpp
     src/runtime/runtime_analyze.cpp
-    src/runtime/graph_snapshotter.cpp
     src/runtime/complexity_estimator.cpp
     src/runtime/topology_detector.cpp
     src/runtime/behavior_analyzer.cpp
     src/runtime/topology_inferrer.cpp
     src/runtime/harness_generator.cpp
+    src/runtime/trace_pipeline.cpp
     src/report/report.cpp
     src/visualizer/anim_engine.cpp
     src/visualizer/layout_builders.cpp

@@ -109,7 +109,6 @@ struct PrebakedStep {
 struct PendingLoadResult {
   ExecutionTrace trace;
   std::string    sourcePath;
-  bool           lspActive = false;
   std::string    lspStatus;
   std::string    dapStatus;
   std::vector<PrebakedStep> prebakedSteps;
@@ -134,14 +133,12 @@ struct SceneCache {
 // UIOverlay
 // ─────────────────────────────────────────────────────────────────────────────
 class UIOverlay {
-  friend class VisualizerApp;
 public:
   UIOverlay(SDL_Window* window, vk::Instance instance,
             vk::PhysicalDevice physicalDevice, vk::Device device,
             uint32_t queueFamily, vk::Queue queue,
             vk::RenderPass renderPass, uint32_t imageCount,
-            const std::string& sourceFilePath,
-            bool startInArena = false);
+            const std::string& sourceFilePath);
   ~UIOverlay();
 
   void attachPlatform(VulkanContext* vkCtx, SceneRenderer* renderer) {
@@ -152,15 +149,16 @@ public:
   void newFrame();
   void renderUI(ExecutionTrace& trace, UIPlaybackState& state);
   void drawFrame(vk::CommandBuffer cmd);
-  void onResize(uint32_t width, uint32_t height);
-  void onDisplayScaleChanged(float scale);
   bool handleEscape();
 
   // Thread-safe status & trace submission (Explorer async loader & Arena)
-  void setExplorerLoading(bool loading) { m_explorerLoading.store(loading); }
+  // Explorer background-load flag (shared by the async loader and the UI).
+  bool tryBeginExplorerLoad() { return !m_explorerLoading.exchange(true); }
+  void endExplorerLoad() { m_explorerLoading.store(false); }
+  bool isExplorerLoading() const { return m_explorerLoading.load(); }
   void setLoadStatus(const std::string& lspStat, const std::string& dapStat);
   void submitPendingTrace(ExecutionTrace trace, const std::string& sourcePath,
-                          bool lspActive, const std::string& lspStat,
+                          const std::string& lspStat,
                           const std::string& dapStat,
                           std::vector<PrebakedStep> prebakedSteps = {});
 
@@ -178,7 +176,6 @@ public:
                     : DensityMode::COMPACT;
     applyDensityStyles();
   }
-  DensityMode getDensity() const { return m_density; }
 
   UIMode getMode() const { return m_mode; }
   void   setMode(UIMode m) { m_mode = m; }
@@ -186,18 +183,20 @@ public:
 private:
   // ── Init helpers ──────────────────────────────────────────────────────────
   void applyModernWebTheme();
+  void loadFonts(SDL_Window* window);
   void applyDensityStyles();
   void loadSourceFile(const std::string& path);
   void ensureSceneCache(const ExecutionTrace& trace, UIPlaybackState& state);
-  void triggerOpenSourceDialog();
-  void triggerSaveTraceDialog();
-  void triggerOpenArenaJsonDialog();
+  void openFileDialog(FileDialogMode mode);
   void triggerNativeFileDialog(FileDialogMode mode);
   void refreshFileDialogEntries();
-  void renderFileDialogModal(UIPlaybackState& state);
+  void renderFileDialogModal();
+  void renderFileDialogToolbar();
+  void renderFileDialogEntries();
+  void confirmFileDialogSelection(const std::string& pathStr);
 
   // ── Mode tab bar ─────────────────────────────────────────────────────────
-  void renderModeTabBar(UIPlaybackState& state);
+  void renderModeTabBar();
 
   // ── Explorer sub-mode ────────────────────────────────────────────────────
   void renderExplorerUI(ExecutionTrace& trace, UIPlaybackState& state);
@@ -206,19 +205,30 @@ private:
   void renderAnimationCanvasPane(const ExecutionTrace& trace,
                                  UIPlaybackState& state,
                                  float width, float height);
+  // Pieces of the canvas pane
+  void renderCanvasWelcomeCard(ImVec2 sz);
+  void handleCanvasInput(ImVec2 origin, ImVec2 sz);
+  void renderCanvasHudPills(ImDrawList* dl, const ExecutionTrace& trace,
+                            const UIPlaybackState& state, ImVec2 origin, ImVec2 sz);
+  void renderVariablesIsland(const StepRecord& activeStep, UIPlaybackState& state,
+                             ImVec2 origin, ImVec2 sz);
+  void renderCanvasCameraHud(ImVec2 origin, ImVec2 sz);
   void renderInspectorDrawer(const StepRecord& step, float width, float height);
   void renderBottomMediaDock(UIPlaybackState& state);
-  void renderStatusBar(const std::string& complexity, const std::string& topology);
   void renderCommandPalette(const StepRecord& step, const ExecutionTrace& trace,
                             UIPlaybackState& state);
+  struct CommandAction;
+  std::vector<CommandAction> buildCommands(const ExecutionTrace& trace, UIPlaybackState& state);
+  void closeCommandPalette();
+  const std::vector<DataStructureCandidate>& candidatesForStep(const StepRecord& step,
+                                                               const ExecutionTrace& trace,
+                                                               size_t stepIdx);
 
   // ── Arena sub-mode ───────────────────────────────────────────────────────
-  void renderArenaUI(UIPlaybackState& state);
+  void renderArenaUI();
   void renderArenaEditorPane(float width, float height);
-  void renderArenaInputPane(float width, float height, UIPlaybackState& state);
+  void renderArenaInputPane(float width, float height);
   void runArena();
-
-  static std::string generateNarrationText(const StepRecord& step);
 
   // ── State ────────────────────────────────────────────────────────────────
   SDL_Window*        m_window   = nullptr;
@@ -227,7 +237,6 @@ private:
   VulkanContext*     m_vkCtx    = nullptr;
   SceneRenderer*     m_renderer = nullptr;
 
-  ImFont* m_uiFont        = nullptr;
   ImFont* m_monoFont      = nullptr;
   ImFont* m_monoFontSmall = nullptr;
 
@@ -241,7 +250,6 @@ private:
   // Status
   std::mutex        m_statusMutex;
   std::atomic<bool> m_explorerLoading{false};
-  bool              m_lspActive = false;
   std::string       m_lspStatus = "standby";
   std::string       m_dapStatus = "standby";
 
@@ -263,6 +271,7 @@ private:
   uint64_t    m_traceGeneration = 1;
   SceneCache  m_cache;
   std::vector<PrebakedStep> m_prebakedSteps;
+  std::vector<DataStructureCandidate> m_candidateScratch; // when no prebaked step exists
 
   // Arena state & pending trace handoff
   ArenaState                         m_arena;

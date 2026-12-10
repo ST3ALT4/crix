@@ -21,6 +21,19 @@ std::string bare_type_name(const std::string &type_name);
 // Parses a full string strictly as a signed 64-bit integer.
 bool parse_strict_int64(const std::string &raw, int64_t &out);
 
+// Escapes `s` for embedding inside a JSON string literal (no surrounding quotes).
+std::string json_escape(const std::string &s);
+
+// Relation between two displayed values: "<", ">", "==" when both parse fully
+// as numbers, otherwise "==" / "!=" by string equality.
+std::string compare_relation(const std::string &a, const std::string &b);
+
+// ASCII lower-case copy of `s`.
+std::string to_lower(std::string s);
+
+// Final path component (after the last '/' or '\\').
+std::string path_basename(const std::string &path);
+
 } // namespace crix
 
 #endif // CRIX_VALUE_UTILS_H

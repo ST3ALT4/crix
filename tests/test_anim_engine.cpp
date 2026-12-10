@@ -139,7 +139,7 @@ int run_anim_engine_tests() {
   };
   trace.steps.push_back(step);
 
-  VisualScene arrScene = TraceVisualAdapter::buildVisualScene(step, trace, "arr", 1.0f);
+  VisualScene arrScene = TraceVisualAdapter::buildVisualScene(step, trace, "arr");
   assert(!arrScene.is_empty);
   assert(arrScene.nodes.size() == 2);
   assert(arrScene.nodes[0].is_mutated && arrScene.nodes[0].prev_value == "5");
@@ -178,7 +178,7 @@ int run_anim_engine_tests() {
   cmpStep.variables = {{"arr", bsArr}, {"left", leftV}, {"right", rightV}, {"mid", midV}, {"target", tgtV}};
   ExecutionTrace bsTrace;
   bsTrace.steps.push_back(cmpStep);
-  VisualScene bsScene = TraceVisualAdapter::buildVisualScene(cmpStep, bsTrace, "arr", 1.0f);
+  VisualScene bsScene = TraceVisualAdapter::buildVisualScene(cmpStep, bsTrace, "arr");
   bsScene.graph.window_start = 0;
   bsScene.graph.window_end = 3;
   bsScene.graph.focus_index = 1;
@@ -235,7 +235,7 @@ int run_anim_engine_tests() {
   helperStep.call_stack = {topFr, callerFr};
   ExecutionTrace helperTrace;
   helperTrace.steps.push_back(helperStep);
-  VisualScene helperScene = TraceVisualAdapter::buildVisualScene(helperStep, helperTrace, "", 1.0f);
+  VisualScene helperScene = TraceVisualAdapter::buildVisualScene(helperStep, helperTrace, "");
   assert(!helperScene.is_empty);
   assert(helperScene.title == "data");
   assert(helperScene.scope_source == "from main()");

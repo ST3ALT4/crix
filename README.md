@@ -13,8 +13,8 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 | Mode | Command | Description |
 |------|---------|-------------|
 | **Explorer** *(default GUI)* | `./build/crix <file>` | Clean Vulkan + ImGui visualizer with synchronized animations, textbook diagrams, code/vars inspector, Variables Island, and adaptive playback. |
-| **Arena** *(LeetCode-style GUI)* | `./build/crix --arena [file]` | Paste a function or `class Solution`, provide testcase JSON inputs, and step-visualize execution with an auto-generated harness. |
-| **Headless** *(CLI / CI)* | `./build/crix --headless <file>` | Runs analysis and tracing without a window. Outputs a summary table, summary JSON (`--json`), or full step-by-step trace (`--out=<path.json>`). |
+| **Arena** *(LeetCode-style GUI)* | `Arena (LeetCode Mode)` tab in the GUI | Paste a function or `class Solution`, provide testcase JSON inputs, and step-visualize execution with an auto-generated harness. |
+| **Headless** *(CLI / CI)* | `./build/crix --headless <file>` | Runs analysis and tracing without a window. Outputs a summary table, summary JSON (`--format=json`), or full step-by-step trace (`--out=<path.json>`). |
 
 ---
 
@@ -42,7 +42,7 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 | `R` | Restart from step 1 |
 | `F` | Fit & re-enable Auto-Fit camera |
 | `I` | Toggle Inspector drawer (`Code` / `Vars` / `Stack` / `Stdout`) |
-| `D` | Toggle `Comfortable` / `Compact` density |
+| `D` | Toggle comfortable / compact density |
 | `Ctrl+O` / `Ctrl+S` | Open source file / Export trace JSON |
 | `Ctrl+K` | Open Command Palette |
 
@@ -64,15 +64,13 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 
 - **Compiler & Toolchains:** `clang` / `clang++` (C++17), optional `rustc`, `go`, `python3`
 - **LSP & DAP:** `clangd`, `lldb-dap`, `cppdap`, `jsoncpp` (optional: `rust-analyzer`, `pyright`, `gopls`)
-- **Debug & LLVM:** `llvm` (`llvm-config`), `libdw` / `libelf` (`elfutils`)
-- **Graphics & UI:** `vulkan` (`vulkan-headers`, `vulkan-icd-loader`), `sdl3`, `imgui`, `slangc` (optional; precompiled `.spv` in `shaders/` are used if absent)
-- **ML Sidecar:** Python 3 + `numpy` (`torch` for training)
+- **Graphics & UI:** `vulkan` (`vulkan-headers`, `vulkan-icd-loader`), `sdl3`, `imgui`, `slangc` (shaders are compiled into `build/shaders/` at build time)
+- **Model scripts (optional):** Python 3 with the deps in `pyproject.toml` (`torch`, `numpy`, `onnx`/`onnxscript`, `onnxruntime`); not needed at runtime — inference is built into the C++ binary
 
 ### Compile
 
 ```bash
-# Optional: initialize bundled submodules in external/ if not using system packages
-git submodule update --init --recursive
+# Optional: vendor imgui/SDL/cppdap/jsoncpp in external/ (see external/README.md)
 
 cmake -B build -DCMAKE_CXX_COMPILER=clang++
 cmake --build build -j$(nproc)
@@ -83,7 +81,7 @@ cmake --build build -j$(nproc)
 ## Usage
 
 ```bash
-./build/crix [--arena] [--headless] [--json] [--format=<table|json>]
+./build/crix [--headless] [--format=<table|json>]
              [--out=<path.json>] [--max-steps=<N>] [--adapter=<path>]
              [--lsp-server=<cmd>] [-v|--verbose] [-V|--version] [-h|--help]
              [file] [-- args...]
@@ -93,42 +91,37 @@ cmake --build build -j$(nproc)
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--arena` | off | Start GUI in LeetCode-style `Arena` mode |
 | `--headless` | off | Run without opening the GUI window |
-| `--json` | off | Shorthand for `--headless --format=json` |
-| `--format=<table\|json>` | `table` | Headless output format |
+| `--format=<table\|json>` | `table` | Headless output format (`json` implies `--headless`) |
 | `--out=<path.json>` | — | Export full step-by-step trace JSON |
 | `--max-steps=<N>` | `1000` | Maximum DAP steps to record |
-| `--adapter=<path>` | `lldb-dap` | Path to DAP adapter binary |
+| `--adapter=<path>` | auto | Path to DAP adapter binary |
 | `--lsp-server=<cmd>` | auto | Override auto-detected LSP server |
-| `-v`, `--verbose` | off | Print LSP, DAP, and sidecar diagnostics |
+| `-v`, `--verbose` | off | Print LSP, DAP, and model diagnostics |
 
 ---
 
 ## Examples
 
 ```bash
-# Interactive visualizer (Explorer mode)
-./build/crix tests/bubble_sort.c
-./build/crix tests/binary_search.c
-./build/crix tests/binary_tree.cpp
-
-# LeetCode Arena mode
-./build/crix --arena tests/lc_two_sum.c
+# Interactive visualizer (Explorer mode; switch to the Arena tab for LeetCode-style snippets)
+./build/crix examples/bubble_sort.c
+./build/crix examples/binary_search.c
+./build/crix examples/binary_tree.cpp
 
 # Headless summary table & JSON
-./build/crix --headless tests/binary_tree.c
-./build/crix --json tests/binary_tree.cpp
+./build/crix --headless examples/binary_tree.c
+./build/crix --format=json examples/binary_tree.cpp
 
 # Export full step-by-step trace
-./build/crix --headless --out=/tmp/bt_trace.json tests/binary_tree.c
+./build/crix --headless --out=/tmp/bt_trace.json examples/binary_tree.c
 ```
 
 ---
 
 ## Tests
 
-Sample programs and Arena fixtures live in `tests/` and `tests/fixtures/`.
+Sample programs live in `examples/`; Arena testcase fixtures live in `tests/fixtures/`.
 
 Run the unit test binary (`harness_gen`, `topology_inferrer`, `compiler_and_trace`, and `anim_engine`) via CTest or directly:
 
@@ -136,3 +129,9 @@ Run the unit test binary (`harness_gen`, `topology_inferrer`, `compiler_and_trac
 ctest --test-dir build --output-on-failure
 ./build/crix-test
 ```
+
+---
+
+## Known Issues
+
+- **Role classifier never emits `PRIMARY_ROOT` / `INDEX_CURSOR` from its explicit markers.** `classify_role_cpp()` in `src/runtime/topology_inferrer.cpp` looks for `is_root:1` / `is_cursor:1`, but `serialize_role_features()` never emits those tokens, so those branches are dead and roles fall through to the later heuristics. Tracked as a follow-up; fixing it will change primary-variable selection.

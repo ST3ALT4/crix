@@ -146,19 +146,6 @@ def export_numpy_weights(model: TopologyMLP, out_npz: str) -> None:
     np.savez(out_npz, **arrays)
 
 
-def cleanup_legacy_codet5_files(out_dir: str) -> None:
-    legacy_files = [
-        "model.safetensors",
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "generation_config.json",
-    ]
-    for fname in legacy_files:
-        fpath = os.path.join(out_dir, fname)
-        if os.path.exists(fpath):
-            os.remove(fpath)
-
-
 def train_mlp(
     X_train_raw: np.ndarray,
     y_train: np.ndarray,
@@ -281,7 +268,6 @@ def train_topology_task(args) -> TopologyMLP:
     )
 
     os.makedirs(args.out_dir, exist_ok=True)
-    cleanup_legacy_codet5_files(args.out_dir)
 
     pt_path = os.path.join(args.out_dir, "topology_mlp.pt")
     npz_path = os.path.join(args.out_dir, "weights.npz")

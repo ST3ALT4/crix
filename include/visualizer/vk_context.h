@@ -52,19 +52,17 @@ public:
   void setClipboardText(const std::string &text);
 
   bool consumeFramebufferResized();
-  bool consumeDisplayScaleChanged(float &outScale);
   bool consumeEscapePressed();
   float consumeScrollDeltaY();
 
-  void showOpenFileDialog(const std::string &tag,
-                          const SDL_DialogFileFilter *filters,
-                          int nfilters,
-                          const std::string &defaultLocation = "");
-  void showSaveFileDialog(const std::string &tag,
-                          const SDL_DialogFileFilter *filters,
-                          int nfilters,
-                          const std::string &defaultLocation = "");
-  bool isDialogActive() const { return m_dialogActive.load(); }
+  void showOpenFileDialog(const std::string &tag, const SDL_DialogFileFilter *filters,
+                          int nfilters, const std::string &defaultLocation = "") {
+    showFileDialog(false, tag, filters, nfilters, defaultLocation);
+  }
+  void showSaveFileDialog(const std::string &tag, const SDL_DialogFileFilter *filters,
+                          int nfilters, const std::string &defaultLocation = "") {
+    showFileDialog(true, tag, filters, nfilters, defaultLocation);
+  }
   bool consumeDialogResult(std::string &outTag, std::string &outPath);
 
   SDL_Window *getWindow() const { return m_window; }
@@ -83,6 +81,8 @@ public:
   void recreateSwapChain();
 
 private:
+  void showFileDialog(bool save, const std::string &tag, const SDL_DialogFileFilter *filters,
+                      int nfilters, const std::string &defaultLocation);
   void initWindow(int width, int height, const std::string &title);
   void initVulkan();
   void createInstance();
@@ -103,9 +103,7 @@ private:
   SDL_Window *m_window = nullptr;
   bool m_shouldClose = false;
   bool m_framebufferResized = false;
-  bool m_displayScaleChanged = false;
   bool m_escapePressed = false;
-  float m_displayScale = 1.0f;
   float m_scrollDeltaY = 0.0f;
 
   std::array<SDL_Cursor *, static_cast<size_t>(CursorKind::COUNT)> m_cursors{};

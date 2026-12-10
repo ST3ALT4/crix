@@ -5,14 +5,6 @@
 #include <unordered_map>
 #include <unordered_set>
 
-std::string BehaviorAnalyzer::extract_address(const std::string &raw) {
-  return crix::extract_hex_address(raw);
-}
-
-bool BehaviorAnalyzer::is_null_address(const std::string &addr) {
-  return crix::is_null_address(addr);
-}
-
 namespace {
 
 int compute_recursion_depth(const StepRecord &step) {
@@ -113,7 +105,6 @@ PointerGraphMetrics build_pointer_graph_metrics(
   int max_out = 0;
   for (const auto &pair : adj) {
     max_out = std::max(max_out, static_cast<int>(pair.second.size()));
-    metrics.edge_count += pair.second.size();
   }
   metrics.max_out_degree = (max_out == 0 && self_ref_fields > 0) ? self_ref_fields : max_out;
 

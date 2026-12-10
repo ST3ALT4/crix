@@ -6,8 +6,6 @@ enum class HarnessLanguage { C, CPP, PYTHON, RUST, GO, JAVA };
 
 // Auto-detect language from source text heuristics
 HarnessLanguage detect_harness_language(const std::string& src);
-// Return DAP adapter path for a language
-std::string adapter_for_language(HarnessLanguage lang);
 
 struct TestInput {
   std::string name;    // e.g. "nums"

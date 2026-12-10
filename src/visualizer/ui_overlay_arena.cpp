@@ -1,8 +1,7 @@
 #include "visualizer/ui_overlay.h"
-#include "common/compiler_helper.h"
-#include "static/lsp_analyzer.h"
-#include "runtime/runtime_analyze.h"
+#include "runtime/trace_pipeline.h"
 #include "runtime/harness_generator.h"
+#include "visualizer/theme.h"
 
 #include <imgui.h>
 #include <json/json.h>
@@ -157,7 +156,7 @@ bool UIOverlay::loadArenaJsonFile(const std::string& filepath) {
 void UIOverlay::renderArenaEditorPane(float width, float height) {
   ImGui::BeginChild("ArenaEditorPane", ImVec2(width, height), true);
 
-  ImGui::TextColored(ImVec4(0.337f, 0.710f, 0.940f, 1.0f), "SOURCE FUNCTION / CLASS");
+  ImGui::TextColored(theme::Accent, "SOURCE FUNCTION / CLASS");
   ImGui::SameLine();
   ImGui::TextDisabled("(Paste LeetCode function here)");
 
@@ -176,11 +175,10 @@ void UIOverlay::renderArenaEditorPane(float width, float height) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Input & Controls Pane
 // ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::renderArenaInputPane(float width, float height, UIPlaybackState& state) {
-  (void)state;
+void UIOverlay::renderArenaInputPane(float width, float height) {
   ImGui::BeginChild("ArenaInputPane", ImVec2(width, height), true);
 
-  ImGui::TextColored(ImVec4(0.306f, 0.788f, 0.690f, 1.0f), "TESTCASE PARAMETERS");
+  ImGui::TextColored(theme::Teal, "TESTCASE PARAMETERS");
   ImGui::Separator();
 
   if (ImGui::BeginTable("ArenaInputsTable", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
@@ -236,7 +234,7 @@ void UIOverlay::renderArenaInputPane(float width, float height, UIPlaybackState&
     ImGui::Button("Compiling & DAP Tracing...", ImVec2(-FLT_MIN, 36.0f));
     ImGui::EndDisabled();
   } else {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.110f, 0.560f, 0.920f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Button, theme::Blue);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.200f, 0.640f, 0.980f, 1.0f));
     if (ImGui::Button("Run & Trace with DAP", ImVec2(-FLT_MIN, 36.0f))) {
       runArena();
@@ -276,7 +274,7 @@ void UIOverlay::renderArenaInputPane(float width, float height, UIPlaybackState&
 // ─────────────────────────────────────────────────────────────────────────────
 // Main Arena UI Root
 // ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::renderArenaUI(UIPlaybackState& state) {
+void UIOverlay::renderArenaUI() {
   const bool isCompact = (m_density == DensityMode::COMPACT);
   const float barH = isCompact ? 38.0f : 44.0f;
 
@@ -317,7 +315,7 @@ void UIOverlay::renderArenaUI(UIPlaybackState& state) {
   ImGui::SameLine();
 
   if (ImGui::SmallButton("Browse JSON...")) {
-    triggerOpenArenaJsonDialog();
+    openFileDialog(FileDialogMode::OPEN_ARENA_JSON);
   }
   ImGui::SameLine();
 
@@ -342,7 +340,7 @@ void UIOverlay::renderArenaUI(UIPlaybackState& state) {
 
   renderArenaEditorPane(editorW, totalH);
   ImGui::SameLine();
-  renderArenaInputPane(inputW, totalH, state);
+  renderArenaInputPane(inputW, totalH);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -380,41 +378,38 @@ void UIOverlay::runArena() {
       return;
     }
 
-    setArenaMsg("Compiling harness (" + harness.source_path + ")...");
-    CompiledTarget target = prepare_target(harness.source_path);
-    if (!target.success) {
-      setArenaMsg("Compilation failed:\n" + target.error_message);
+    TracePipelineConfig pcfg;
+    pcfg.source_path = harness.source_path;
+    TracePipelineResult res = run_trace_pipeline(pcfg, [&](TracePipelineStage stage) {
+      switch (stage) {
+        case TracePipelineStage::LSP:
+          setArenaMsg("Analyzing static symbols with LSP...");
+          break;
+        case TracePipelineStage::COMPILE:
+          setArenaMsg("Compiling harness (" + harness.source_path + ")...");
+          break;
+        case TracePipelineStage::TRACE:
+          setArenaMsg("Executing step-by-step DAP trace...");
+          break;
+      }
+    });
+
+    if (res.failure == TracePipelineResult::Failure::COMPILE) {
+      setArenaMsg("Compilation failed:\n" + res.error_message);
       m_arena.running.store(false);
       return;
     }
-
-    setArenaMsg("Analyzing static symbols with LSP...");
-    LspConfig lsp_cfg;
-    lsp_cfg.server_cmd = detect_lsp_server(harness.source_path);
-    SymbolList syms = lsp_analyze(harness.source_path, lsp_cfg);
-
-    setArenaMsg("Executing step-by-step DAP trace...");
-    RuntimeConfig rcfg;
-    rcfg.max_steps = 1000;
-    rcfg.adapter_path = adapter_for_language(spec.language);
-    RuntimeResult res = runtime_analyze_dap(target.binary_path, harness.source_path, {}, rcfg);
-    target.cleanup();
-
-    if (!res.success) {
+    if (res.failure == TracePipelineResult::Failure::TRACE) {
       setArenaMsg("Runtime DAP trace error: " + res.error_message);
       m_arena.running.store(false);
       return;
     }
 
-    if (!syms.empty()) {
-      annotate_trace(res.trace, syms);
-    }
-
     size_t stepCount = res.trace.steps.size();
-    std::string lspStat = syms.empty() ? "no symbols" : (std::to_string(syms.size()) + " symbols");
+    std::string lspStat = res.lsp_status();
     std::string dapStat = std::to_string(stepCount) + " steps";
 
-    submitPendingTrace(std::move(res.trace), harness.source_path, !syms.empty(), lspStat, dapStat);
+    submitPendingTrace(std::move(res.trace), harness.source_path, lspStat, dapStat);
     setArenaMsg("Trace recorded (" + std::to_string(stepCount) + " steps)! Switching to Explorer...");
 
     m_arena.has_trace.store(true);

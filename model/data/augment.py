@@ -8,38 +8,17 @@ Matches the schema emitted by TopologyInferrer::serialize_features().
 
 import argparse
 import json
+import os
 import random
+import sys
 from typing import Dict, List
 
-
-def parse_tokens(text: str) -> Dict[str, str]:
-    token_dict: Dict[str, str] = {}
-    for tok in text.split(" "):
-        if ":" in tok:
-            k, v = tok.split(":", 1)
-            token_dict[k] = v
-    return token_dict
-
-
-def format_tokens(token_dict: Dict[str, str]) -> str:
-    order = [
-        "kind",
-        "self_ref_fields",
-        "ptr_out_deg",
-        "ptr_in_deg",
-        "has_cycle",
-        "mut_pattern",
-        "rec_depth",
-        "array_dim",
-        "field_count",
-        "total_mutations",
-        "total_elements",
-    ]
-    return " ".join(f"{k}:{token_dict[k]}" for k in order if k in token_dict)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from features import format_feature_string, parse_feature_string  # noqa: E402
 
 
 def augment_sample(sample: Dict[str, str], rng: random.Random) -> Dict[str, str]:
-    toks = parse_tokens(sample["input"])
+    toks = parse_feature_string(sample["input"])
     label = sample["label"]
 
     # Jitter total_mutations safely within class invariants
@@ -74,7 +53,7 @@ def augment_sample(sample: Dict[str, str], rng: random.Random) -> Dict[str, str]
     elif label != "GENERIC_SCALAR" and rd > 0:
         toks["rec_depth"] = str(max(0, rd + rng.randint(-1, 2)))
 
-    return {"input": format_tokens(toks), "label": label}
+    return {"input": format_feature_string(toks), "label": label}
 
 
 def main():

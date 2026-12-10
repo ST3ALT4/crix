@@ -1,18 +1,7 @@
 // shaders/canvas_bg.slang
 // Slang shader for pan/zoom architectural canvas background grid & vignette
 
-struct GlobalUniforms {
-    float2 viewportOrigin;
-    float2 viewportSize;
-    float2 cameraPan;
-    float  zoom;
-    float  time;
-    float  animProgress;
-    float3 pad;
-};
-
-[[vk::binding(0, 0)]]
-ConstantBuffer<GlobalUniforms> ubo;
+#include "common.slang"
 
 struct VSInput {
     float2 vertexPos : POSITION;
@@ -36,7 +25,7 @@ VSOutput vertexMain(VSInput input) {
 float4 fragmentMain(VSOutput input) : SV_Target {
     float2 vpSize = max(ubo.viewportSize, float2(1.0, 1.0));
     float2 localPx = input.uv * vpSize;
-    float  zoom = max(ubo.zoom, 0.1);
+    float  zoom = cameraZoom();
     float2 worldPos = (localPx - vpSize * 0.5) / zoom + ubo.cameraPan;
 
     // Subtle radial vignette over dark slate base (#161920)

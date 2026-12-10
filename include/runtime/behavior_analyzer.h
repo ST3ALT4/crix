@@ -18,11 +18,9 @@ enum class MutationAccessPattern {
 
 struct PointerGraphMetrics {
   size_t node_count = 0;
-  size_t edge_count = 0;
   int max_out_degree = 0;      // 1 = list, 2 = binary tree, >2 = general tree/graph
   int max_in_degree = 0;
   bool has_cycle = false;
-  bool is_single_component = true;
 };
 
 struct BehavioralProfile {
@@ -59,10 +57,6 @@ public:
   // Extracts zero-name relational and temporal role features for every variable in `step`
   static std::vector<VariableRoleProfile> analyze_roles(const StepRecord &step,
                                                         const ExecutionTrace &trace);
-
-  // Helper to extract memory address (0x...) from string
-  static std::string extract_address(const std::string &raw);
-  static bool is_null_address(const std::string &addr);
 };
 
 #endif // BEHAVIOR_ANALYZER_H

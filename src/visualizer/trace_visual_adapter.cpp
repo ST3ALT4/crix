@@ -1,5 +1,5 @@
 #include "visualizer/trace_visual_adapter.h"
-#include "runtime/complexity_estimator.h"
+#include "common/value_utils.h"
 #include "runtime/topology_inferrer.h"
 #include <algorithm>
 #include <unordered_map>
@@ -26,44 +26,42 @@ static int topology_rank_weight(DSATopology t) {
 // buildVisualScene
 // ─────────────────────────────────────────────────────────────────────────────
 
-VisualScene
-TraceVisualAdapter::buildVisualScene(const StepRecord &step,
-                                     const ExecutionTrace &trace,
-                                     const std::string &targetVarName,
-                                     float animationProgress) {
-  (void)animationProgress;
-  VisualScene scene;
-  scene.is_empty = true;
+namespace {
 
-  if (step.variables.empty() && step.call_stack.size() <= 1) return scene;
+using NamedValue = std::pair<std::string, RuntimeValue>;
 
-  // ── Resolve target variable via zero-name ML step analysis ────────────────
-  StepAnalysisResult step_res = TopologyInferrer::analyze_step(step, trace);
+// The variable a scene is built around, possibly found in a caller frame.
+struct SceneTarget {
+  const NamedValue *var = nullptr;
+  const StepRecord *step = nullptr; // step whose variables contain `var`
+  std::string resolved_name;        // name passed to topology inference
+  std::string scope_source;         // "from caller()" when found in a caller frame
+};
 
-  std::string resolvedName = targetVarName;
-  if (resolvedName.empty()) {
-    resolvedName = step_res.primary_var;
-  }
+// Picks the scene variable: the pinned target, else the inferred primary, else the
+// first variable. Falls back to caller frames to keep a data structure in view
+// while stepping through helpers. `callerStorage` backs `step` for caller frames.
+SceneTarget resolve_target(const StepRecord &step, const std::string &targetVarName,
+                           const std::string &primaryVar, StepRecord &callerStorage) {
+  SceneTarget t;
+  t.step = &step;
+  t.resolved_name = targetVarName.empty() ? primaryVar : targetVarName;
 
-  const StepRecord *activeStepPtr = &step;
-  StepRecord callerStepStorage;
-
-  const std::pair<std::string, RuntimeValue> *chosen = nullptr;
-  if (!resolvedName.empty()) {
+  if (!t.resolved_name.empty()) {
     for (const auto &v : step.variables) {
-      if (v.first == resolvedName) { chosen = &v; break; }
+      if (v.first == t.resolved_name) { t.var = &v; break; }
     }
   }
-  if (!chosen && !step.variables.empty() && targetVarName.empty()) {
-    chosen = &step.variables[0];
+  if (!t.var && !step.variables.empty() && targetVarName.empty()) {
+    t.var = &step.variables[0];
   }
 
   // Scope continuity: if pinned targetVarName isn't in top frame, OR if top frame
   // only has a scalar/pointer while a caller frame holds a structured DS, look up caller frames.
-  bool needCallerFallback = (!targetVarName.empty() && !chosen) ||
+  bool needCallerFallback = (!targetVarName.empty() && !t.var) ||
                             (targetVarName.empty() && step.call_stack.size() > 1 &&
-                             (!chosen || (chosen->second.kind != ValueKind::ARRAY &&
-                                          chosen->second.kind != ValueKind::STRUCT)));
+                             (!t.var || (t.var->second.kind != ValueKind::ARRAY &&
+                                         t.var->second.kind != ValueKind::STRUCT)));
   if (needCallerFallback && step.call_stack.size() > 1) {
     for (size_t fi = 1; fi < step.call_stack.size(); ++fi) {
       const auto &fr = step.call_stack[fi];
@@ -72,205 +70,199 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
                          ? (v.first == targetVarName)
                          : (v.second.kind == ValueKind::ARRAY || v.second.kind == ValueKind::STRUCT);
         if (match) {
-          callerStepStorage = step;
-          callerStepStorage.variables = fr.variables;
-          callerStepStorage.function_name = fr.name;
-          activeStepPtr = &callerStepStorage;
-          resolvedName = v.first;
-          for (const auto &cv : activeStepPtr->variables) {
-            if (cv.first == resolvedName) { chosen = &cv; break; }
+          callerStorage = step;
+          callerStorage.variables = fr.variables;
+          callerStorage.function_name = fr.name;
+          t.step = &callerStorage;
+          t.resolved_name = v.first;
+          for (const auto &cv : callerStorage.variables) {
+            if (cv.first == t.resolved_name) { t.var = &cv; break; }
           }
-          scene.scope_source = "from " + fr.name + "()";
+          t.scope_source = "from " + fr.name + "()";
           break;
         }
       }
-      if (!scene.scope_source.empty()) break;
+      if (!t.scope_source.empty()) break;
     }
   }
 
-  if (!chosen && !step.variables.empty()) chosen = &step.variables[0];
-  if (!chosen) return scene;
+  if (!t.var && !step.variables.empty()) t.var = &step.variables[0];
+  return t;
+}
 
-  const std::string  &varName = chosen->first;
-  const RuntimeValue &val     = chosen->second;
+// Array cells, swap/mutation narration, comparison summary and cursor pointers.
+void build_array_scene(VisualScene &scene, const StepRecord &step,
+                       const std::string &varName, const RuntimeValue &val) {
+  std::unordered_map<size_t, std::string> mutatedPrev;
+  for (const auto &mut : step.delta.array_mutations) {
+    if (mut.variable_name == varName) mutatedPrev[mut.index] = mut.prev_value;
+  }
+
+  const size_t count = val.elements.size();
+  for (size_t i = 0; i < count; ++i) {
+    VisualNode node;
+    node.id         = static_cast<int64_t>(i);
+    node.label      = "[" + std::to_string(i) + "]";
+    node.value      = val.elements[i].to_string();
+    node.type       = val.elements[i].type_name;
+    node.kind       = VisualNodeKind::ARRAY_CELL;
+    auto mIt = mutatedPrev.find(i);
+    if (mIt != mutatedPrev.end()) {
+      node.is_mutated = true;
+      node.prev_value = mIt->second;
+    }
+    scene.nodes.push_back(std::move(node));
+  }
+
+  // Build concise narration & comparison summary for array operations
+  bool isSwap = false;
+  if (!step.delta.array_mutations.empty()) {
+    const auto &muts = step.delta.array_mutations;
+    if (is_array_swap(step.delta) && muts[0].variable_name == varName) {
+      isSwap = true;
+      scene.narration = "Swap " + varName + "[" + std::to_string(muts[0].index) + "] (" +
+                        muts[0].prev_value + ") <-> [" + std::to_string(muts[1].index) +
+                        "] (" + muts[1].prev_value + ")";
+    } else {
+      std::string narr;
+      size_t shown = std::min<size_t>(muts.size(), 2);
+      for (size_t k = 0; k < shown; ++k) {
+        if (k > 0) narr += "  |  ";
+        narr += muts[k].variable_name + "[" + std::to_string(muts[k].index) + "]: " +
+                muts[k].prev_value + " -> " + muts[k].curr_value;
+      }
+      if (muts.size() > 2) narr += " (+" + std::to_string(muts.size() - 2) + ")";
+      scene.narration = std::move(narr);
+    }
+  }
+
+  const TopologyGraph &g = scene.graph;
+  if (!isSwap && g.compare_a >= 0 && g.compare_b >= 0 &&
+      static_cast<size_t>(g.compare_a) < count &&
+      static_cast<size_t>(g.compare_b) < count &&
+      g.compare_a != g.compare_b) {
+    size_t ia = static_cast<size_t>(g.compare_a);
+    size_t ib = static_cast<size_t>(g.compare_b);
+    const std::string &va = scene.nodes[ia].value;
+    const std::string &vb = scene.nodes[ib].value;
+    scene.compare_summary = "Compare " + varName + "[" + std::to_string(ia) + "] (" + va + ") " +
+                            crix::compare_relation(va, vb) + " [" + std::to_string(ib) + "] (" + vb + ")";
+  } else if (g.window_start != -1 && g.focus_index >= 0 &&
+             static_cast<size_t>(g.focus_index) < count) {
+    size_t mid = static_cast<size_t>(g.focus_index);
+    const std::string &vm = scene.nodes[mid].value;
+    for (const auto &v : step.variables) {
+      if (v.first == "target" || v.first == "key" || v.first == "val" ||
+          v.first == "x" || v.first == "k") {
+        std::string vt = v.second.to_string();
+        scene.compare_summary = "Compare " + varName + "[" + std::to_string(mid) + "] (" + vm +
+                                ") " + crix::compare_relation(vm, vt) + " " + v.first + " (" + vt + ")";
+        break;
+      }
+    }
+  }
+
+  // Reuse role-filtered cursor/bound labels populated on scene.graph.nodes
+  for (size_t i = 0; i < g.nodes.size() && i < count; ++i) {
+    for (const auto &lbl : g.nodes[i].pointer_labels) {
+      VisualPointer ptr;
+      ptr.label        = lbl;
+      ptr.target_index = static_cast<int64_t>(i);
+      scene.pointers.push_back(ptr);
+    }
+  }
+}
+
+// One node for a struct, pointer or scalar variable.
+VisualNode build_single_node(const std::string &varName, const RuntimeValue &val, bool mutated) {
+  VisualNode node;
+  node.id         = 0;
+  node.label      = varName;
+  node.type       = val.type_name;
+  node.is_mutated = mutated;
+  switch (val.kind) {
+    case ValueKind::STRUCT:
+      node.kind = VisualNodeKind::STRUCT_RECORD;
+      for (const auto &f : val.fields) {
+        VisualProperty prop;
+        prop.name       = f.first;
+        prop.value      = f.second.to_string();
+        prop.type       = f.second.type_name;
+        prop.is_mutated = mutated;
+        node.properties.push_back(std::move(prop));
+      }
+      break;
+    case ValueKind::POINTER:
+      node.kind  = VisualNodeKind::POINTER_LINK;
+      node.value = val.raw_value.empty() ? val.to_string() : val.raw_value;
+      break;
+    default:
+      node.kind  = VisualNodeKind::SCALAR;
+      node.value = val.to_string();
+      break;
+  }
+  return node;
+}
+
+// "Updated a, b, c (+N)" or "fn() : line L" when nothing more specific applies.
+std::string fallback_narration(const StepRecord &step) {
+  const auto &mods = step.delta.modified_vars;
+  if (!mods.empty()) {
+    std::string narr = "Updated ";
+    size_t shown = std::min<size_t>(mods.size(), 3);
+    for (size_t i = 0; i < shown; ++i) {
+      if (i > 0) narr += ", ";
+      narr += mods[i];
+    }
+    if (mods.size() > 3) narr += " (+" + std::to_string(mods.size() - 3) + ")";
+    return narr;
+  }
+  if (!step.function_name.empty()) {
+    return step.function_name + "() : line " + std::to_string(step.line);
+  }
+  return "";
+}
+
+} // namespace
+
+VisualScene
+TraceVisualAdapter::buildVisualScene(const StepRecord &step,
+                                     const ExecutionTrace &trace,
+                                     const std::string &targetVarName,
+                                     const StepAnalysisResult *analysis) {
+  VisualScene scene;
+  scene.is_empty = true;
+
+  if (step.variables.empty() && step.call_stack.size() <= 1) return scene;
+
+  // ── Resolve target variable via zero-name ML step analysis ────────────────
+  StepAnalysisResult local_res;
+  if (!analysis) local_res = TopologyInferrer::analyze_step(step, trace);
+  const StepAnalysisResult &step_res = analysis ? *analysis : local_res;
+
+  StepRecord callerStorage;
+  SceneTarget target = resolve_target(step, targetVarName, step_res.primary_var, callerStorage);
+  scene.scope_source = target.scope_source;
+  if (!target.var) return scene;
+
+  const std::string  &varName = target.var->first;
+  const RuntimeValue &val     = target.var->second;
 
   scene.title     = varName;
   scene.type_name = val.type_name;
   scene.is_empty  = false;
-  scene.graph     = TopologyInferrer::infer(*activeStepPtr, trace, resolvedName);
+  scene.graph     = TopologyInferrer::infer(*target.step, trace, target.resolved_name,
+                                            target.step == &step ? &step_res : nullptr);
 
-  // ── Complexity hint (computed once per scene from full trace) ─────────────
-  ComplexityHint cx = ComplexityEstimator::estimate(trace, varName);
-  scene.complexity_hint = cx.big_o;
-  scene.graph.complexity_hint = cx.big_o;
-
-  // ── Build modified-vars lookup ────────────────────────────────────────────
-  std::unordered_set<std::string> modVars(step.delta.modified_vars.begin(),
-                                          step.delta.modified_vars.end());
-
-  // ── Build VisualNodes from chosen variable ────────────────────────────────
-  switch (val.kind) {
-
-  case ValueKind::ARRAY: {
-    std::unordered_map<size_t, std::string> mutatedPrev;
-    for (const auto &mut : step.delta.array_mutations) {
-      if (mut.variable_name == varName) mutatedPrev[mut.index] = mut.prev_value;
-    }
-
-    const size_t count = val.elements.size();
-    for (size_t i = 0; i < count; ++i) {
-      VisualNode node;
-      node.id         = static_cast<int64_t>(i);
-      node.label      = "[" + std::to_string(i) + "]";
-      node.value      = val.elements[i].to_string();
-      node.type       = val.elements[i].type_name;
-      node.kind       = VisualNodeKind::ARRAY_CELL;
-      auto mIt = mutatedPrev.find(i);
-      if (mIt != mutatedPrev.end()) {
-        node.is_mutated = true;
-        node.prev_value = mIt->second;
-      }
-      scene.nodes.push_back(std::move(node));
-    }
-
-    // Build concise narration & comparison summary for array operations
-    bool isSwap = false;
-    if (!step.delta.array_mutations.empty()) {
-      const auto &muts = step.delta.array_mutations;
-      if (muts.size() == 2 &&
-          muts[0].variable_name == varName && muts[1].variable_name == varName &&
-          muts[0].prev_value == muts[1].curr_value &&
-          muts[0].curr_value == muts[1].prev_value) {
-        isSwap = true;
-        scene.narration = "Swap " + varName + "[" + std::to_string(muts[0].index) + "] (" +
-                          muts[0].prev_value + ") <-> [" + std::to_string(muts[1].index) +
-                          "] (" + muts[1].prev_value + ")";
-      } else {
-        std::string narr;
-        size_t shown = std::min<size_t>(muts.size(), 2);
-        for (size_t k = 0; k < shown; ++k) {
-          if (k > 0) narr += "  |  ";
-          narr += muts[k].variable_name + "[" + std::to_string(muts[k].index) + "]: " +
-                  muts[k].prev_value + " -> " + muts[k].curr_value;
-        }
-        if (muts.size() > 2) narr += " (+" + std::to_string(muts.size() - 2) + ")";
-        scene.narration = std::move(narr);
-      }
-    }
-
-    auto formatRel = [](const std::string &aStr, const std::string &bStr) -> std::string {
-      try {
-        size_t p1 = 0, p2 = 0;
-        double da = std::stod(aStr, &p1);
-        double db = std::stod(bStr, &p2);
-        if (p1 == aStr.size() && p2 == bStr.size()) {
-          if (da < db) return "<";
-          if (da > db) return ">";
-          return "==";
-        }
-      } catch (...) {}
-      return (aStr == bStr) ? "==" : "!=";
-    };
-
-    if (!isSwap && scene.graph.compare_a >= 0 && scene.graph.compare_b >= 0 &&
-        static_cast<size_t>(scene.graph.compare_a) < count &&
-        static_cast<size_t>(scene.graph.compare_b) < count &&
-        scene.graph.compare_a != scene.graph.compare_b) {
-      size_t ia = static_cast<size_t>(scene.graph.compare_a);
-      size_t ib = static_cast<size_t>(scene.graph.compare_b);
-      const std::string &va = scene.nodes[ia].value;
-      const std::string &vb = scene.nodes[ib].value;
-      scene.compare_summary = "Compare " + varName + "[" + std::to_string(ia) + "] (" + va + ") " +
-                              formatRel(va, vb) + " [" + std::to_string(ib) + "] (" + vb + ")";
-    } else if (scene.graph.window_start != -1 && scene.graph.focus_index >= 0 &&
-               static_cast<size_t>(scene.graph.focus_index) < count) {
-      size_t mid = static_cast<size_t>(scene.graph.focus_index);
-      const std::string &vm = scene.nodes[mid].value;
-      for (const auto &v : step.variables) {
-        if (v.first == "target" || v.first == "key" || v.first == "val" ||
-            v.first == "x" || v.first == "k") {
-          std::string vt = v.second.to_string();
-          scene.compare_summary = "Compare " + varName + "[" + std::to_string(mid) + "] (" + vm +
-                                  ") " + formatRel(vm, vt) + " " + v.first + " (" + vt + ")";
-          break;
-        }
-      }
-    }
-
-    // Reuse role-filtered cursor/bound labels populated on scene.graph.nodes
-    for (size_t i = 0; i < scene.graph.nodes.size() && i < count; ++i) {
-      for (const auto &lbl : scene.graph.nodes[i].pointer_labels) {
-        VisualPointer ptr;
-        ptr.label        = lbl;
-        ptr.target_index = static_cast<int64_t>(i);
-        scene.pointers.push_back(ptr);
-      }
-    }
-    break;
+  if (val.kind == ValueKind::ARRAY) {
+    build_array_scene(scene, step, varName, val);
+  } else {
+    const auto &mods = step.delta.modified_vars;
+    bool mutated = std::find(mods.begin(), mods.end(), varName) != mods.end();
+    scene.nodes.push_back(build_single_node(varName, val, mutated));
   }
 
-  case ValueKind::STRUCT: {
-    VisualNode node;
-    node.id         = 0;
-    node.label      = varName;
-    node.type       = val.type_name;
-    node.kind       = VisualNodeKind::STRUCT_RECORD;
-    node.is_mutated = (modVars.find(varName) != modVars.end());
-    for (const auto &f : val.fields) {
-      VisualProperty prop;
-      prop.name      = f.first;
-      prop.value     = f.second.to_string();
-      prop.type      = f.second.type_name;
-      prop.is_mutated = node.is_mutated;
-      node.properties.push_back(std::move(prop));
-    }
-    scene.nodes.push_back(std::move(node));
-    break;
-  }
-
-  case ValueKind::POINTER: {
-    VisualNode node;
-    node.id         = 0;
-    node.label      = varName;
-    node.value      = val.raw_value.empty() ? val.to_string() : val.raw_value;
-    node.type       = val.type_name;
-    node.kind       = VisualNodeKind::POINTER_LINK;
-    node.is_mutated = (modVars.find(varName) != modVars.end());
-    scene.nodes.push_back(std::move(node));
-    break;
-  }
-
-  case ValueKind::PRIMITIVE:
-  default: {
-    VisualNode node;
-    node.id         = 0;
-    node.label      = varName;
-    node.value      = val.to_string();
-    node.type       = val.type_name;
-    node.kind       = VisualNodeKind::SCALAR;
-    node.is_mutated = (modVars.find(varName) != modVars.end());
-    scene.nodes.push_back(std::move(node));
-    break;
-  }
-  }
-
-  if (scene.narration.empty()) {
-    if (!step.delta.modified_vars.empty()) {
-      std::string narr = "Updated ";
-      size_t shown = std::min<size_t>(step.delta.modified_vars.size(), 3);
-      for (size_t i = 0; i < shown; ++i) {
-        if (i > 0) narr += ", ";
-        narr += step.delta.modified_vars[i];
-      }
-      if (step.delta.modified_vars.size() > 3) {
-        narr += " (+" + std::to_string(step.delta.modified_vars.size() - 3) + ")";
-      }
-      scene.narration = std::move(narr);
-    } else if (!step.function_name.empty()) {
-      scene.narration = step.function_name + "() : line " + std::to_string(step.line);
-    }
-  }
-
+  if (scene.narration.empty()) scene.narration = fallback_narration(step);
   return scene;
 }
 
@@ -280,11 +272,14 @@ TraceVisualAdapter::buildVisualScene(const StepRecord &step,
 
 std::vector<DataStructureCandidate>
 TraceVisualAdapter::discoverDataStructures(const StepRecord &step,
-                                           const ExecutionTrace &trace) {
+                                           const ExecutionTrace &trace,
+                                           const StepAnalysisResult *analysis) {
   std::vector<DataStructureCandidate> candidates;
   std::unordered_set<std::string> seen;
 
-  StepAnalysisResult step_res = TopologyInferrer::analyze_step(step, trace);
+  StepAnalysisResult local_res;
+  if (!analysis) local_res = TopologyInferrer::analyze_step(step, trace);
+  const StepAnalysisResult &step_res = analysis ? *analysis : local_res;
   std::unordered_map<std::string, VariableRoleResult> role_map;
   for (const auto &vr : step_res.variables) {
     role_map[vr.name] = vr;

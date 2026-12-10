@@ -25,15 +25,17 @@ class TraceVisualAdapter {
 public:
   // Convert a CRIX StepRecord into an independent, modular VisualScene.
   // Uses TopologyInferrer (TopologyMLP + RoleMLP) for zero-name primary selection.
+  // `analysis` may pass a TopologyInferrer::analyze_step() result for `step`.
   static VisualScene buildVisualScene(const StepRecord &step,
                                       const ExecutionTrace &trace,
                                       const std::string &targetVarName,
-                                      float animationProgress);
+                                      const StepAnalysisResult *analysis = nullptr);
 
   // Discover all variables / data structures available in the current step,
   // sorted by ML-inferred role and topology priority (zero hardcoded names).
   static std::vector<DataStructureCandidate>
-  discoverDataStructures(const StepRecord &step, const ExecutionTrace &trace);
+  discoverDataStructures(const StepRecord &step, const ExecutionTrace &trace,
+                         const StepAnalysisResult *analysis = nullptr);
 };
 
 #endif // TRACE_VISUAL_ADAPTER_H

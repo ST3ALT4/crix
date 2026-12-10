@@ -63,6 +63,14 @@ def parse_feature_string(text: str) -> Dict[str, str]:
     return tokens
 
 
+# Canonical token order emitted by TopologyInferrer::serialize_features().
+FEATURE_ORDER = ("kind",) + NUMERIC_KEYS[:4] + ("mut_pattern",) + NUMERIC_KEYS[4:]
+
+
+def format_feature_string(tokens: Dict[str, str]) -> str:
+    return " ".join(f"{k}:{tokens[k]}" for k in FEATURE_ORDER if k in tokens)
+
+
 def _to_float(val: str) -> float:
     try:
         return max(0.0, float(val))

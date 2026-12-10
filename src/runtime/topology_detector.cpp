@@ -399,37 +399,3 @@ TopologyGraph TopologyDetector::buildGraph(const StepRecord &step,
   g.nodes.push_back(std::move(node));
   return g;
 }
-
-TopologyGraph TopologyDetector::discover(const StepRecord &step,
-                                         const ExecutionTrace &trace,
-                                         const std::string &targetVarName) {
-  if (step.variables.empty()) {
-    TopologyGraph g;
-    g.topology = DSATopology::GENERIC_SCALAR;
-    return g;
-  }
-
-  std::string varName = targetVarName.empty() ? step.variables[0].first : targetVarName;
-  BehavioralProfile prof = BehaviorAnalyzer::analyze(step, trace, varName);
-
-  DSATopology topo = DSATopology::GENERIC_SCALAR;
-  if (prof.call_stack_recursion_depth >= 1 && (varName == "call_stack" || targetVarName.empty())) {
-    topo = DSATopology::RECURSION_TREE;
-  } else if (prof.collection_dimension == 2 || prof.access_pattern == MutationAccessPattern::STRIDED_2D) {
-    topo = DSATopology::GRID_2D;
-  } else if (prof.pointer_graph.max_out_degree == 2 || prof.self_referential_field_count == 2) {
-    topo = DSATopology::BINARY_TREE;
-  } else if (prof.pointer_graph.max_out_degree == 1 || prof.self_referential_field_count == 1) {
-    topo = DSATopology::LINKED_LIST;
-  } else if (prof.pointer_graph.max_out_degree > 2) {
-    topo = DSATopology::GENERAL_TREE;
-  } else if (prof.access_pattern == MutationAccessPattern::LIFO) {
-    topo = DSATopology::STACK;
-  } else if (prof.access_pattern == MutationAccessPattern::FIFO) {
-    topo = DSATopology::QUEUE;
-  } else if (prof.collection_dimension == 1) {
-    topo = DSATopology::SEQUENCE_1D;
-  }
-
-  return buildGraph(step, trace, varName, topo);
-}

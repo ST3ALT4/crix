@@ -1,0 +1,35 @@
+#ifndef CRIX_LANGUAGE_H
+#define CRIX_LANGUAGE_H
+
+#include <string>
+
+namespace crix {
+
+enum class SourceLanguage {
+  UNKNOWN,
+  C,
+  CPP,
+  RUST,
+  GO,
+  PYTHON,
+  JAVA,
+  JAVASCRIPT,
+  TYPESCRIPT,
+};
+
+// Classifies a source file by its extension (case-sensitive, like compilers).
+SourceLanguage language_from_path(const std::string &path);
+
+// LSP `languageId` for a language ("plaintext" when unknown).
+const char *lsp_language_id(SourceLanguage lang);
+
+// Default LSP server command for a language (clangd when unknown).
+const char *default_lsp_server(SourceLanguage lang);
+
+// Default DAP adapter for a language (lldb-dap when unknown). Go prefers
+// dlv-dap when `dlv` is on PATH.
+std::string default_dap_adapter(SourceLanguage lang);
+
+} // namespace crix
+
+#endif // CRIX_LANGUAGE_H

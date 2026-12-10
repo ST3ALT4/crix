@@ -159,8 +159,7 @@ void SceneRenderer::updateFrameState(float timeSeconds, float animProgress) {
   m_animProgress = std::clamp(animProgress, 0.0f, 1.0f);
 }
 
-void SceneRenderer::render(uint32_t imageIndex, vk::CommandBuffer cmd) {
-  (void)imageIndex;
+void SceneRenderer::render(vk::CommandBuffer cmd) {
   if (m_vpW <= 1.0f || m_vpH <= 1.0f) return;
 
   // Upload UBO

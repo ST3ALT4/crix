@@ -22,7 +22,7 @@ from features import (  # noqa: E402
     VALID_ROLES,
     encode_role_features,
 )
-from infer import CrixInferenceEngine  # noqa: E402
+from numpy_engine import CrixInferenceEngine  # noqa: E402
 from train import (  # noqa: E402
     compute_macro_f1,
     load_deduplicated_dataset,

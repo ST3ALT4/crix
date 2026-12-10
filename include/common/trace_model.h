@@ -5,7 +5,6 @@
 #include <vector>
 #include <unordered_map>
 #include <memory>
-#include "common/graph_snapshot.h"
 
 enum class ValueKind {
   PRIMITIVE,
@@ -60,9 +59,6 @@ struct StepRecord {
   // LSP-sourced annotations (populated by annotate_trace() if LSP ran)
   std::unordered_map<std::string, std::string> var_scope_names;  // varname → scope
   std::unordered_map<std::string, int>         var_symbol_kinds; // varname → LspSymbolKind int
-
-  // Model-guided topology and graph snapshots
-  std::vector<GraphSnapshot> snapshots;
 };
 
 enum class TraceErrorKind {
@@ -86,10 +82,13 @@ struct ExecutionTrace {
   std::string expected_output;
   std::unordered_map<int, int> line_hits;
 
-  std::string to_json(bool pretty = true) const;
+  std::string to_json() const;
 };
 
 // Compute state mutations between prev_step and curr_step
 StepDelta compute_delta(const StepRecord &prev_step, const StepRecord &curr_step);
+
+// True when the delta is exactly two writes to the same array that exchange values.
+bool is_array_swap(const StepDelta &delta);
 
 #endif // TRACE_MODEL_H

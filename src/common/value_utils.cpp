@@ -1,5 +1,7 @@
 #include "common/value_utils.h"
 #include <cctype>
+#include <iomanip>
+#include <sstream>
 
 namespace crix {
 
@@ -63,6 +65,53 @@ bool parse_strict_int64(const std::string &raw, int64_t &out) {
     }
   } catch (...) {}
   return false;
+}
+
+std::string to_lower(std::string s) {
+  for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+std::string path_basename(const std::string &path) {
+  size_t idx = path.find_last_of("/\\");
+  return (idx == std::string::npos) ? path : path.substr(idx + 1);
+}
+
+std::string json_escape(const std::string &s) {
+  std::ostringstream o;
+  for (char c : s) {
+    switch (c) {
+    case '"': o << "\\\""; break;
+    case '\\': o << "\\\\"; break;
+    case '\b': o << "\\b"; break;
+    case '\f': o << "\\f"; break;
+    case '\n': o << "\\n"; break;
+    case '\r': o << "\\r"; break;
+    case '\t': o << "\\t"; break;
+    default:
+      if ('\x00' <= c && c <= '\x1f') {
+        o << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(c);
+      } else {
+        o << c;
+      }
+    }
+  }
+  return o.str();
+}
+
+std::string compare_relation(const std::string &a, const std::string &b) {
+  try {
+    size_t pa = 0, pb = 0;
+    double da = std::stod(a, &pa);
+    double db = std::stod(b, &pb);
+    if (pa == a.size() && pb == b.size()) {
+      if (da < db) return "<";
+      if (da > db) return ">";
+      return "==";
+    }
+  } catch (...) {
+  }
+  return (a == b) ? "==" : "!=";
 }
 
 } // namespace crix

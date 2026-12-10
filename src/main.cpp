@@ -4,10 +4,9 @@
 #include <string>
 #include <vector>
 
-#include "common/compiler_helper.h"
-#include "static/lsp_analyzer.h"
+#include "common/value_utils.h"
 #include "report/report.h"
-#include "runtime/runtime_analyze.h"
+#include "runtime/trace_pipeline.h"
 #include "runtime/topology_inferrer.h"
 #include "visualizer/visualizer_app.h"
 #include "visualizer/visualizer_config.h"
@@ -16,14 +15,8 @@ namespace {
 
 constexpr const char* CRIX_VERSION = "0.1.0";
 
-std::string prog_name(const char* argv0) {
-  std::string s = argv0 ? argv0 : "crix";
-  size_t pos = s.find_last_of("/\\");
-  return (pos == std::string::npos) ? s : s.substr(pos + 1);
-}
-
 void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
-  std::string p = prog_name(argv0);
+  std::string p = crix::path_basename(argv0 ? argv0 : "crix");
   std::ostream& os = (exit_code == EXIT_SUCCESS) ? std::cout : std::cerr;
   os << "CRIX — Code Runtime & Input eXplorer (v" << CRIX_VERSION << ")\n\n"
      << "Usage:\n"
@@ -49,25 +42,22 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
 }
 
 bool parse_positive_int(const std::string& val, int& out) {
-  if (val.empty()) return false;
-  try {
-    size_t pos = 0;
-    long parsed = std::stol(val, &pos);
-    if (pos != val.size() || parsed <= 0 || parsed > 1000000) return false;
-    out = static_cast<int>(parsed);
-    return true;
-  } catch (...) {
-    return false;
-  }
+  int64_t parsed = 0;
+  if (!crix::parse_strict_int64(val, parsed) || parsed <= 0 || parsed > 1000000) return false;
+  out = static_cast<int>(parsed);
+  return true;
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
+struct CliOptions {
   VisualizerConfig cfg;
-  std::vector<std::string> extra;
+  std::vector<std::string> prog_args; // everything after "--"
   bool headless = false;
   std::string format = "table";
+};
+
+// Parses argv into `opts`. Returns -1 to continue, otherwise the exit code.
+int parse_args(int argc, char** argv, CliOptions& opts) {
+  VisualizerConfig& cfg = opts.cfg;
 
   auto take_value = [&](int& i, const std::string& arg, const std::string& prefix) -> std::string {
     if (arg.size() > prefix.size() && arg[prefix.size()] == '=') {
@@ -90,16 +80,16 @@ int main(int argc, char** argv) {
       std::cout << "crix " << CRIX_VERSION << "\n";
       return EXIT_SUCCESS;
     } else if (arg == "--headless") {
-      headless = true;
+      opts.headless = true;
     } else if (arg == "--verbose" || arg == "-v") {
       cfg.verbose = true;
     } else if (arg == "--format" || arg.rfind("--format=", 0) == 0) {
-      format = take_value(i, arg, "--format");
-      if (format != "table" && format != "json") {
-        std::cerr << "Error: invalid --format '" << format << "' (expected 'table' or 'json').\n";
+      opts.format = take_value(i, arg, "--format");
+      if (opts.format != "table" && opts.format != "json") {
+        std::cerr << "Error: invalid --format '" << opts.format << "' (expected 'table' or 'json').\n";
         return EXIT_FAILURE;
       }
-      if (format == "json") headless = true;
+      if (opts.format == "json") opts.headless = true;
     } else if (arg == "--out" || arg.rfind("--out=", 0) == 0) {
       cfg.out_json_path = take_value(i, arg, "--out");
     } else if (arg == "--max-steps" || arg.rfind("--max-steps=", 0) == 0) {
@@ -113,7 +103,7 @@ int main(int argc, char** argv) {
     } else if (arg == "--lsp-server" || arg.rfind("--lsp-server=", 0) == 0) {
       cfg.lsp_server_cmd = take_value(i, arg, "--lsp-server");
     } else if (arg == "--") {
-      for (int j = i + 1; j < argc; ++j) extra.push_back(argv[j]);
+      for (int j = i + 1; j < argc; ++j) opts.prog_args.push_back(argv[j]);
       break;
     } else if (!arg.empty() && arg[0] != '-') {
       if (!cfg.initial_file.empty()) {
@@ -127,8 +117,8 @@ int main(int argc, char** argv) {
     }
   }
 
-  if (headless && cfg.initial_file.empty()) {
-    std::cerr << "Error: --headless/--json requires an input source file.\n";
+  if (opts.headless && cfg.initial_file.empty()) {
+    std::cerr << "Error: --headless/--format=json requires an input source file.\n";
     return EXIT_FAILURE;
   }
 
@@ -136,72 +126,57 @@ int main(int argc, char** argv) {
     std::cerr << "Error: input file not found: " << cfg.initial_file << "\n";
     return EXIT_FAILURE;
   }
+  return -1;
+}
 
-  // ── LSP analysis (non-fatal) ───────────────────────────────────────────────
-  if (!cfg.initial_file.empty()) {
-    LspConfig lsp_cfg;
-    lsp_cfg.server_cmd = cfg.lsp_server_cmd.empty()
-                         ? detect_lsp_server(cfg.initial_file)
-                         : cfg.lsp_server_cmd;
-    if (cfg.verbose) {
-      std::cerr << "[lsp] using server: " << lsp_cfg.server_cmd << "\n";
-    }
-    cfg.lsp_symbols = lsp_analyze(cfg.initial_file, lsp_cfg);
-    if (cfg.verbose) {
-      if (cfg.lsp_symbols.empty()) {
-        std::cerr << "[lsp] no symbols — continuing without LSP annotations\n";
-      } else {
-        std::cerr << "[lsp] " << cfg.lsp_symbols.size() << " symbol(s) extracted\n";
-      }
+// Trace the file and print a summary (table or JSON) without opening the GUI.
+int run_headless(const CliOptions& opts) {
+  const VisualizerConfig& cfg = opts.cfg;
+
+  TracePipelineConfig pcfg;
+  pcfg.source_path    = cfg.initial_file;
+  pcfg.adapter_path   = cfg.adapter_path;
+  pcfg.lsp_server_cmd = cfg.lsp_server_cmd;
+  pcfg.max_steps      = static_cast<size_t>(cfg.max_steps);
+  pcfg.prog_args      = opts.prog_args;
+  pcfg.verbose        = cfg.verbose;
+
+  TracePipelineResult res = run_trace_pipeline(pcfg);
+  if (res.failure == TracePipelineResult::Failure::COMPILE) {
+    std::cerr << "Error: compilation failed:\n" << res.error_message << "\n";
+    return EXIT_FAILURE;
+  }
+  if (res.failure == TracePipelineResult::Failure::TRACE) {
+    std::cerr << "Error: DAP analysis failed: " << res.error_message << "\n";
+    return EXIT_FAILURE;
+  }
+
+  TopologyInferrer::init("model/onnx", "general", cfg.verbose);
+
+  if (!cfg.out_json_path.empty()) {
+    if (export_trace_json(res.trace, cfg.out_json_path) && cfg.verbose) {
+      std::cerr << "[crix] Exported trace JSON to: " << cfg.out_json_path << "\n";
     }
   }
 
-  // ── Headless execution mode ────────────────────────────────────────────────
-  if (headless) {
-    CompiledTarget target = prepare_target(cfg.initial_file);
-    if (!target.success) {
-      std::cerr << "Error: compilation failed:\n" << target.error_message << "\n";
-      return EXIT_FAILURE;
-    }
-
-    RuntimeConfig rcfg;
-    rcfg.max_steps    = static_cast<size_t>(cfg.max_steps);
-    rcfg.adapter_path = cfg.adapter_path.empty()
-                        ? detect_dap_adapter(cfg.initial_file)
-                        : cfg.adapter_path;
-
-    RuntimeResult res = runtime_analyze_dap(
-        target.binary_path, cfg.initial_file, extra, rcfg);
-    target.cleanup();
-
-    if (!res.success) {
-      std::cerr << "Error: DAP analysis failed: " << res.error_message << "\n";
-      return EXIT_FAILURE;
-    }
-
-    if (!cfg.lsp_symbols.empty()) {
-      annotate_trace(res.trace, cfg.lsp_symbols);
-    }
-
-    TopologyInferrer::init("model/onnx", "general", cfg.verbose);
-
-    if (!cfg.out_json_path.empty()) {
-      if (export_trace_json(res.trace, cfg.out_json_path) && cfg.verbose) {
-        std::cerr << "[crix] Exported trace JSON to: " << cfg.out_json_path << "\n";
-      }
-    }
-
-    if (format == "json") {
-      report_summary_json(res.trace, cfg.initial_file);
-    } else {
-      report_summary_table(res.trace, cfg.initial_file);
-    }
-
-    TopologyInferrer::shutdown();
-    return EXIT_SUCCESS;
+  if (opts.format == "json") {
+    report_summary_json(res.trace, cfg.initial_file);
+  } else {
+    report_summary_table(res.trace, cfg.initial_file);
   }
 
-  // ── Launch visualizer (GUI) ────────────────────────────────────────────────
-  run_visualizer(cfg);
+  TopologyInferrer::shutdown();
+  return EXIT_SUCCESS;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  CliOptions opts;
+  if (int rc = parse_args(argc, argv, opts); rc >= 0) return rc;
+
+  if (opts.headless) return run_headless(opts);
+
+  run_visualizer(opts.cfg);
   return EXIT_SUCCESS;
 }

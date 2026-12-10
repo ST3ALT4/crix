@@ -30,109 +30,8 @@ static const char* lsp_kind_str(int kind) {
 
 static void json_str(const std::string& s) {
   std::putchar('"');
-  for (char c : s) {
-    switch (c) {
-    case '"':  std::fputs("\\\"", stdout); break;
-    case '\\': std::fputs("\\\\", stdout); break;
-    case '\n': std::fputs("\\n",  stdout); break;
-    case '\r': std::fputs("\\r",  stdout); break;
-    case '\t': std::fputs("\\t",  stdout); break;
-    default:   std::putchar(c);
-    }
-  }
+  std::fputs(crix::json_escape(s).c_str(), stdout);
   std::putchar('"');
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Output A: Step-by-step timeline
-// ─────────────────────────────────────────────────────────────────────────────
-
-void report_timeline(const ExecutionTrace& trace, bool interactive) {
-  std::cout << "\n======================================================================\n";
-  std::cout << "  CRIX Dynamic Execution Timeline (DSA Animation Data)\n";
-  std::cout << "  File: " << trace.source_file
-            << " | Steps Recorded: " << trace.steps.size() << "\n";
-  std::cout << "======================================================================\n";
-
-  for (size_t idx = 0; idx < trace.steps.size(); ++idx) {
-    const auto& s = trace.steps[idx];
-
-    std::cout << "\n\033[1;36m[Step " << s.step_number << "]\033[0m "
-              << "\033[1m" << s.file << ":" << s.line << "\033[0m in "
-              << "\033[1;33m" << s.function_name << "()\033[0m";
-
-    if (s.call_stack.size() > 1) {
-      std::cout << "  \033[90m(stack:";
-      for (size_t f = 0; f < s.call_stack.size(); ++f) {
-        std::cout << (f == 0 ? " " : " -> ") << s.call_stack[f].name;
-      }
-      std::cout << ")\033[0m";
-    }
-    std::cout << "\n";
-
-    std::unordered_set<std::string> mod_set(
-        s.delta.modified_vars.begin(), s.delta.modified_vars.end());
-    std::unordered_set<size_t> mutated_indices;
-    for (const auto& mut : s.delta.array_mutations) {
-      mutated_indices.insert(mut.index);
-    }
-
-    for (const auto& p : s.variables) {
-      bool is_mod = mod_set.count(p.first) > 0;
-
-      // Scope annotation from LSP (if available)
-      std::string scope_tag;
-      auto sc_it = s.var_scope_names.find(p.first);
-      if (sc_it != s.var_scope_names.end() && !sc_it->second.empty()
-          && sc_it->second != "<global>") {
-        scope_tag = " \033[90m[" + sc_it->second + "]\033[0m";
-      }
-
-      std::cout << "  " << (is_mod ? "\033[1;32m* " : "  ") << p.first
-                << scope_tag
-                << " \033[90m(" << p.second.type_name << ")\033[0m = ";
-
-      if (p.second.kind == ValueKind::ARRAY) {
-        std::cout << "[";
-        for (size_t el_i = 0; el_i < p.second.elements.size(); ++el_i) {
-          if (el_i > 0) std::cout << ", ";
-          if (mutated_indices.count(el_i)) {
-            std::cout << "\033[1;31m" << p.second.elements[el_i].to_string() << "\033[0m";
-          } else {
-            std::cout << p.second.elements[el_i].to_string();
-          }
-        }
-        std::cout << "]";
-      } else {
-        if (is_mod) {
-          std::cout << "\033[1;32m" << p.second.to_string() << "\033[0m";
-        } else {
-          std::cout << p.second.to_string();
-        }
-      }
-      if (is_mod) std::cout << "\033[0m";
-      std::cout << "\n";
-    }
-
-    // Print graph snapshots if captured
-    for (const auto &snap : s.snapshots) {
-      std::cout << "  \033[1;35m" << snap.to_string() << "\033[0m\n";
-    }
-
-    if (!s.stdout_chunk.empty()) {
-      std::cout << "  \033[35m[stdout]\033[0m " << s.stdout_chunk;
-      if (s.stdout_chunk.back() != '\n') std::cout << "\n";
-    }
-
-    if (interactive && idx + 1 < trace.steps.size()) {
-      std::cout << "  \033[90m-- (Press Enter to continue, 'q' to end)... \033[0m"
-                << std::flush;
-      std::string input;
-      std::getline(std::cin, input);
-      if (input == "q" || input == "Q") interactive = false;
-    }
-  }
-  std::cout << "\n======================================================================\n\n";
 }
 
 bool export_trace_json(const ExecutionTrace& trace, const std::string& output_path) {
@@ -141,7 +40,7 @@ bool export_trace_json(const ExecutionTrace& trace, const std::string& output_pa
     std::cerr << "Failed to open " << output_path << " for writing trace JSON.\n";
     return false;
   }
-  out << trace.to_json(true);
+  out << trace.to_json();
   return true;
 }
 
@@ -177,7 +76,7 @@ final_variable_snapshot(const ExecutionTrace& trace) {
 static int count_live_subtree_nodes(const RuntimeValue& rv, int depth = 0) {
   if (depth > 32) return 0;
   std::string raw = rv.raw_value;
-  if (raw.find("error:") != std::string::npos || raw.find("read memory") != std::string::npos) {
+  if (crix::has_dap_error(raw)) {
     return -20; // heavily penalize corrupted / freed pointers
   }
   int count = 0;
@@ -222,7 +121,7 @@ static size_t select_peak_topology_step(const ExecutionTrace& trace) {
 
     for (const auto& v : step.variables) {
       std::string s = v.second.to_string();
-      if (s.find("error:") != std::string::npos || s.find("read memory") != std::string::npos) {
+      if (crix::has_dap_error(s)) {
         error_penalty += 5000;
       } else if (v.second.kind == ValueKind::ARRAY && !v.second.elements.empty()) {
         int n = count_live_subtree_nodes(v.second);
@@ -245,6 +144,24 @@ static size_t select_peak_topology_step(const ExecutionTrace& trace) {
     }
   }
   return static_cast<size_t>(best_idx);
+}
+
+// Topology/complexity headline computed at the trace's richest step.
+struct TraceHeadline {
+  StepAnalysisResult step_res;
+  std::string primary_var;
+  ComplexityHint complexity;
+  TopologyGraph graph;
+};
+
+static TraceHeadline analyze_headline(const ExecutionTrace& trace) {
+  TraceHeadline h;
+  const auto& peak_step = trace.steps[select_peak_topology_step(trace)];
+  h.step_res    = TopologyInferrer::analyze_step(peak_step, trace);
+  h.primary_var = h.step_res.primary_var;
+  h.complexity  = ComplexityEstimator::estimate(trace, h.primary_var);
+  h.graph       = TopologyInferrer::infer(peak_step, trace, h.primary_var, &h.step_res);
+  return h;
 }
 
 void report_summary_table(const ExecutionTrace& trace, const std::string& filepath) {
@@ -273,12 +190,9 @@ void report_summary_table(const ExecutionTrace& trace, const std::string& filepa
     }
   }
 
-  const size_t peak_idx = select_peak_topology_step(trace);
-  const auto& peak_step = trace.steps[peak_idx];
-  StepAnalysisResult step_res = TopologyInferrer::analyze_step(peak_step, trace);
-  std::string bestVar = step_res.primary_var;
-  ComplexityHint cx = ComplexityEstimator::estimate(trace, bestVar);
-  TopologyGraph g = TopologyInferrer::infer(peak_step, trace, bestVar);
+  const TraceHeadline head = analyze_headline(trace);
+  const ComplexityHint& cx = head.complexity;
+  const TopologyGraph&  g  = head.graph;
 
   std::printf("\nCRIX Summary — %s (%zu steps, %zu vars)\n",
               filepath.c_str(), trace.steps.size(), snap.size());
@@ -333,13 +247,11 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
 
   const auto  snap = final_variable_snapshot(trace);
   const auto& last = trace.steps.back();
-  const size_t peak_idx = select_peak_topology_step(trace);
-  const auto& peak_step = trace.steps[peak_idx];
-
-  StepAnalysisResult step_res = TopologyInferrer::analyze_step(peak_step, trace);
-  std::string bestVar = step_res.primary_var;
-  ComplexityHint cx = ComplexityEstimator::estimate(trace, bestVar);
-  TopologyGraph g = TopologyInferrer::infer(peak_step, trace, bestVar);
+  const TraceHeadline head = analyze_headline(trace);
+  const StepAnalysisResult& step_res = head.step_res;
+  const std::string&    bestVar = head.primary_var;
+  const ComplexityHint& cx      = head.complexity;
+  const TopologyGraph&  g       = head.graph;
 
   std::printf("{\n  \"file\": ");
   json_str(filepath);

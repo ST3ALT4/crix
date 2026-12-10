@@ -1,5 +1,6 @@
 #include "visualizer/ui_overlay.h"
 #include "visualizer/explorer_panels.h"
+#include "visualizer/theme.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -17,7 +18,7 @@ std::vector<CCodeToken> tokenize_code_line(const std::string& line) {
   std::vector<CCodeToken> tokens;
   size_t i = 0, n = line.size();
   const ImVec4 colKw(0.773f, 0.525f, 0.753f, 1.0f);
-  const ImVec4 colTy(0.306f, 0.788f, 0.690f, 1.0f);
+  const ImVec4 colTy = theme::Teal;
   const ImVec4 colStr(0.808f, 0.569f, 0.471f, 1.0f);
   const ImVec4 colCmt(0.416f, 0.600f, 0.333f, 1.0f);
   const ImVec4 colNum(0.710f, 0.808f, 0.659f, 1.0f);
@@ -94,7 +95,7 @@ void render_inspector_code_tab(const StepRecord& step, const std::vector<std::st
                      pmin.y + ImGui::GetTextLineHeightWithSpacing()};
       ImGui::GetWindowDrawList()->AddRectFilled(pmin, pmax, IM_COL32(42, 54, 72, 255));
       ImGui::GetWindowDrawList()->AddRectFilled(pmin, {pmin.x + 3, pmax.y}, IM_COL32(28, 143, 235, 255));
-      ImGui::TextColored(ImVec4(0.337f, 0.710f, 0.940f, 1.0f), "%3d > ", l);
+      ImGui::TextColored(theme::Accent, "%3d > ", l);
     } else {
       ImGui::TextDisabled("%3d | ", l);
     }
@@ -122,7 +123,7 @@ void render_inspector_vars_tab(const StepRecord& step, VulkanContext* vkCtx,
     const std::string fnLabel = step.function_name.empty() ? "(global)" : (step.function_name + "()");
     ImGui::TextDisabled("SCOPE");
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(0.337f, 0.710f, 0.940f, 1.0f), "%s", fnLabel.c_str());
+    ImGui::TextColored(theme::Accent, "%s", fnLabel.c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("Ln %d", step.line);
     if (step.call_stack.size() > 1) {
@@ -133,7 +134,7 @@ void render_inspector_vars_tab(const StepRecord& step, VulkanContext* vkCtx,
     ImGui::TextDisabled("| %zu vars", step.variables.size());
     if (!step.delta.modified_vars.empty()) {
       ImGui::SameLine();
-      ImGui::TextColored(ImVec4(0.957f, 0.278f, 0.340f, 1.0f), "(%zu modified)",
+      ImGui::TextColored(theme::Red, "(%zu modified)",
                          step.delta.modified_vars.size());
     }
     if (font) ImGui::PopFont();
@@ -167,9 +168,9 @@ void render_inspector_vars_tab(const StepRecord& step, VulkanContext* vkCtx,
         ImGui::GetWindowDrawList()->AddRectFilled(pmin, pmax, IM_COL32(30, 58, 92, 180));
       }
       if (mut) {
-        ImGui::TextColored(ImVec4(0.957f, 0.278f, 0.340f, 1.0f), " * %s %s:", kstr, v.first.c_str());
+        ImGui::TextColored(theme::Red, " * %s %s:", kstr, v.first.c_str());
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.957f, 0.278f, 0.340f, 1.0f), "%s [MUT]", v.second.to_string().c_str());
+        ImGui::TextColored(theme::Red, "%s [MUT]", v.second.to_string().c_str());
       } else {
         ImGui::TextDisabled("   %s %s:", kstr, v.first.c_str());
         ImGui::SameLine();
@@ -191,7 +192,7 @@ void render_inspector_stack_tab(const StepRecord& step, ImFont* font) {
     for (size_t i = 0; i < step.call_stack.size(); ++i) {
       const auto& fr = step.call_stack[i];
       if (i == 0) {
-        ImGui::TextColored(ImVec4(0.337f, 0.710f, 0.940f, 1.0f), " > [%zu] %s()", i, fr.name.c_str());
+        ImGui::TextColored(theme::Accent, " > [%zu] %s()", i, fr.name.c_str());
       } else {
         ImGui::TextDisabled("   [%zu] %s()", i, fr.name.c_str());
       }

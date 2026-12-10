@@ -1,18 +1,7 @@
 // shaders/edge_sdf.slang
 // Slang shader for SDF quadratic Bezier edges, arrowheads, and animated data flow
 
-struct GlobalUniforms {
-    float2 viewportOrigin;
-    float2 viewportSize;
-    float2 cameraPan;
-    float  zoom;
-    float  time;
-    float  animProgress;
-    float3 pad;
-};
-
-[[vk::binding(0, 0)]]
-ConstantBuffer<GlobalUniforms> ubo;
+#include "common.slang"
 
 struct EdgeInstance {
     float2 p0;
@@ -44,18 +33,14 @@ VSOutput vertexMain(VSInput input, uint instanceID : SV_InstanceID) {
     VSOutput output;
     EdgeInstance e = edges[instanceID];
 
-    float zoom = max(ubo.zoom, 0.1);
+    float zoom = cameraZoom();
     float pad  = max(e.thickness, 2.0) + 22.0 / zoom;
 
     float2 bbMin = min(e.p0, min(e.ctrl, e.p1)) - float2(pad, pad);
     float2 bbMax = max(e.p0, max(e.ctrl, e.p1)) + float2(pad, pad);
     float2 worldPos = lerp(bbMin, bbMax, input.vertexPos);
 
-    float2 vpSize = max(ubo.viewportSize, float2(1.0, 1.0));
-    float2 screenPx = (worldPos - ubo.cameraPan) * zoom + vpSize * 0.5;
-    float2 ndc = (screenPx / vpSize) * 2.0 - 1.0;
-
-    output.position  = float4(ndc, 0.0, 1.0);
+    output.position  = worldToClip(worldPos);
     output.worldPos  = worldPos;
     output.edgeIndex = instanceID;
     return output;
@@ -88,7 +73,7 @@ float sdTriangleArrow(float2 p, float2 tip, float2 dir, float len, float halfW) 
 [shader("fragment")]
 float4 fragmentMain(VSOutput input) : SV_Target {
     EdgeInstance e = edges[input.edgeIndex];
-    float zoom = max(ubo.zoom, 0.1);
+    float zoom = cameraZoom();
     float px   = 1.0 / zoom;
     float aa   = 1.0 * px;
 

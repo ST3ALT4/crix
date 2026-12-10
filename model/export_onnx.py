@@ -19,6 +19,7 @@ if SCRIPT_DIR not in sys.path:
 from train import TopologyMLP  # noqa: E402
 
 
+# Both TopologyMLP and RoleMLP checkpoints use the TopologyMLP architecture.
 def export_model(pt_path: str, out_onnx: str, input_name: str = "features", output_name: str = "logits"):
     ckpt = torch.load(pt_path, map_location="cpu", weights_only=True)
     model = TopologyMLP(
@@ -45,12 +46,13 @@ def export_model(pt_path: str, out_onnx: str, input_name: str = "features", outp
 def main():
     parser = argparse.ArgumentParser(description="Export TopologyMLP & RoleMLP to ONNX")
     parser.add_argument("--model-dir", default="model/fine_tuned", help="Trained model dir")
-    parser.add_argument("--out-dir", default="model/onnx/general", help="Output ONNX directory")
+    parser.add_argument("--out-dir", default="",
+                        help="Output ONNX directory (default: model/onnx/<lang or general>)")
     parser.add_argument("--lang", default="", help="Optional language subdir (e.g. python, go, java, cpp)")
     args = parser.parse_args()
 
     model_dir = os.path.join(args.model_dir, args.lang) if args.lang else args.model_dir
-    out_dir = os.path.join("model/onnx", args.lang) if args.lang else args.out_dir
+    out_dir = args.out_dir or os.path.join("model/onnx", args.lang or "general")
     os.makedirs(out_dir, exist_ok=True)
 
     topo_pt = os.path.join(model_dir, "topology_mlp.pt")

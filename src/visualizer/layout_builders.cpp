@@ -1,6 +1,8 @@
 #include "visualizer/anim_engine.h"
+#include "common/value_utils.h"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <queue>
 #include <unordered_map>
 #include <unordered_set>
@@ -47,6 +49,24 @@ static void expandBounds(BuiltLayout &L, float minX, float minY, float maxX, flo
 }
 
 
+// Stable animation key for a graph edge.
+static std::string edgeKey(const TopologyEdge &e) {
+  return "edge:" + e.from_id + "->" + e.to_id + ":" + e.label;
+}
+
+// Text colour for a node label (bright when the node changed this step).
+static ImU32 nodeTextColor(bool mutated) {
+  return mutated ? DevTokens::TextHighlight : DevTokens::TextPrimary;
+}
+
+// Unit direction from a to b (length clamped to >= 1 to avoid division by zero).
+static void unitDir(ImVec2 a, ImVec2 b, float &ux, float &uy) {
+  float dx = b.x - a.x, dy = b.y - a.y;
+  float len = std::max(std::sqrt(dx * dx + dy * dy), 1.0f);
+  ux = dx / len;
+  uy = dy / len;
+}
+
 using PrevMap     = std::unordered_map<std::string, std::pair<float, float>>;
 using EdgePrevMap = std::unordered_map<std::string, AnimationEngine::EdgeEndpoints>;
 using PosMap      = std::unordered_map<std::string, ImVec2>;
@@ -91,8 +111,6 @@ struct LayoutBuilder {
                DevTokens::Color4 fill, DevTokens::Color4 border,
                float radius, float shapeKind,
                bool isMutated,
-               const std::string &hbLabel = "",
-               const std::string &hbVal = "",
                bool isCompared = false) {
     NodeInstanceData inst{};
     auto prevC = prevCenters.find(key);
@@ -133,7 +151,7 @@ struct LayoutBuilder {
 
     expandBounds(L, cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f);
     if (!key.empty()) {
-      L.hitboxes.push_back({key, hbLabel, hbVal,
+      L.hitboxes.push_back({key,
                             cx - w * 0.5f, cy - h * 0.5f,
                             cx + w * 0.5f, cy + h * 0.5f});
     }
@@ -141,29 +159,17 @@ struct LayoutBuilder {
 
   void emitCard(const std::string &key,
                 float cx, float cy, float w, float h,
-                float radius, float shapeKind, bool isMutated,
-                const std::string &hbLabel, const std::string &hbVal) {
+                float radius, float shapeKind, bool isMutated) {
     emitBox(key, cx, cy, w, h,
             isMutated ? DevTokens::CardBgMut : DevTokens::CardBg,
             isMutated ? DevTokens::BorderRed : DevTokens::BorderSubtle,
-            radius, shapeKind, isMutated, hbLabel, hbVal);
+            radius, shapeKind, isMutated);
   }
 
   void emitKeyedEdge(const std::string &edgeKey,
                      float x0, float y0, float cx, float cy, float x1, float y1,
                      float thickness, bool arrow, DevTokens::Color4 col,
                      float flowSpeed = 0.0f, bool mutated = false) {
-    EdgeInstanceData e{};
-    e.p0[0] = x0; e.p0[1] = y0;
-    e.ctrl[0] = cx; e.ctrl[1] = cy;
-    e.p1[0] = x1; e.p1[1] = y1;
-    e.thickness = thickness;
-    e.hasArrow  = arrow ? 1.0f : 0.0f;
-    setRgba(e.color, col);
-    e.flowSpeed = flowSpeed;
-    e.isMutated = mutated ? 1.0f : 0.0f;
-    L.edges.push_back(e);
-
     AnimatedEdge ae{};
     ae.key = edgeKey;
     ae.currP0[0]   = x0; ae.currP0[1]   = y0;
@@ -188,10 +194,10 @@ struct LayoutBuilder {
       ae.prevP1[0]   = x1; ae.prevP1[1]   = y1;
     }
     ae.thickness = thickness;
-    ae.hasArrow  = e.hasArrow;
+    ae.hasArrow  = arrow ? 1.0f : 0.0f;
     setRgba(ae.color, col);
     ae.flowSpeed = flowSpeed;
-    ae.isMutated = e.isMutated;
+    ae.isMutated = mutated ? 1.0f : 0.0f;
     L.animatedEdges.push_back(std::move(ae));
 
     expandBounds(L, std::min({x0, cx, x1}), std::min({y0, cy, y1}),
@@ -248,12 +254,6 @@ struct LayoutBuilder {
         po.prevX = anchorX;
         po.prevY = by;
       }
-      po.w = bw;
-      po.h = 20.0f;
-      po.color = IM_COL32(static_cast<int>(col.r * 255.0f),
-                          static_cast<int>(col.g * 255.0f),
-                          static_cast<int>(col.b * 255.0f),
-                          220);
       L.pointerOverlays.push_back(std::move(po));
 
       emitKeyedEdge("ptredge:" + labels[i],
@@ -291,13 +291,13 @@ struct LayoutBuilder {
 
       const auto &n = gnodes[i];
       std::string nKey = "node:" + n.id;
-      emitCard(nKey, cx, cy, cardW, cardH, 8.0f, 0.0f, n.is_mutated, n.id, n.label);
+      emitCard(nKey, cx, cy, cardW, cardH, 8.0f, 0.0f, n.is_mutated);
       // Textbook [ data | next ] compartment divider
       float divX = cx + cardW * 0.20f;
       emitKeyedEdge("div:" + n.id, divX, cy - cardH * 0.42f, divX, cy, divX, cy + cardH * 0.42f,
                     1.2f, false, DevTokens::BorderSubtle, 0.0f, false);
       emitNodeText(nKey, cx, cy, -cardW * 0.14f, 0.0f,
-                   n.is_mutated ? DevTokens::TextHighlight : DevTokens::TextPrimary, n.label, true);
+                   nodeTextColor(n.is_mutated), n.label, true);
       emitNodeText(nKey, cx, cy, cardW * 0.34f, 0.0f, DevTokens::TextDim, "next", true);
       if (!n.type.empty()) {
         std::string shortType = n.type.size() > 14 ? n.type.substr(0, 12) + ".." : n.type;
@@ -311,7 +311,7 @@ struct LayoutBuilder {
       auto tIt = posMap.find(edge.to_id);
       if (fIt == posMap.end() || tIt == posMap.end()) continue;
       ImVec2 a = fIt->second, b = tIt->second;
-      std::string eKey = "edge:" + edge.from_id + "->" + edge.to_id + ":" + edge.label;
+      std::string eKey = edgeKey(edge);
       bool backEdge = (b.x <= a.x && std::abs(b.y - a.y) < 10.0f) || (b.y < a.y);
       if (backEdge) {
         hasCycle = true;
@@ -355,97 +355,89 @@ struct LayoutBuilder {
     }
   }
 
-  void layoutTree(const VisualScene &scene, DSATopology topo) {
-    const auto &gnodes = scene.graph.nodes;
-    const float nodeDiam = isCompact ? 48.0f : 58.0f;
-    const float radius   = nodeDiam * 0.5f;
-    const float levelH   = isCompact ? 76.0f : 94.0f;
-    const float minGapX  = isCompact ? 20.0f : 28.0f;
+  using ChildMap = std::unordered_map<std::string, std::vector<std::pair<std::string, std::string>>>;
 
-    std::unordered_map<std::string, std::vector<std::pair<std::string, std::string>>> childrenMap;
-    for (const auto &e : scene.graph.edges) {
-      childrenMap[e.from_id].push_back({e.to_id, e.label});
+  struct TreeGeom {
+    float nodeDiam, radius, levelH, minGapX;
+  };
+
+  // A binary node with a single labeled child is offset diagonally, not centered.
+  static bool isLoneBinaryChild(DSATopology topo, const std::vector<std::pair<std::string, std::string>> &kids) {
+    return topo == DSATopology::BINARY_TREE && kids.size() == 1 &&
+           (kids[0].second == "left" || kids[0].second == "right");
+  }
+
+  // Subtree-width calculation so sibling subtrees never collide
+  static float computeSubtreeWidth(const std::string &id, DSATopology topo, const TreeGeom &tg,
+                                   ChildMap &childrenMap,
+                                   std::unordered_map<std::string, float> &subtreeW,
+                                   std::unordered_set<std::string> &visiting) {
+    if (subtreeW.count(id)) return subtreeW[id];
+    if (!visiting.insert(id).second) return tg.nodeDiam + tg.minGapX;
+    const auto &kids = childrenMap[id];
+    float w = 0.0f;
+    if (kids.empty()) {
+      w = tg.nodeDiam + tg.minGapX;
+    } else if (isLoneBinaryChild(topo, kids)) {
+      float cw = computeSubtreeWidth(kids[0].first, topo, tg, childrenMap, subtreeW, visiting);
+      w = std::max(tg.nodeDiam + tg.minGapX, cw + tg.nodeDiam * 0.65f);
+    } else {
+      for (const auto &k : kids) {
+        w += computeSubtreeWidth(k.first, topo, tg, childrenMap, subtreeW, visiting);
+      }
+      w = std::max(tg.nodeDiam + tg.minGapX, w);
+    }
+    visiting.erase(id);
+    subtreeW[id] = w;
+    return w;
+  }
+
+  static void assignTreePositions(const std::string &id, float cx, float cy, DSATopology topo,
+                                  const TreeGeom &tg, ChildMap &childrenMap,
+                                  std::unordered_map<std::string, float> &subtreeW,
+                                  std::unordered_set<std::string> &placed, PosMap &posMap) {
+    if (!placed.insert(id).second) return;
+    posMap[id] = ImVec2(cx, cy);
+    const auto &kids = childrenMap[id];
+    if (kids.empty()) return;
+
+    if (isLoneBinaryChild(topo, kids)) {
+      float dir = (kids[0].second == "left") ? -1.0f : 1.0f;
+      float offset = std::max(tg.nodeDiam * 0.75f, subtreeW[kids[0].first] * 0.45f);
+      assignTreePositions(kids[0].first, cx + dir * offset, cy + tg.levelH, topo, tg,
+                          childrenMap, subtreeW, placed, posMap);
+      return;
     }
 
-    // Subtree-width calculation so sibling subtrees never collide
-    std::unordered_map<std::string, float> subtreeW;
-    std::unordered_set<std::string> visiting;
-    auto computeWidth = [&](auto &self, const std::string &id) -> float {
-      if (subtreeW.count(id)) return subtreeW[id];
-      if (!visiting.insert(id).second) return nodeDiam + minGapX;
-      const auto &kids = childrenMap[id];
-      float w = 0.0f;
-      if (kids.empty()) {
-        w = nodeDiam + minGapX;
-      } else if (topo == DSATopology::BINARY_TREE && kids.size() == 1 &&
-                 (kids[0].second == "left" || kids[0].second == "right")) {
-        float cw = self(self, kids[0].first);
-        w = std::max(nodeDiam + minGapX, cw + nodeDiam * 0.65f);
-      } else {
-        for (const auto &k : kids) {
-          w += self(self, k.first);
-        }
-        w = std::max(nodeDiam + minGapX, w);
-      }
-      visiting.erase(id);
-      subtreeW[id] = w;
-      return w;
-    };
-    computeWidth(computeWidth, gnodes[0].id);
-
-    PosMap posMap;
-    std::unordered_set<std::string> placed;
-    auto assignPos = [&](auto &self, const std::string &id, float cx, float cy) -> void {
-      if (!placed.insert(id).second) return;
-      posMap[id] = ImVec2(cx, cy);
-      const auto &kids = childrenMap[id];
-      if (kids.empty()) return;
-
-      if (topo == DSATopology::BINARY_TREE && kids.size() == 1 &&
-          (kids[0].second == "left" || kids[0].second == "right")) {
-        float dir = (kids[0].second == "left") ? -1.0f : 1.0f;
-        float offset = std::max(nodeDiam * 0.75f, subtreeW[kids[0].first] * 0.45f);
-        self(self, kids[0].first, cx + dir * offset, cy + levelH);
-        return;
-      }
-
-      // Order binary left before right if labeled
-      std::vector<std::pair<std::string, std::string>> ordered = kids;
-      if (topo == DSATopology::BINARY_TREE && ordered.size() == 2 &&
-          ordered[0].second == "right" && ordered[1].second == "left") {
-        std::swap(ordered[0], ordered[1]);
-      }
-
-      float totalKidsW = 0.0f;
-      for (const auto &k : ordered) totalKidsW += subtreeW[k.first];
-      float curX = cx - totalKidsW * 0.5f;
-      for (const auto &k : ordered) {
-        float kw = subtreeW[k.first];
-        self(self, k.first, curX + kw * 0.5f, cy + levelH);
-        curX += kw;
-      }
-    };
-    assignPos(assignPos, gnodes[0].id, 0.0f, -120.0f);
-
-    float fallbackY = -120.0f + levelH;
-    for (const auto &n : gnodes) {
-      if (!posMap.count(n.id)) {
-        posMap[n.id] = ImVec2(0.0f, fallbackY);
-        fallbackY += nodeDiam + 18.0f;
-      }
+    // Order binary left before right if labeled
+    std::vector<std::pair<std::string, std::string>> ordered = kids;
+    if (topo == DSATopology::BINARY_TREE && ordered.size() == 2 &&
+        ordered[0].second == "right" && ordered[1].second == "left") {
+      std::swap(ordered[0], ordered[1]);
     }
 
+    float totalKidsW = 0.0f;
+    for (const auto &k : ordered) totalKidsW += subtreeW[k.first];
+    float curX = cx - totalKidsW * 0.5f;
+    for (const auto &k : ordered) {
+      float kw = subtreeW[k.first];
+      assignTreePositions(k.first, curX + kw * 0.5f, cy + tg.levelH, topo, tg,
+                          childrenMap, subtreeW, placed, posMap);
+      curX += kw;
+    }
+  }
+
+  void emitTreeEdges(const VisualScene &scene, const PosMap &posMap, float radius) {
     for (const auto &e : scene.graph.edges) {
       auto fIt = posMap.find(e.from_id);
       auto tIt = posMap.find(e.to_id);
       if (fIt == posMap.end() || tIt == posMap.end()) continue;
       ImVec2 a = fIt->second, b = tIt->second;
-      float dx = b.x - a.x, dy = b.y - a.y;
-      float len = std::max(std::sqrt(dx * dx + dy * dy), 1.0f);
-      float ux = dx / len, uy = dy / len;
+      float ux, uy;
+      unitDir(a, b, ux, uy);
       float x0 = a.x + ux * radius, y0 = a.y + uy * radius;
       float x1 = b.x - ux * (radius + 2.0f), y1 = b.y - uy * (radius + 2.0f);
-      std::string eKey = "edge:" + e.from_id + "->" + e.to_id + ":" + e.label;
+      std::string eKey = edgeKey(e);
       emitKeyedEdge(eKey, x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, x1, y1,
                     1.8f, true, DevTokens::BorderBlue, 0.7f, e.is_mutated);
       if (!e.label.empty()) {
@@ -454,15 +446,51 @@ struct LayoutBuilder {
                  (y0 + y1) * 0.5f - 4.0f, DevTokens::TextDim, shortLbl, true);
       }
     }
+  }
+
+  void layoutTree(const VisualScene &scene, DSATopology topo) {
+    const auto &gnodes = scene.graph.nodes;
+    TreeGeom tg;
+    tg.nodeDiam = isCompact ? 48.0f : 58.0f;
+    tg.radius   = tg.nodeDiam * 0.5f;
+    tg.levelH   = isCompact ? 76.0f : 94.0f;
+    tg.minGapX  = isCompact ? 20.0f : 28.0f;
+
+    ChildMap childrenMap;
+    for (const auto &e : scene.graph.edges) {
+      childrenMap[e.from_id].push_back({e.to_id, e.label});
+    }
+
+    std::unordered_map<std::string, float> subtreeW;
+    {
+      std::unordered_set<std::string> visiting;
+      computeSubtreeWidth(gnodes[0].id, topo, tg, childrenMap, subtreeW, visiting);
+    }
+
+    PosMap posMap;
+    {
+      std::unordered_set<std::string> placed;
+      assignTreePositions(gnodes[0].id, 0.0f, -120.0f, topo, tg, childrenMap, subtreeW, placed, posMap);
+    }
+
+    float fallbackY = -120.0f + tg.levelH;
+    for (const auto &n : gnodes) {
+      if (!posMap.count(n.id)) {
+        posMap[n.id] = ImVec2(0.0f, fallbackY);
+        fallbackY += tg.nodeDiam + 18.0f;
+      }
+    }
+
+    emitTreeEdges(scene, posMap, tg.radius);
 
     for (const auto &n : gnodes) {
       ImVec2 c = posMap[n.id];
       std::string nKey = "node:" + n.id;
       // Circular SDF node (shapeKind = 3.0f)
-      emitCard(nKey, c.x, c.y, nodeDiam, nodeDiam, radius, 3.0f, n.is_mutated, n.id, n.label);
+      emitCard(nKey, c.x, c.y, tg.nodeDiam, tg.nodeDiam, tg.radius, 3.0f, n.is_mutated);
       emitNodeText(nKey, c.x, c.y, 0.0f, 0.0f,
-                   n.is_mutated ? DevTokens::TextHighlight : DevTokens::TextPrimary, n.label, true);
-      emitPointerBadges(c.x, c.y - radius, n.pointer_labels);
+                   nodeTextColor(n.is_mutated), n.label, true);
+      emitPointerBadges(c.x, c.y - tg.radius, n.pointer_labels);
     }
   }
 
@@ -483,13 +511,12 @@ struct LayoutBuilder {
       auto tIt = posMap.find(e.to_id);
       if (fIt == posMap.end() || tIt == posMap.end()) continue;
       ImVec2 a = fIt->second, b = tIt->second;
-      float dx = b.x - a.x, dy = b.y - a.y;
-      float len = std::max(std::sqrt(dx * dx + dy * dy), 1.0f);
-      float ux = dx / len, uy = dy / len;
+      float ux, uy;
+      unitDir(a, b, ux, uy);
       float x0 = a.x + ux * (cardW * 0.48f), y0 = a.y + uy * (cardH * 0.48f);
       float x1 = b.x - ux * (cardW * 0.48f), y1 = b.y - uy * (cardH * 0.48f);
       float nx = -uy * 26.0f, ny = ux * 26.0f;
-      std::string eKey = "edge:" + e.from_id + "->" + e.to_id + ":" + e.label;
+      std::string eKey = edgeKey(e);
       emitKeyedEdge(eKey, x0, y0, (x0 + x1) * 0.5f + nx, (y0 + y1) * 0.5f + ny, x1, y1,
                     1.8f, true, DevTokens::BorderBlue, 0.8f, e.is_mutated);
     }
@@ -497,7 +524,7 @@ struct LayoutBuilder {
     for (const auto &n : gnodes) {
       ImVec2 c = posMap[n.id];
       std::string nKey = "node:" + n.id;
-      emitCard(nKey, c.x, c.y, cardW, cardH, 12.0f, 3.0f, n.is_mutated, n.id, n.label);
+      emitCard(nKey, c.x, c.y, cardW, cardH, 12.0f, 3.0f, n.is_mutated);
       emitNodeText(nKey, c.x, c.y, 0.0f, 0.0f, DevTokens::TextPrimary, n.label, true);
       emitPointerBadges(c.x, c.y - cardH * 0.5f, n.pointer_labels);
     }
@@ -520,9 +547,9 @@ struct LayoutBuilder {
         float cx = startX + static_cast<float>(c) * (cellW + gap);
         float cy = startY + static_cast<float>(r) * (cellH + gap);
         std::string cKey = "cell:" + n.id;
-        emitCard(cKey, cx, cy, cellW, cellH, 5.0f, 0.0f, n.is_mutated, n.type, n.label);
+        emitCard(cKey, cx, cy, cellW, cellH, 5.0f, 0.0f, n.is_mutated);
         emitNodeText(cKey, cx, cy, 0.0f, 0.0f,
-                     n.is_mutated ? DevTokens::TextHighlight : DevTokens::TextPrimary, n.label, true);
+                     nodeTextColor(n.is_mutated), n.label, true);
       }
     }
   }
@@ -549,9 +576,9 @@ struct LayoutBuilder {
       const auto &n = scene.nodes[i];
       float cy = baseY - (static_cast<float>(i) + 0.5f) * (cardH + spacing);
       std::string sKey = "stack:" + std::to_string(i);
-      emitCard(sKey, 0.0f, cy, cardW, cardH, 5.0f, 0.0f, n.is_mutated, n.label, n.value);
+      emitCard(sKey, 0.0f, cy, cardW, cardH, 5.0f, 0.0f, n.is_mutated);
       emitNodeText(sKey, 0.0f, cy, -cardW * 0.42f, 0.0f,
-                   n.is_mutated ? DevTokens::TextHighlight : DevTokens::TextPrimary,
+                   nodeTextColor(n.is_mutated),
                    "[" + std::to_string(i) + "]  " + n.label, false);
       if (i + 1 == count) {
         emitNodeText(sKey, 0.0f, cy, cardW * 0.5f + 36.0f, 0.0f, DevTokens::AccentCyan, "< TOP", true);
@@ -578,9 +605,9 @@ struct LayoutBuilder {
       const auto &n = scene.nodes[i];
       float cx = startX + static_cast<float>(i) * (cardW + spacing);
       std::string qKey = "queue:" + std::to_string(i);
-      emitCard(qKey, cx, 0.0f, cardW, cardH, 6.0f, 0.0f, n.is_mutated, n.label, n.value);
+      emitCard(qKey, cx, 0.0f, cardW, cardH, 6.0f, 0.0f, n.is_mutated);
       emitNodeText(qKey, cx, 0.0f, 0.0f, -4.0f,
-                   n.is_mutated ? DevTokens::TextHighlight : DevTokens::TextPrimary, n.label, true);
+                   nodeTextColor(n.is_mutated), n.label, true);
       emitNodeText(qKey, cx, 0.0f, 0.0f, cardH * 0.5f + 20.0f, DevTokens::TextDim, "[" + std::to_string(i) + "]", true);
     }
     emitText(railHalfW + 42.0f, 0.0f, DevTokens::TextMuted, "< REAR", true);
@@ -596,7 +623,7 @@ struct LayoutBuilder {
       const auto &n = scene.nodes[i];
       float cy = startY + static_cast<float>(i) * (itemH + gap);
       std::string mKey = "map:" + std::to_string(i);
-      emitCard(mKey, 0.0f, cy, cardW, itemH, 6.0f, 0.0f, n.is_mutated, n.label, n.value);
+      emitCard(mKey, 0.0f, cy, cardW, itemH, 6.0f, 0.0f, n.is_mutated);
       emitNodeText(mKey, 0.0f, cy, -cardW * 0.44f, 0.0f, DevTokens::TextPrimary, n.label, false);
     }
   }
@@ -614,7 +641,7 @@ struct LayoutBuilder {
       emitBox(fKey, 0.0f, cy, cardW, cardH,
               n.is_mutated ? DevTokens::CardBgActive : DevTokens::CardBg,
               n.is_mutated ? DevTokens::BorderBlue : DevTokens::BorderSubtle,
-              6.0f, 0.0f, false, n.type, n.label);
+              6.0f, 0.0f, false);
       emitNodeText(fKey, 0.0f, cy, -cardW * 0.44f, 0.0f, DevTokens::TextPrimary, "[" + n.type + "] " + n.label, false);
       if (i + 1 < gnodes.size()) {
         emitKeyedEdge("fedge:" + n.id + "->" + gnodes[i + 1].id,
@@ -625,162 +652,181 @@ struct LayoutBuilder {
     }
   }
 
-  void layoutSequenceArray(const VisualScene &scene) {
-    const size_t count = scene.nodes.size();
-    const float cardW = isCompact ? 58.0f : 72.0f;
-    const float cardH = isCompact ? 50.0f : 62.0f;
-    const float gap   = isCompact ? 8.0f  : 12.0f;
-    const float totalW = static_cast<float>(count) * cardW + static_cast<float>(count > 0 ? count - 1 : 0) * gap;
-    const float startX = -totalW * 0.5f + cardW * 0.5f;
+  // Horizontal placement shared by the array sub-steps.
+  struct ArrayGeom {
+    size_t count;
+    float cardW, cardH, gap, startX;
+    float x(size_t i) const { return startX + static_cast<float>(i) * (cardW + gap); }
+  };
 
-    // Detect max numeric value for proportional bar background
-    float maxVal = 1.0f;
-    for (const auto &n : scene.nodes) {
-      try { maxVal = std::max(maxVal, std::abs(std::stof(n.value))); } catch (...) {}
-    }
-
-    // Pre-detect swap so comparison highlights/arcs don't overlap swap arcs
-    bool isSwapStep = false;
-    size_t swapA = 0, swapB = 0;
-    {
-      std::vector<size_t> mutIdx;
-      for (size_t i = 0; i < count; ++i) {
-        if (scene.nodes[i].is_mutated && !scene.nodes[i].prev_value.empty()) {
-          mutIdx.push_back(i);
-        }
-      }
-      if (mutIdx.size() == 2) {
-        size_t ia = mutIdx[0], ib = mutIdx[1];
-        if (scene.nodes[ia].prev_value == scene.nodes[ib].value &&
-            scene.nodes[ia].value == scene.nodes[ib].prev_value) {
-          isSwapStep = true;
-          swapA = ia;
-          swapB = ib;
-        }
+  // Two mutated cells whose values were exchanged this step, if any.
+  static std::optional<std::pair<size_t, size_t>> detectArraySwap(const VisualScene &scene) {
+    std::vector<size_t> mutIdx;
+    for (size_t i = 0; i < scene.nodes.size(); ++i) {
+      if (scene.nodes[i].is_mutated && !scene.nodes[i].prev_value.empty()) {
+        mutIdx.push_back(i);
       }
     }
+    if (mutIdx.size() != 2) return std::nullopt;
+    size_t ia = mutIdx[0], ib = mutIdx[1];
+    if (scene.nodes[ia].prev_value == scene.nodes[ib].value &&
+        scene.nodes[ia].value == scene.nodes[ib].prev_value) {
+      return std::make_pair(ia, ib);
+    }
+    return std::nullopt;
+  }
 
-    // Hollow active-window frame for binary search / sliding window
-    if (scene.graph.window_start >= 0 && scene.graph.window_end >= scene.graph.window_start &&
-        static_cast<size_t>(scene.graph.window_end) < count) {
-      float wx0 = startX + static_cast<float>(scene.graph.window_start) * (cardW + gap) - cardW * 0.5f - 6.0f;
-      float wx1 = startX + static_cast<float>(scene.graph.window_end) * (cardW + gap) + cardW * 0.5f + 6.0f;
-      float wCx = (wx0 + wx1) * 0.5f;
-      float wW  = wx1 - wx0;
-      float wH  = cardH + 16.0f;
-      emitBox("window:active", wCx, 0.0f, wW, wH,
-              DevTokens::BorderBlue, DevTokens::BorderBlue, 10.0f, 4.0f, false);
-      emitText(wCx, cardH * 0.5f + 32.0f, DevTokens::AccentCyan,
-               "active window [" + std::to_string(scene.graph.window_start) + ".." +
-               std::to_string(scene.graph.window_end) + "]", true);
+  // Valid, distinct comparison indices from the topology graph.
+  static bool hasComparePair(const TopologyGraph &g, size_t count) {
+    return g.compare_a >= 0 && g.compare_b >= 0 &&
+           static_cast<size_t>(g.compare_a) < count &&
+           static_cast<size_t>(g.compare_b) < count &&
+           g.compare_a != g.compare_b;
+  }
+
+  // Hollow active-window frame for binary search / sliding window
+  void emitArrayWindow(const TopologyGraph &g, const ArrayGeom &ag) {
+    if (g.window_start < 0 || g.window_end < g.window_start ||
+        static_cast<size_t>(g.window_end) >= ag.count) {
+      return;
+    }
+    float wx0 = ag.x(static_cast<size_t>(g.window_start)) - ag.cardW * 0.5f - 6.0f;
+    float wx1 = ag.x(static_cast<size_t>(g.window_end)) + ag.cardW * 0.5f + 6.0f;
+    float wCx = (wx0 + wx1) * 0.5f;
+    float wW  = wx1 - wx0;
+    float wH  = ag.cardH + 16.0f;
+    emitBox("window:active", wCx, 0.0f, wW, wH,
+            DevTokens::BorderBlue, DevTokens::BorderBlue, 10.0f, 4.0f, false);
+    emitText(wCx, ag.cardH * 0.5f + 32.0f, DevTokens::AccentCyan,
+             "active window [" + std::to_string(g.window_start) + ".." +
+             std::to_string(g.window_end) + "]", true);
+  }
+
+  // One array cell: optional value bar above, the card, its value and index.
+  void emitArrayCell(const VisualScene &scene, const ArrayGeom &ag, size_t i,
+                     std::optional<float> numVal, float maxVal, bool isSwapStep) {
+    const auto &g = scene.graph;
+    const auto &n = scene.nodes[i];
+    float cx = ag.x(i);
+
+    bool inWindow = true;
+    if (g.window_start != -1 && g.window_end != -1) {
+      inWindow = (static_cast<int64_t>(i) >= g.window_start &&
+                  static_cast<int64_t>(i) <= g.window_end);
+    }
+    bool isFocus = (static_cast<int64_t>(i) == g.focus_index);
+    bool isCompared = !isSwapStep &&
+                      (static_cast<int64_t>(i) == g.compare_a ||
+                       static_cast<int64_t>(i) == g.compare_b);
+
+    DevTokens::Color4 fill   = n.is_mutated ? DevTokens::CardBgMut
+                             : !inWindow   ? DevTokens::CardBgDim
+                             : DevTokens::CardBg;
+    DevTokens::Color4 border = n.is_mutated ? DevTokens::BorderRed
+                             : isCompared  ? DevTokens::BorderYellow
+                             : isFocus     ? DevTokens::BorderYellow
+                             : !inWindow   ? DevTokens::BorderDim
+                             : (g.window_start != -1 ? DevTokens::BorderBlue : DevTokens::BorderSubtle);
+
+    if (numVal && ag.count > 1) {
+      float normH = std::clamp(std::abs(*numVal) / maxVal, 0.1f, 1.0f) * 90.0f;
+      float barCy = -ag.cardH * 0.5f - 16.0f - normH * 0.5f;
+      DevTokens::Color4 barFill = n.is_mutated ? DevTokens::BorderRed
+                                : isCompared  ? DevTokens::BorderYellow
+                                : DevTokens::BorderBlue;
+      barFill.a = 0.25f;
+      emitBox("bar:" + std::to_string(i), cx, barCy, ag.cardW * 0.65f, normH,
+              barFill, n.is_mutated ? DevTokens::BorderRed : (isCompared ? DevTokens::BorderYellow : DevTokens::BorderSubtle),
+              4.0f, 2.0f, n.is_mutated, isCompared);
     }
 
-    for (size_t i = 0; i < count; ++i) {
-      const auto &n = scene.nodes[i];
-      float cx = startX + static_cast<float>(i) * (cardW + gap);
+    std::string aKey = "arr:" + std::to_string(i);
+    emitBox(aKey, cx, 0.0f, ag.cardW, ag.cardH,
+            fill, border, 7.0f, 0.0f, n.is_mutated, isCompared);
 
-      bool inWindow = true;
-      if (scene.graph.window_start != -1 && scene.graph.window_end != -1) {
-        inWindow = (static_cast<int64_t>(i) >= scene.graph.window_start &&
-                    static_cast<int64_t>(i) <= scene.graph.window_end);
-      }
-      bool isFocus = (static_cast<int64_t>(i) == scene.graph.focus_index);
-      bool isCompared = !isSwapStep &&
-                        (static_cast<int64_t>(i) == scene.graph.compare_a ||
-                         static_cast<int64_t>(i) == scene.graph.compare_b);
-
-      DevTokens::Color4 fill   = n.is_mutated ? DevTokens::CardBgMut
-                               : !inWindow   ? DevTokens::CardBgDim
-                               : DevTokens::CardBg;
-      DevTokens::Color4 border = n.is_mutated ? DevTokens::BorderRed
-                               : isCompared  ? DevTokens::BorderYellow
-                               : isFocus     ? DevTokens::BorderYellow
-                               : !inWindow   ? DevTokens::BorderDim
-                               : (scene.graph.window_start != -1 ? DevTokens::BorderBlue : DevTokens::BorderSubtle);
-
-      float numVal = 0.0f;
-      bool isNumeric = false;
-      try { numVal = std::stof(n.value); isNumeric = true; } catch (...) {}
-      if (isNumeric && count > 1) {
-        float normH = std::clamp(std::abs(numVal) / maxVal, 0.1f, 1.0f) * 90.0f;
-        float barCy = -cardH * 0.5f - 16.0f - normH * 0.5f;
-        DevTokens::Color4 barFill = n.is_mutated ? DevTokens::BorderRed
-                                  : isCompared  ? DevTokens::BorderYellow
-                                  : DevTokens::BorderBlue;
-        barFill.a = 0.25f;
-        emitBox("bar:" + std::to_string(i), cx, barCy, cardW * 0.65f, normH,
-                barFill, n.is_mutated ? DevTokens::BorderRed : (isCompared ? DevTokens::BorderYellow : DevTokens::BorderSubtle),
-                4.0f, 2.0f, n.is_mutated, "", "", isCompared);
-      }
-
-      std::string aKey = "arr:" + std::to_string(i);
-      emitBox(aKey, cx, 0.0f, cardW, cardH,
-              fill, border, 7.0f, 0.0f, n.is_mutated, "[" + std::to_string(i) + "]", n.value, isCompared);
-
-      if (n.is_mutated && !n.prev_value.empty() && n.prev_value != n.value) {
-        emitNodeText(aKey, cx, 0.0f, 0.0f, -6.0f, DevTokens::TextHighlight, n.value, true);
-        emitNodeText(aKey, cx, 0.0f, 0.0f, 11.0f, DevTokens::AccentYellow, "was " + n.prev_value, true);
-      } else {
-        emitNodeText(aKey, cx, 0.0f, 0.0f, 0.0f,
-                     n.is_mutated ? DevTokens::TextHighlight : (inWindow ? DevTokens::TextPrimary : DevTokens::TextDim),
-                     n.value, true);
-      }
-      emitNodeText(aKey, cx, 0.0f, 0.0f, cardH * 0.5f + 14.0f, DevTokens::TextDim, "[" + std::to_string(i) + "]", true);
+    if (n.is_mutated && !n.prev_value.empty() && n.prev_value != n.value) {
+      emitNodeText(aKey, cx, 0.0f, 0.0f, -6.0f, DevTokens::TextHighlight, n.value, true);
+      emitNodeText(aKey, cx, 0.0f, 0.0f, 11.0f, DevTokens::AccentYellow, "was " + n.prev_value, true);
+    } else {
+      emitNodeText(aKey, cx, 0.0f, 0.0f, 0.0f,
+                   n.is_mutated ? DevTokens::TextHighlight : (inWindow ? DevTokens::TextPrimary : DevTokens::TextDim),
+                   n.value, true);
     }
+    emitNodeText(aKey, cx, 0.0f, 0.0f, ag.cardH * 0.5f + 14.0f, DevTokens::TextDim, "[" + std::to_string(i) + "]", true);
+  }
 
-    // Swap arc for complementary array mutations
-    if (isSwapStep) {
-      float ax = startX + static_cast<float>(swapA) * (cardW + gap);
-      float bx = startX + static_cast<float>(swapB) * (cardW + gap);
-      float by = cardH * 0.5f + 26.0f;
-      float archY = by + 26.0f;
-      emitKeyedEdge("swap:" + std::to_string(swapA) + "<->" + std::to_string(swapB),
-                    ax, by, (ax + bx) * 0.5f, archY, bx, by,
-                    2.2f, true, DevTokens::BorderYellow, 1.4f, true);
-      emitEdge(bx, by, (ax + bx) * 0.5f, archY, ax, by,
-               2.2f, true, DevTokens::BorderYellow, 1.4f, true);
-      emitText((ax + bx) * 0.5f, archY + 8.0f, DevTokens::AccentYellow, "swap", true);
-    }
+  // Swap arc for complementary array mutations
+  void emitSwapArc(const ArrayGeom &ag, size_t swapA, size_t swapB) {
+    float ax = ag.x(swapA);
+    float bx = ag.x(swapB);
+    float by = ag.cardH * 0.5f + 26.0f;
+    float archY = by + 26.0f;
+    emitKeyedEdge("swap:" + std::to_string(swapA) + "<->" + std::to_string(swapB),
+                  ax, by, (ax + bx) * 0.5f, archY, bx, by,
+                  2.2f, true, DevTokens::BorderYellow, 1.4f, true);
+    emitEdge(bx, by, (ax + bx) * 0.5f, archY, ax, by,
+             2.2f, true, DevTokens::BorderYellow, 1.4f, true);
+    emitText((ax + bx) * 0.5f, archY + 8.0f, DevTokens::AccentYellow, "swap", true);
+  }
 
-    // Pointer cursors above array
+  // Pointer cursors above array
+  void emitArrayCursors(const VisualScene &scene, const ArrayGeom &ag) {
     std::unordered_map<int64_t, std::vector<std::string>> idxPtrs;
     for (const auto &p : scene.pointers) {
-      if (p.target_index >= 0 && p.target_index < static_cast<int64_t>(count)) {
+      if (p.target_index >= 0 && p.target_index < static_cast<int64_t>(ag.count)) {
         idxPtrs[p.target_index].push_back(p.label + "=" + std::to_string(p.target_index));
       }
     }
     for (const auto &kv : idxPtrs) {
-      float cx = startX + static_cast<float>(kv.first) * (cardW + gap);
-      emitPointerBadges(cx, -cardH * 0.5f - (count > 1 ? 114.0f : 0.0f), kv.second);
+      float cx = ag.x(static_cast<size_t>(kv.first));
+      emitPointerBadges(cx, -ag.cardH * 0.5f - (ag.count > 1 ? 114.0f : 0.0f), kv.second);
+    }
+  }
+
+  // Comparison bracket with actual relation
+  void emitCompareBracket(const VisualScene &scene, const ArrayGeom &ag) {
+    size_t ia = static_cast<size_t>(scene.graph.compare_a);
+    size_t ib = static_cast<size_t>(scene.graph.compare_b);
+    float ax = ag.x(ia);
+    float bx = ag.x(ib);
+    float by = ag.cardH * 0.5f + 28.0f;
+    float archY = by + 22.0f;
+    const std::string &va = scene.nodes[ia].value;
+    const std::string &vb = scene.nodes[ib].value;
+    const std::string rel = va + " " + crix::compare_relation(va, vb) + " " + vb;
+    emitEdge(ax, by, (ax + bx) * 0.5f, archY, bx, by, 2.0f, false, DevTokens::BorderYellow);
+    emitText((ax + bx) * 0.5f, archY + 8.0f, DevTokens::AccentYellow, rel, true);
+  }
+
+  void layoutSequenceArray(const VisualScene &scene) {
+    ArrayGeom ag;
+    ag.count = scene.nodes.size();
+    ag.cardW = isCompact ? 58.0f : 72.0f;
+    ag.cardH = isCompact ? 50.0f : 62.0f;
+    ag.gap   = isCompact ? 8.0f  : 12.0f;
+    const float totalW = static_cast<float>(ag.count) * ag.cardW +
+                         static_cast<float>(ag.count > 0 ? ag.count - 1 : 0) * ag.gap;
+    ag.startX = -totalW * 0.5f + ag.cardW * 0.5f;
+
+    // Detect max numeric value for proportional bar background
+    std::vector<std::optional<float>> numVals(ag.count);
+    float maxVal = 1.0f;
+    for (size_t i = 0; i < ag.count; ++i) {
+      try { numVals[i] = std::stof(scene.nodes[i].value); } catch (...) {}
+      if (numVals[i]) maxVal = std::max(maxVal, std::abs(*numVals[i]));
     }
 
-    // Comparison bracket with actual relation (suppressed when swap arc is shown)
-    if (!isSwapStep &&
-        scene.graph.compare_a >= 0 && scene.graph.compare_b >= 0 &&
-        static_cast<size_t>(scene.graph.compare_a) < count &&
-        static_cast<size_t>(scene.graph.compare_b) < count &&
-        scene.graph.compare_a != scene.graph.compare_b) {
-      size_t ia = static_cast<size_t>(scene.graph.compare_a);
-      size_t ib = static_cast<size_t>(scene.graph.compare_b);
-      float ax = startX + static_cast<float>(ia) * (cardW + gap);
-      float bx = startX + static_cast<float>(ib) * (cardW + gap);
-      float by = cardH * 0.5f + 28.0f;
-      float archY = by + 22.0f;
-      std::string rel = "cmp";
-      const std::string &va = scene.nodes[ia].value;
-      const std::string &vb = scene.nodes[ib].value;
-      try {
-        size_t p1 = 0, p2 = 0;
-        double da = std::stod(va, &p1), db = std::stod(vb, &p2);
-        if (p1 == va.size() && p2 == vb.size()) {
-          rel = va + (da < db ? " < " : (da > db ? " > " : " == ")) + vb;
-        }
-      } catch (...) {
-        rel = va + (va == vb ? " == " : " != ") + vb;
-      }
-      emitEdge(ax, by, (ax + bx) * 0.5f, archY, bx, by, 2.0f, false, DevTokens::BorderYellow);
-      emitText((ax + bx) * 0.5f, archY + 8.0f, DevTokens::AccentYellow, rel, true);
+    // Pre-detect swap so comparison highlights/arcs don't overlap swap arcs
+    const auto swap = detectArraySwap(scene);
+
+    emitArrayWindow(scene.graph, ag);
+    for (size_t i = 0; i < ag.count; ++i) {
+      emitArrayCell(scene, ag, i, numVals[i], maxVal, swap.has_value());
     }
+    if (swap) emitSwapArc(ag, swap->first, swap->second);
+    emitArrayCursors(scene, ag);
+    // Suppressed when the swap arc is shown
+    if (!swap && hasComparePair(scene.graph, ag.count)) emitCompareBracket(scene, ag);
   }
 
   void layoutStructCards(const VisualScene &scene) {
@@ -793,7 +839,7 @@ struct LayoutBuilder {
       float fieldH = isCompact ? 22.0f : 26.0f;
       float cardH = 38.0f + static_cast<float>(n.properties.size()) * fieldH + 10.0f;
       std::string stKey = "struct:" + n.label;
-      emitCard(stKey, cx, 0.0f, cardW, cardH, 8.0f, 0.0f, n.is_mutated, n.label, n.type);
+      emitCard(stKey, cx, 0.0f, cardW, cardH, 8.0f, 0.0f, n.is_mutated);
       float topY = -cardH * 0.5f;
       emitNodeText(stKey, cx, 0.0f, 0.0f, topY + 14.0f, DevTokens::AccentCyan, n.label, true);
       float fy = topY + 38.0f;
@@ -812,7 +858,7 @@ struct LayoutBuilder {
       const auto &n = scene.nodes[i];
       float cx = startX + static_cast<float>(i) * (cardW + gap);
       std::string pKey = "ptrnode:" + n.label;
-      emitCard(pKey, cx, 0.0f, cardW, cardH, 8.0f, 0.0f, n.is_mutated, n.label, n.value);
+      emitCard(pKey, cx, 0.0f, cardW, cardH, 8.0f, 0.0f, n.is_mutated);
       emitNodeText(pKey, cx, 0.0f, 0.0f, -14.0f, DevTokens::AccentCyan, "*" + n.label, true);
       emitNodeText(pKey, cx, 0.0f, 0.0f,   8.0f, DevTokens::TextPrimary, "-> " + n.value, true);
       if (i + 1 < scene.nodes.size()) {
@@ -830,7 +876,7 @@ struct LayoutBuilder {
       const auto &n = scene.nodes[i];
       float cx = startX + static_cast<float>(i) * (cardW + gap);
       std::string scKey = "scalar:" + n.label;
-      emitCard(scKey, cx, 0.0f, cardW, cardH, 8.0f, 0.0f, n.is_mutated, n.label, n.value);
+      emitCard(scKey, cx, 0.0f, cardW, cardH, 8.0f, 0.0f, n.is_mutated);
       emitNodeText(scKey, cx, 0.0f, 0.0f, -18.0f, DevTokens::TextMuted, n.label, true);
       emitNodeText(scKey, cx, 0.0f, 0.0f,   4.0f, DevTokens::TextHighlight, n.value, true);
       emitNodeText(scKey, cx, 0.0f, 0.0f,  24.0f, DevTokens::TextDim, n.type, true);

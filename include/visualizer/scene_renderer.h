@@ -23,7 +23,7 @@ struct alignas(16) NodeInstanceData {
   float cornerRadius;
   float isMutated;
   float isHovered;
-  float shapeKind; // 0=card, 1=pill, 2=bar, 3=circle, 4=hollow frame
+  float shapeKind; // 3=circle, >=3.5=hollow frame; anything else draws a rounded box
 };
 
 struct alignas(16) EdgeInstanceData {
@@ -62,7 +62,7 @@ public:
                         std::vector<EdgeInstanceData> edges);
   void updateEdges(std::vector<EdgeInstanceData> edges);
   void updateFrameState(float timeSeconds, float animProgress);
-  void render(uint32_t imageIndex, vk::CommandBuffer cmd);
+  void render(vk::CommandBuffer cmd);
 
 private:
   void createBuffers();

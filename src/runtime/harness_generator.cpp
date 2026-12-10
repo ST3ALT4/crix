@@ -1,5 +1,4 @@
 #include "runtime/harness_generator.h"
-#include "common/compiler_helper.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -29,18 +28,6 @@ HarnessLanguage detect_harness_language(const std::string& src) {
       src.find("template") != std::string::npos ||
       src.find("std::") != std::string::npos) return HarnessLanguage::CPP;
   return HarnessLanguage::C; // default
-}
-
-std::string adapter_for_language(HarnessLanguage lang) {
-  switch (lang) {
-    case HarnessLanguage::PYTHON: return detect_dap_adapter("harness.py");
-    case HarnessLanguage::GO:     return detect_dap_adapter("harness.go");
-    case HarnessLanguage::JAVA:   return detect_dap_adapter("harness.java");
-    case HarnessLanguage::RUST:
-    case HarnessLanguage::C:
-    case HarnessLanguage::CPP:
-    default:                      return "lldb-dap";
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -42,9 +42,6 @@ struct LspSymbolInfo {
   std::string name;
   LspSymbolKind kind;
   std::string scope_name;  // parent symbol name (e.g. "bubble_sort" or "<global>")
-  int line = 0;            // 0-based (LSP native)
-  int col  = 0;
-  std::string detail;      // type hint string when the server provides it
 };
 
 using SymbolList = std::vector<LspSymbolInfo>;

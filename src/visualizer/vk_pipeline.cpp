@@ -4,13 +4,11 @@
 #include <iostream>
 #include <unistd.h>
 
+// Shaders are compiled into <build>/shaders/, next to the executable. Prefer that
+// location so stale copies elsewhere (e.g. ./shaders/) never shadow fresh builds.
 static std::vector<char> readFile(const std::string &filename) {
-  std::vector<std::string> candidates = {
-      filename,
-      "build/" + filename,
-  };
+  std::vector<std::string> candidates;
 
-  // Resolve relative to running binary via /proc/self/exe
   char exePath[1024] = {0};
   ssize_t len = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
   if (len > 0) {
@@ -18,14 +16,16 @@ static std::vector<char> readFile(const std::string &filename) {
     size_t lastSlash = exeDir.find_last_of('/');
     if (lastSlash != std::string::npos) {
       exeDir = exeDir.substr(0, lastSlash);
-      candidates.push_back(exeDir + "/" + filename);
-      candidates.push_back(exeDir + "/../" + filename);
       size_t slash = filename.find_last_of("/\\");
       std::string base = (slash != std::string::npos) ? filename.substr(slash + 1) : filename;
       candidates.push_back(exeDir + "/shaders/" + base);
+      candidates.push_back(exeDir + "/" + filename);
+      candidates.push_back(exeDir + "/../" + filename);
       candidates.push_back(exeDir + "/../shaders/" + base);
     }
   }
+  candidates.push_back("build/" + filename);
+  candidates.push_back(filename);
 
   for (const auto &path : candidates) {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
