@@ -1,0 +1,27 @@
+{
+ "source": "examples/stack_array.c",
+ "vars": {
+  "stack": {
+   "layout": "STACK",
+   "display": "STRUCTURE"
+  },
+  "top": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "stack"
+  },
+  "popped": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "v": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {
+  "main": [
+   "stack"
+  ]
+ }
+}

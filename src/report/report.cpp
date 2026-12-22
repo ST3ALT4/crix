@@ -1,10 +1,8 @@
 #include "report/report.h"
 #include "common/trace_model.h"
 #include "common/value_utils.h"
-#include "static/lsp_analyzer.h"
 #include "runtime/complexity_estimator.h"
-#include "runtime/topology_detector.h"
-#include "runtime/topology_inferrer.h"
+#include "visualizer/structure_graph.h"
 
 #include <iostream>
 #include <fstream>
@@ -16,17 +14,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Internal helpers
 // ─────────────────────────────────────────────────────────────────────────────
-
-static const char* lsp_kind_str(int kind) {
-  switch (kind) {
-  case static_cast<int>(LspSymbolKind::Variable):   return "variable";
-  case static_cast<int>(LspSymbolKind::Field):       return "field";
-  case static_cast<int>(LspSymbolKind::Constant):    return "constant";
-  case static_cast<int>(LspSymbolKind::EnumMember):  return "enum-member";
-  case static_cast<int>(LspSymbolKind::Property):    return "property";
-  default:                                            return "var";
-  }
-}
 
 static void json_str(const std::string& s) {
   std::putchar('"');
@@ -105,7 +92,7 @@ static int count_live_subtree_nodes(const RuntimeValue& rv, int depth = 0) {
 
 // Select the latest step with the richest live, uncorrupted primary data structure
 // (avoids post-free dangling memory reads or teardown loops at the end of main).
-static size_t select_peak_topology_step(const ExecutionTrace& trace) {
+static size_t select_peak_plan_step(const ExecutionTrace& trace) {
   if (trace.steps.empty()) return 0;
 
   int best_idx = static_cast<int>(trace.steps.size()) - 1;
@@ -146,25 +133,29 @@ static size_t select_peak_topology_step(const ExecutionTrace& trace) {
   return static_cast<size_t>(best_idx);
 }
 
-// Topology/complexity headline computed at the trace's richest step.
+// Structure/complexity headline computed at the trace's richest step.
 struct TraceHeadline {
-  StepAnalysisResult step_res;
+  RenderPlan plan;
   std::string primary_var;
   ComplexityHint complexity;
-  TopologyGraph graph;
+  StructureGraph graph;
 };
 
-static TraceHeadline analyze_headline(const ExecutionTrace& trace) {
+static TraceHeadline analyze_headline(const ExecutionTrace& trace, const std::vector<RenderPlan>& plans) {
   TraceHeadline h;
-  const auto& peak_step = trace.steps[select_peak_topology_step(trace)];
-  h.step_res    = TopologyInferrer::analyze_step(peak_step, trace);
-  h.primary_var = h.step_res.primary_var;
+  const size_t peak = select_peak_plan_step(trace);
+  const auto& peak_step = trace.steps[peak];
+  if (peak < plans.size()) h.plan = plans[peak];
+  if (h.plan.primary >= 0) {
+    h.primary_var = h.plan.vars[static_cast<size_t>(h.plan.primary)].name;
+    h.graph       = build_structure_graph(peak_step, h.plan, h.plan.primary);
+  }
   h.complexity  = ComplexityEstimator::estimate(trace, h.primary_var);
-  h.graph       = TopologyInferrer::infer(peak_step, trace, h.primary_var, &h.step_res);
   return h;
 }
 
-void report_summary_table(const ExecutionTrace& trace, const std::string& filepath) {
+void report_summary_table(const ExecutionTrace& trace, const std::vector<RenderPlan>& plans,
+                          const std::string& filepath) {
   if (trace.steps.empty()) {
     std::printf("\n[crix] No execution steps recorded for %s\n", filepath.c_str());
     return;
@@ -190,15 +181,15 @@ void report_summary_table(const ExecutionTrace& trace, const std::string& filepa
     }
   }
 
-  const TraceHeadline head = analyze_headline(trace);
+  const TraceHeadline head = analyze_headline(trace, plans);
   const ComplexityHint& cx = head.complexity;
-  const TopologyGraph&  g  = head.graph;
+  const StructureGraph& g  = head.graph;
 
   std::printf("\nCRIX Summary — %s (%zu steps, %zu vars)\n",
               filepath.c_str(), trace.steps.size(), snap.size());
   std::printf("  Complexity : %s (%s)\n", cx.big_o.c_str(), cx.reasoning.c_str());
   if (!g.description.empty()) {
-    std::printf("  Topology   : %s\n", g.description.c_str());
+    std::printf("  Structure  : %s\n", g.description.c_str());
   }
   std::putchar('\n');
 
@@ -237,7 +228,8 @@ void report_summary_table(const ExecutionTrace& trace, const std::string& filepa
   std::putchar('\n');
 }
 
-void report_summary_json(const ExecutionTrace& trace, const std::string& filepath) {
+void report_summary_json(const ExecutionTrace& trace, const std::vector<RenderPlan>& plans,
+                         const std::string& filepath) {
   if (trace.steps.empty()) {
     std::printf("{\"file\":");
     json_str(filepath);
@@ -247,11 +239,11 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
 
   const auto  snap = final_variable_snapshot(trace);
   const auto& last = trace.steps.back();
-  const TraceHeadline head = analyze_headline(trace);
-  const StepAnalysisResult& step_res = head.step_res;
+  const TraceHeadline head = analyze_headline(trace, plans);
+  const RenderPlan&     plan    = head.plan;
   const std::string&    bestVar = head.primary_var;
   const ComplexityHint& cx      = head.complexity;
-  const TopologyGraph&  g       = head.graph;
+  const StructureGraph& g       = head.graph;
 
   std::printf("{\n  \"file\": ");
   json_str(filepath);
@@ -260,14 +252,15 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
   std::printf("  \"complexity\": "); json_str(cx.big_o); std::printf(",\n");
   std::printf("  \"complexity_reason\": "); json_str(cx.reasoning); std::printf(",\n");
   std::printf("  \"primary_var\": "); json_str(bestVar); std::printf(",\n");
-  std::printf("  \"primary_topology\": "); json_str(g.description); std::printf(",\n");
-  std::printf("  \"tracked_variables\": [\n");
-  for (size_t ti = 0; ti < step_res.variables.size(); ++ti) {
-    const auto& tv = step_res.variables[ti];
+  std::printf("  \"primary_structure\": "); json_str(g.description); std::printf(",\n");
+  std::printf("  \"plan\": [\n");
+  for (size_t ti = 0; ti < plan.vars.size(); ++ti) {
+    const VarPlan& tv = plan.vars[ti];
     std::printf("    {\"name\": "); json_str(tv.name);
-    std::printf(", \"topology\": "); json_str(TopologyInferrer::topology_to_string(tv.topology));
-    std::printf(", \"role\": "); json_str(TopologyInferrer::role_to_string(tv.role));
-    std::printf(", \"confidence\": %.4f}%s\n", tv.role_confidence, (ti + 1 < step_res.variables.size()) ? "," : "");
+    std::printf(", \"layout\": "); json_str(layout_name(tv.layout));
+    std::printf(", \"display\": "); json_str(display_name(tv.display));
+    if (tv.target >= 0) { std::printf(", \"target\": "); json_str(plan.vars[static_cast<size_t>(tv.target)].name); }
+    std::printf(", \"confidence\": %.4f}%s\n", tv.confidence, (ti + 1 < plan.vars.size()) ? "," : "");
   }
   std::printf("  ],\n");
   std::printf("  \"variable_count\": %zu,\n", snap.size());
@@ -285,16 +278,12 @@ void report_summary_json(const ExecutionTrace& trace, const std::string& filepat
     if (sc_it != last.var_scope_names.end()) {
       std::printf(",\n      \"scope\": "); json_str(sc_it->second);
     }
-    auto ki_it = last.var_symbol_kinds.find(name);
-    if (ki_it != last.var_symbol_kinds.end()) {
-      std::printf(",\n      \"lsp_kind\": \"%s\"", lsp_kind_str(ki_it->second));
-    }
 
     std::printf("\n    }%s\n", i + 1 < snap.size() ? "," : "");
   }
   std::printf("  ],\n");
 
-  std::printf("  \"topology_graph\": {\n");
+  std::printf("  \"structure_graph\": {\n");
   std::printf("    \"window_start\": %lld,\n", static_cast<long long>(g.window_start));
   std::printf("    \"window_end\": %lld,\n", static_cast<long long>(g.window_end));
   std::printf("    \"focus_index\": %lld,\n", static_cast<long long>(g.focus_index));

@@ -80,7 +80,7 @@ UIOverlay::buildCommands(const ExecutionTrace& trace, UIPlaybackState& state) {
 const std::vector<DataStructureCandidate>&
 UIOverlay::candidatesForStep(const StepRecord& step, const ExecutionTrace& trace, size_t stepIdx) {
   if (stepIdx < m_prebakedSteps.size()) return m_prebakedSteps[stepIdx].candidates;
-  m_candidateScratch = TraceVisualAdapter::discoverDataStructures(step, trace);
+  m_candidateScratch = TraceVisualAdapter::discoverDataStructures(step, RenderPlan{}, trace);
   return m_candidateScratch;
 }
 

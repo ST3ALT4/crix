@@ -1,7 +1,7 @@
 #ifndef VISUAL_MODEL_H
 #define VISUAL_MODEL_H
 
-#include "runtime/topology_detector.h"
+#include "visualizer/structure_graph.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -41,16 +41,19 @@ struct VisualNode {
   bool is_mutated = false;
 };
 
-// A complete decoupled visual scene ready for rendering
+// A complete decoupled visual scene ready for rendering: the main structure,
+// the other structures of the step (drawn below it) and the watched values.
 struct VisualScene {
   std::string title;
   std::string type_name;
   std::string narration;
   std::string compare_summary;
   std::string scope_source;
-  TopologyGraph graph;
+  StructureGraph graph;
   std::vector<VisualNode> nodes;
   std::vector<VisualPointer> pointers;
+  std::vector<VisualScene> companions;     // other STRUCTURE variables
+  std::vector<VisualProperty> watches;     // WATCH variables (name, value)
   bool is_empty = true;
 };
 

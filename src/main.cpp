@@ -7,7 +7,6 @@
 #include "common/value_utils.h"
 #include "report/report.h"
 #include "runtime/trace_pipeline.h"
-#include "runtime/topology_inferrer.h"
 #include "visualizer/visualizer_app.h"
 #include "visualizer/visualizer_config.h"
 
@@ -30,6 +29,8 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "  --max-steps=<N>       Maximum DAP steps to record (default: 1000)\n"
      << "  --adapter=<path>      Override DAP adapter binary (default: auto)\n"
      << "  --lsp-server=<cmd>    Override LSP server command (default: auto)\n"
+     << "  --model=<dir>         Render-plan model directory (default: $CRIX_MODEL_DIR,\n"
+     << "                        <exe>/../models/plan, ./models/plan). Runs are refused without one.\n"
      << "  -v, --verbose         Show LSP/DAP/model diagnostic logs on stderr\n"
      << "  -V, --version         Print version and exit\n"
      << "  -h, --help            Show this help message and exit\n\n"
@@ -81,6 +82,8 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       return EXIT_SUCCESS;
     } else if (arg == "--headless") {
       opts.headless = true;
+    } else if (arg == "--model" || arg.rfind("--model=", 0) == 0) {
+      cfg.model_dir = take_value(i, arg, "--model");
     } else if (arg == "--verbose" || arg == "-v") {
       cfg.verbose = true;
     } else if (arg == "--format" || arg.rfind("--format=", 0) == 0) {
@@ -141,6 +144,14 @@ int run_headless(const CliOptions& opts) {
   pcfg.prog_args      = opts.prog_args;
   pcfg.verbose        = cfg.verbose;
 
+  PlanModel model;
+  std::string err;
+  if (!model.load(cfg.model_dir.empty() ? PlanModel::default_dir() : cfg.model_dir, err)) {
+    std::cerr << "Error: " << err << "\n";
+    return EXIT_FAILURE;
+  }
+  pcfg.model = &model;
+
   TracePipelineResult res = run_trace_pipeline(pcfg);
   if (res.failure == TracePipelineResult::Failure::COMPILE) {
     std::cerr << "Error: compilation failed:\n" << res.error_message << "\n";
@@ -151,8 +162,6 @@ int run_headless(const CliOptions& opts) {
     return EXIT_FAILURE;
   }
 
-  TopologyInferrer::init("model/onnx", "general", cfg.verbose);
-
   if (!cfg.out_json_path.empty()) {
     if (export_trace_json(res.trace, cfg.out_json_path) && cfg.verbose) {
       std::cerr << "[crix] Exported trace JSON to: " << cfg.out_json_path << "\n";
@@ -160,12 +169,11 @@ int run_headless(const CliOptions& opts) {
   }
 
   if (opts.format == "json") {
-    report_summary_json(res.trace, cfg.initial_file);
+    report_summary_json(res.trace, res.plans, cfg.initial_file);
   } else {
-    report_summary_table(res.trace, cfg.initial_file);
+    report_summary_table(res.trace, res.plans, cfg.initial_file);
   }
 
-  TopologyInferrer::shutdown();
   return EXIT_SUCCESS;
 }
 

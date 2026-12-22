@@ -1,0 +1,59 @@
+{
+ "source": "examples/graph_dfs.c",
+ "vars": {
+  "nodes": {
+   "layout": "GRAPH",
+   "display": "STRUCTURE"
+  },
+  "edges": {
+   "layout": "GRID",
+   "display": "STRUCTURE"
+  },
+  "count": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "nodes"
+  },
+  "e": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "edges"
+  },
+  "a": {
+   "layout": "GRAPH",
+   "display": "NODE_MARKER",
+   "target": "nodes"
+  },
+  "b": {
+   "layout": "GRAPH",
+   "display": "NODE_MARKER",
+   "target": "nodes"
+  },
+  "dfs::v": {
+   "layout": "GRAPH",
+   "display": "STRUCTURE"
+  },
+  "k": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "visited": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  }
+ },
+ "primary": {
+  "main": [
+   "nodes",
+   "edges"
+  ],
+  "dfs": [
+   "v",
+   "nodes"
+  ]
+ }
+}

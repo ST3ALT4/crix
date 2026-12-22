@@ -1,7 +1,7 @@
 #include "visualizer/anim_engine.h"
 #include "visualizer/trace_visual_adapter.h"
-#include "runtime/topology_inferrer.h"
 #include "common/trace_model.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -16,9 +16,9 @@ static VisualScene makeLinkedListScene(int nodeCount) {
   s.title = "head";
   s.type_name = "Node *";
   s.is_empty = false;
-  s.graph.topology = DSATopology::LINKED_LIST;
+  s.graph.layout = Layout::LINKED_LIST;
   for (int i = 1; i <= nodeCount; ++i) {
-    TopologyNode tn;
+    StructureNode tn;
     tn.id = "n" + std::to_string(i);
     tn.label = std::to_string(i * 10);
     tn.type = "Node";
@@ -31,7 +31,7 @@ static VisualScene makeLinkedListScene(int nodeCount) {
     s.nodes.push_back(vn);
 
     if (i > 1) {
-      TopologyEdge te;
+      StructureEdge te;
       te.from_id = "n" + std::to_string(i - 1);
       te.to_id = tn.id;
       te.label = "next";
@@ -116,7 +116,6 @@ int run_anim_engine_tests() {
   assert(nearF(lReset.nodes[0].prevPos[0], lReset.nodes[0].currPos[0]));
 
   // 3. Array swap detection, prev_value, and narration
-  TopologyInferrer::init("model/onnx", "general", false);
   ExecutionTrace trace;
   StepRecord step;
   step.line = 12;
@@ -139,7 +138,10 @@ int run_anim_engine_tests() {
   };
   trace.steps.push_back(step);
 
-  VisualScene arrScene = TraceVisualAdapter::buildVisualScene(step, trace, "arr");
+  RenderPlan arrPlan;
+  arrPlan.vars = {{"arr", Layout::ARRAY, Display::STRUCTURE}};
+  arrPlan.primary = 0;
+  VisualScene arrScene = TraceVisualAdapter::buildVisualScene(step, arrPlan);
   assert(!arrScene.is_empty);
   assert(arrScene.nodes.size() == 2);
   assert(arrScene.nodes[0].is_mutated && arrScene.nodes[0].prev_value == "5");
@@ -178,12 +180,19 @@ int run_anim_engine_tests() {
   cmpStep.variables = {{"arr", bsArr}, {"left", leftV}, {"right", rightV}, {"mid", midV}, {"target", tgtV}};
   ExecutionTrace bsTrace;
   bsTrace.steps.push_back(cmpStep);
-  VisualScene bsScene = TraceVisualAdapter::buildVisualScene(cmpStep, bsTrace, "arr");
-  bsScene.graph.window_start = 0;
-  bsScene.graph.window_end = 3;
-  bsScene.graph.focus_index = 1;
-  bsScene.graph.compare_a = -1;
-  bsScene.graph.compare_b = -1;
+  // The plan, not names, makes left/right a range and mid a cursor over arr; target is watched.
+  RenderPlan bsPlan;
+  bsPlan.vars = {{"arr", Layout::ARRAY, Display::STRUCTURE},
+                 {"left", Layout::SCALAR, Display::RANGE_BOUND, 0},
+                 {"right", Layout::SCALAR, Display::RANGE_BOUND, 0},
+                 {"mid", Layout::SCALAR, Display::INDEX_MARKER, 0},
+                 {"target", Layout::SCALAR, Display::WATCH}};
+  bsPlan.primary = 0;
+  VisualScene bsScene = TraceVisualAdapter::buildVisualScene(cmpStep, bsPlan);
+  assert(bsScene.graph.window_start == 0 && bsScene.graph.window_end == 3);
+  assert(bsScene.graph.focus_index == 1);
+  assert(bsScene.pointers.size() == 3);    // left@0, mid@1, right@3
+  assert(bsScene.watches.size() == 1 && bsScene.watches[0].name == "target");
   // Re-evaluate layout for hollow window frame (shapeKind == 4.0f)
   engine.resetTransitions();
   BuiltLayout bsLayout = engine.buildLayout(bsScene, DensityMode::COMFORTABLE, "", "", false);
@@ -197,9 +206,9 @@ int run_anim_engine_tests() {
   VisualScene treeScene;
   treeScene.title = "root";
   treeScene.is_empty = false;
-  treeScene.graph.topology = DSATopology::BINARY_TREE;
+  treeScene.graph.layout = Layout::BINARY_TREE;
   for (int i = 1; i <= 5; ++i) {
-    TopologyNode tn;
+    StructureNode tn;
     tn.id = "t" + std::to_string(i);
     tn.label = std::to_string(i * 10);
     treeScene.graph.nodes.push_back(tn);
@@ -229,18 +238,42 @@ int run_anim_engine_tests() {
   helperStep.function_name = "swap_helper";
   RuntimeValue ptrA{ValueKind::POINTER, "int *", "0x1000", {}, {}};
   RuntimeValue tmpV{ValueKind::PRIMITIVE, "int", "7", {}, {}};
-  helperStep.variables = {{"a", ptrA}, {"tmp", tmpV}};
-  StackFrameInfo topFr{1, "swap_helper", "test.c", 4, 1, helperStep.variables};
+  StackFrameInfo topFr{1, "swap_helper", "test.c", 4, 1, {{"a", ptrA}, {"tmp", tmpV}}};
   StackFrameInfo callerFr{2, "main", "test.c", 18, 1, {{"data", bsArr}}};
+  helperStep.variables = {{"a", ptrA}, {"tmp", tmpV}, {"data", bsArr}};   // the tracer merges caller locals
   helperStep.call_stack = {topFr, callerFr};
-  ExecutionTrace helperTrace;
-  helperTrace.steps.push_back(helperStep);
-  VisualScene helperScene = TraceVisualAdapter::buildVisualScene(helperStep, helperTrace, "");
+  RenderPlan helperPlan;
+  helperPlan.vars = {{"a", Layout::SCALAR, Display::WATCH}, {"tmp", Layout::SCALAR, Display::WATCH},
+                     {"data", Layout::ARRAY, Display::STRUCTURE}};
+  helperPlan.primary = 2;
+  VisualScene helperScene = TraceVisualAdapter::buildVisualScene(helperStep, helperPlan);
   assert(!helperScene.is_empty);
   assert(helperScene.title == "data");
   assert(helperScene.scope_source == "from main()");
+  assert(helperScene.watches.size() == 2);
 
-  TopologyInferrer::shutdown();
+  // 7. Several structures: the second is a companion laid out below with prefixed keys;
+  //    a heap is drawn as its implicit tree.
+  StepRecord multiStep;
+  multiStep.function_name = "f";
+  multiStep.variables = {{"data", bsArr}, {"pq", bsArr}};
+  RenderPlan multiPlan;
+  multiPlan.vars = {{"data", Layout::ARRAY, Display::STRUCTURE, -1, 2.0f},
+                    {"pq", Layout::HEAP, Display::STRUCTURE, -1, 1.0f}};
+  multiPlan.primary = 0;
+  VisualScene multi = TraceVisualAdapter::buildVisualScene(multiStep, multiPlan);
+  assert(multi.title == "data" && multi.companions.size() == 1);
+  assert(multi.companions[0].graph.layout == Layout::HEAP);
+  assert(multi.companions[0].graph.edges.size() == 3);   // 0->1, 0->2, 1->3
+  engine.resetTransitions();
+  BuiltLayout multiLayout = engine.buildLayout(multi, DensityMode::COMFORTABLE, "", "", false);
+  float mainMaxY = -1e9f, compMinY = 1e9f;
+  for (const auto &hb : multiLayout.hitboxes) {
+    if (hb.key.rfind("s1:", 0) == 0) compMinY = std::min(compMinY, hb.minY);
+    else mainMaxY = std::max(mainMaxY, hb.maxY);
+  }
+  assert(compMinY < 1e9f && compMinY > mainMaxY);   // companion below, no overlap
+
   std::cout << "[Test] All AnimationEngine tests passed!\n";
   return 0;
 }

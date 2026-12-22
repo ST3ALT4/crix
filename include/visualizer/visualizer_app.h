@@ -3,7 +3,8 @@
 
 #include "common/trace_model.h"
 #include "runtime/runtime_analyze.h"
-#include "static/lsp_analyzer.h"
+#include "model/plan_model.h"
+#include "static/program_graph.h"
 #include "visualizer/visualizer_config.h"
 #include "visualizer/vk_context.h"
 #include "visualizer/vk_pipeline.h"
@@ -63,9 +64,10 @@ private:
   size_t m_restoreStepAfterLoad = 0;
 
   // LSP symbols from the last successful load, reused when re-tracing the same file.
-  std::mutex  m_symbolCacheMutex;
-  std::string m_symbolCachePath;
-  SymbolList  m_symbolCache;
+  std::mutex   m_symbolCacheMutex;
+  ProgramGraph m_graphCache;   // last file's program graph (re-runs skip the language server)
+  PlanModel    m_model;
+  std::string  m_modelError;
 };
 
 void run_visualizer(const VisualizerConfig& cfg);

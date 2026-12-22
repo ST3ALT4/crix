@@ -1,0 +1,58 @@
+{
+ "source": "examples/obfuscated_structures.c",
+ "vars": {
+  "first": {
+   "layout": "LINKED_LIST",
+   "display": "STRUCTURE"
+  },
+  "second": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "first"
+  },
+  "third": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "first"
+  },
+  "cur": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "first"
+  },
+  "acc": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "top_node": {
+   "layout": "BINARY_TREE",
+   "display": "STRUCTURE"
+  },
+  "val": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "make_a::obj": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "first"
+  },
+  "make_b::obj": {
+   "layout": "BINARY_TREE",
+   "display": "NODE_MARKER",
+   "target": "top_node"
+  }
+ },
+ "primary": {
+  "main": [
+   "first",
+   "top_node"
+  ],
+  "make_a": [
+   "first"
+  ],
+  "make_b": [
+   "top_node"
+  ]
+ }
+}

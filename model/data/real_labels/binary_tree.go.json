@@ -1,0 +1,26 @@
+{
+ "source": "examples/binary_tree.go",
+ "vars": {
+  "root": {
+   "layout": "BINARY_TREE",
+   "display": "STRUCTURE"
+  },
+  "rVal": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "lVal": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "rightVal": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  }
+ },
+ "primary": {
+  "main": [
+   "root"
+  ]
+ }
+}

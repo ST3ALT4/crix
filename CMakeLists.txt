@@ -151,20 +151,33 @@ add_library(crix_core STATIC
     src/common/subprocess.cpp
     src/common/trace_model.cpp
     src/common/value_utils.cpp
-    src/static/lsp_analyzer.cpp
+    src/static/lsp_client.cpp
+    src/static/program_graph.cpp
+    src/static/fact_extractor.cpp
+    src/model/plan_features.cpp
+    src/model/plan_model.cpp
     src/runtime/runtime_analyze.cpp
     src/runtime/complexity_estimator.cpp
-    src/runtime/topology_detector.cpp
-    src/runtime/behavior_analyzer.cpp
-    src/runtime/topology_inferrer.cpp
     src/runtime/harness_generator.cpp
     src/runtime/trace_pipeline.cpp
     src/report/report.cpp
     src/visualizer/anim_engine.cpp
     src/visualizer/layout_builders.cpp
+    src/visualizer/structure_graph.cpp
     src/visualizer/trace_visual_adapter.cpp
 )
 target_include_directories(crix_core PUBLIC ${CMAKE_SOURCE_DIR}/include)
+
+# ONNX Runtime runs the render-plan model (model/plan/). Required: CRIX has no
+# rule-based fallback.
+find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h PATH_SUFFIXES onnxruntime onnxruntime/core/session)
+find_library(ONNXRUNTIME_LIBRARY onnxruntime)
+if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIBRARY)
+    message(FATAL_ERROR "ONNX Runtime not found (onnxruntime_cxx_api.h / libonnxruntime): it runs the render-plan model")
+endif()
+message(STATUS "ONNX Runtime: ${ONNXRUNTIME_LIBRARY}")
+target_include_directories(crix_core PUBLIC ${ONNXRUNTIME_INCLUDE_DIR})
+target_link_libraries(crix_core PUBLIC ${ONNXRUNTIME_LIBRARY})
 target_compile_options(crix_core PRIVATE -Wall -Wextra)
 target_link_libraries(crix_core PUBLIC
     ${CRIX_CPPDAP_TARGET}
@@ -204,10 +217,19 @@ enable_testing()
 add_executable(crix-test
     tests/test_runner.cpp
     tests/test_harness_gen.cpp
-    tests/test_topology_inferrer.cpp
     tests/test_compiler_and_trace.cpp
     tests/test_anim_engine.cpp
+    tests/test_fact_extractor.cpp
+    tests/test_program_graph.cpp
+    tests/test_plan_model.cpp
+    tests/test_tracing.cpp
 )
+target_compile_definitions(crix-test PRIVATE CRIX_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_compile_options(crix-test PRIVATE -Wall -Wextra)
 target_link_libraries(crix-test PRIVATE crix_core)
+
+# Dev tool: dumps traces and the render-plan model's exact inputs for model/ scripts
+add_executable(crix-features tools/crix_features.cpp)
+target_compile_options(crix-features PRIVATE -Wall -Wextra)
+target_link_libraries(crix-features PRIVATE crix_core)
 add_test(NAME crix-test COMMAND crix-test)

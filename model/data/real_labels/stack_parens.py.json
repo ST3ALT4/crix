@@ -1,0 +1,30 @@
+{
+ "source": "examples/stack_parens.py",
+ "vars": {
+  "stack": {
+   "layout": "STACK",
+   "display": "STRUCTURE"
+  },
+  "text": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "pairs": {
+   "layout": "MAP_SET",
+   "display": "STRUCTURE"
+  },
+  "ch": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "ok": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  }
+ },
+ "primary": {
+  "balanced": [
+   "stack"
+  ]
+ }
+}

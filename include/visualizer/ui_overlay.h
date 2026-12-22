@@ -5,6 +5,7 @@
 #include "visualizer/anim_engine.h"
 #include "visualizer/scene_renderer.h"
 #include "visualizer/trace_visual_adapter.h"
+#include "model/plan_model.h"
 #include "visualizer/vk_context.h"
 #include "runtime/harness_generator.h"
 #include <vulkan/vulkan.hpp>
@@ -84,8 +85,7 @@ struct ArenaInputRow {
 
 struct ArenaState {
   char code_buf[65536]       = {};
-  char func_name[128]        = "twoSum";
-  char return_type[64]       = "void";
+  char func_name[128]        = {};      // empty = match the entry function to the inputs
   char testcase_path[512]    = {};
   int  language_idx          = 0; // 0=C,1=C++,2=Python,3=Rust,4=Go
   std::vector<ArenaInputRow> inputs;
@@ -102,9 +102,14 @@ struct MidRunEditRequest {
 };
 
 struct PrebakedStep {
+  RenderPlan plan;
   VisualScene scene;
   std::vector<DataStructureCandidate> candidates;
 };
+
+// Plans -> scenes and candidate lists for every step of a pipeline result.
+struct TracePipelineResult;
+std::vector<PrebakedStep> prebake_steps(const TracePipelineResult& res);
 
 struct PendingLoadResult {
   ExecutionTrace trace;
@@ -145,6 +150,8 @@ public:
     m_vkCtx = vkCtx;
     m_renderer = renderer;
   }
+  // The render-plan model every run uses; runs are refused without one.
+  void setPlanModel(const PlanModel* model) { m_model = model; }
 
   void newFrame();
   void renderUI(ExecutionTrace& trace, UIPlaybackState& state);
@@ -271,6 +278,7 @@ private:
   uint64_t    m_traceGeneration = 1;
   SceneCache  m_cache;
   std::vector<PrebakedStep> m_prebakedSteps;
+  const PlanModel* m_model = nullptr;
   std::vector<DataStructureCandidate> m_candidateScratch; // when no prebaked step exists
 
   // Arena state & pending trace handoff

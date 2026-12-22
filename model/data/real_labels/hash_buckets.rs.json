@@ -1,0 +1,55 @@
+{
+ "source": "examples/hash_buckets.rs",
+ "vars": {
+  "buckets": {
+   "layout": "MAP_SET",
+   "display": "STRUCTURE"
+  },
+  "keys": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "n": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "keys"
+  },
+  "k": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "s": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "buckets"
+  },
+  "probe": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "found": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "v": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "slot::key": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {
+  "main": [
+   "buckets"
+  ],
+  "slot": [
+   "buckets"
+  ]
+ }
+}

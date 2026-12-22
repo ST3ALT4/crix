@@ -1,0 +1,40 @@
+{
+ "source": "examples/linked_list.cpp",
+ "vars": {
+  "head": {
+   "layout": "LINKED_LIST",
+   "display": "STRUCTURE"
+  },
+  "sum": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "curr": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "tmp": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "this": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "x": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {
+  "main": [
+   "head"
+  ],
+  "ListNode::ListNode(int)": [
+   "head"
+  ]
+ }
+}

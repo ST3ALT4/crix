@@ -1,0 +1,39 @@
+{
+ "source": "examples/bubble_sort.c",
+ "vars": {
+  "data": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "arr": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "n": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "i": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "j": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "temp": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {
+  "main": [
+   "data"
+  ],
+  "bubble_sort": [
+   "arr",
+   "data"
+  ]
+ }
+}

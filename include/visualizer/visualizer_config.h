@@ -8,4 +8,5 @@ struct VisualizerConfig {
   int          max_steps    = 1000;
   std::string  adapter_path;         // empty = auto-detect from file extension
   std::string  lsp_server_cmd;       // empty = auto-detect from file extension
+  std::string  model_dir;            // render-plan model; empty = PlanModel::default_dir()
 };

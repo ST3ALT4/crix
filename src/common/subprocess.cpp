@@ -1,15 +1,23 @@
 #include "common/subprocess.h"
 
 #include <fcntl.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 namespace crix {
 
-PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr) {
+PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr,
+                       const std::string &cwd) {
   PipedChild child;
   if (argv.empty()) return child;
+
+  // A child that dies (an LSP server timing out, a crashed adapter) must turn our next write
+  // into an EPIPE error, not a SIGPIPE that kills crix.
+  signal(SIGPIPE, SIG_IGN);
 
   int to_child[2] = {-1, -1};
   int from_child[2] = {-1, -1};
@@ -20,6 +28,7 @@ PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr
     return child;
   }
 
+  const pid_t parent = getpid();
   pid_t pid = fork();
   if (pid < 0) {
     close(to_child[0]);
@@ -30,6 +39,13 @@ PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr
   }
 
   if (pid == 0) {
+    signal(SIGPIPE, SIG_DFL);   // an ignored signal stays ignored across exec
+#ifdef __linux__
+    // Die with crix: a killed or crashed crix must not leave a debug adapter or
+    // language server running (one orphaned lldb-dap grew to 12 GB).
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    if (getppid() != parent) _exit(127);   // crix died before prctl
+#endif
     close(to_child[1]);
     close(from_child[0]);
     dup2(to_child[0], STDIN_FILENO);
@@ -43,6 +59,7 @@ PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr
     }
     close(to_child[0]);
     close(from_child[1]);
+    if (!cwd.empty() && chdir(cwd.c_str()) != 0) _exit(127);
 
     std::vector<const char *> cargv;
     cargv.reserve(argv.size() + 1);

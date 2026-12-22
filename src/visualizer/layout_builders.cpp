@@ -50,7 +50,7 @@ static void expandBounds(BuiltLayout &L, float minX, float minY, float maxX, flo
 
 
 // Stable animation key for a graph edge.
-static std::string edgeKey(const TopologyEdge &e) {
+static std::string edgeKey(const StructureEdge &e) {
   return "edge:" + e.from_id + "->" + e.to_id + ":" + e.label;
 }
 
@@ -83,6 +83,9 @@ struct LayoutBuilder {
   PrevMap &currSizes;
   const EdgePrevMap &prevEdges;
   EdgePrevMap &currEdges;
+  // Several structures share one layout: each gets a key prefix and a vertical offset.
+  std::string prefix;
+  float offY = 0.0f;
 
   LayoutBuilder(bool compact,
                 const std::string &hovered,
@@ -106,12 +109,14 @@ struct LayoutBuilder {
     L.boundsMaxX = -1e6f; L.boundsMaxY = -1e6f;
   }
 
-  void emitBox(const std::string &key,
+  void emitBox(const std::string &localKey,
                float cx, float cy, float w, float h,
                DevTokens::Color4 fill, DevTokens::Color4 border,
                float radius, float shapeKind,
                bool isMutated,
                bool isCompared = false) {
+    const std::string key = localKey.empty() ? localKey : prefix + localKey;
+    cy += offY;
     NodeInstanceData inst{};
     auto prevC = prevCenters.find(key);
     auto prevS = prevSizes.find(key);
@@ -166,10 +171,14 @@ struct LayoutBuilder {
             radius, shapeKind, isMutated);
   }
 
-  void emitKeyedEdge(const std::string &edgeKey,
+  void emitKeyedEdge(const std::string &localEdgeKey,
                      float x0, float y0, float cx, float cy, float x1, float y1,
                      float thickness, bool arrow, DevTokens::Color4 col,
                      float flowSpeed = 0.0f, bool mutated = false) {
+    const std::string edgeKey = localEdgeKey.empty() ? localEdgeKey : prefix + localEdgeKey;
+    y0 += offY;
+    cy += offY;
+    y1 += offY;
     AnimatedEdge ae{};
     ae.key = edgeKey;
     ae.currP0[0]   = x0; ae.currP0[1]   = y0;
@@ -212,13 +221,17 @@ struct LayoutBuilder {
 
   void emitText(float wx, float wy, ImU32 col, const std::string &txt, bool centered = true) {
     if (txt.empty()) return;
+    wy += offY;
     L.texts.push_back({wx, wy, wx, wy, col, txt, centered, false});
   }
 
-  void emitNodeText(const std::string &nodeKey,
-                    float cx, float cy, float offX, float offY,
+  void emitNodeText(const std::string &localNodeKey,
+                    float cx, float cy, float offX, float textOffY,
                     ImU32 col, const std::string &txt, bool centered = true) {
     if (txt.empty()) return;
+    const std::string nodeKey = localNodeKey.empty() ? localNodeKey : prefix + localNodeKey;
+    cy += this->offY;
+    const float offY = textOffY;
     float px = cx + offX;
     float py = cy + offY;
     bool isNew = false;
@@ -245,14 +258,14 @@ struct LayoutBuilder {
       PointerOverlay po;
       po.name  = labels[i];
       po.currX = anchorX;
-      po.currY = by;
-      auto prevIt = prevCenters.find(ptrKey);
+      po.currY = by + offY;
+      auto prevIt = prevCenters.find(prefix + ptrKey);
       if (prevIt != prevCenters.end()) {
         po.prevX = prevIt->second.first;
         po.prevY = prevIt->second.second;
       } else {
         po.prevX = anchorX;
-        po.prevY = by;
+        po.prevY = by + offY;
       }
       L.pointerOverlays.push_back(std::move(po));
 
@@ -362,13 +375,13 @@ struct LayoutBuilder {
   };
 
   // A binary node with a single labeled child is offset diagonally, not centered.
-  static bool isLoneBinaryChild(DSATopology topo, const std::vector<std::pair<std::string, std::string>> &kids) {
-    return topo == DSATopology::BINARY_TREE && kids.size() == 1 &&
+  static bool isLoneBinaryChild(bool binary, const std::vector<std::pair<std::string, std::string>> &kids) {
+    return binary && kids.size() == 1 &&
            (kids[0].second == "left" || kids[0].second == "right");
   }
 
   // Subtree-width calculation so sibling subtrees never collide
-  static float computeSubtreeWidth(const std::string &id, DSATopology topo, const TreeGeom &tg,
+  static float computeSubtreeWidth(const std::string &id, bool binary, const TreeGeom &tg,
                                    ChildMap &childrenMap,
                                    std::unordered_map<std::string, float> &subtreeW,
                                    std::unordered_set<std::string> &visiting) {
@@ -378,12 +391,12 @@ struct LayoutBuilder {
     float w = 0.0f;
     if (kids.empty()) {
       w = tg.nodeDiam + tg.minGapX;
-    } else if (isLoneBinaryChild(topo, kids)) {
-      float cw = computeSubtreeWidth(kids[0].first, topo, tg, childrenMap, subtreeW, visiting);
+    } else if (isLoneBinaryChild(binary, kids)) {
+      float cw = computeSubtreeWidth(kids[0].first, binary, tg, childrenMap, subtreeW, visiting);
       w = std::max(tg.nodeDiam + tg.minGapX, cw + tg.nodeDiam * 0.65f);
     } else {
       for (const auto &k : kids) {
-        w += computeSubtreeWidth(k.first, topo, tg, childrenMap, subtreeW, visiting);
+        w += computeSubtreeWidth(k.first, binary, tg, childrenMap, subtreeW, visiting);
       }
       w = std::max(tg.nodeDiam + tg.minGapX, w);
     }
@@ -392,7 +405,7 @@ struct LayoutBuilder {
     return w;
   }
 
-  static void assignTreePositions(const std::string &id, float cx, float cy, DSATopology topo,
+  static void assignTreePositions(const std::string &id, float cx, float cy, bool binary,
                                   const TreeGeom &tg, ChildMap &childrenMap,
                                   std::unordered_map<std::string, float> &subtreeW,
                                   std::unordered_set<std::string> &placed, PosMap &posMap) {
@@ -401,17 +414,17 @@ struct LayoutBuilder {
     const auto &kids = childrenMap[id];
     if (kids.empty()) return;
 
-    if (isLoneBinaryChild(topo, kids)) {
+    if (isLoneBinaryChild(binary, kids)) {
       float dir = (kids[0].second == "left") ? -1.0f : 1.0f;
       float offset = std::max(tg.nodeDiam * 0.75f, subtreeW[kids[0].first] * 0.45f);
-      assignTreePositions(kids[0].first, cx + dir * offset, cy + tg.levelH, topo, tg,
+      assignTreePositions(kids[0].first, cx + dir * offset, cy + tg.levelH, binary, tg,
                           childrenMap, subtreeW, placed, posMap);
       return;
     }
 
     // Order binary left before right if labeled
     std::vector<std::pair<std::string, std::string>> ordered = kids;
-    if (topo == DSATopology::BINARY_TREE && ordered.size() == 2 &&
+    if (binary && ordered.size() == 2 &&
         ordered[0].second == "right" && ordered[1].second == "left") {
       std::swap(ordered[0], ordered[1]);
     }
@@ -421,7 +434,7 @@ struct LayoutBuilder {
     float curX = cx - totalKidsW * 0.5f;
     for (const auto &k : ordered) {
       float kw = subtreeW[k.first];
-      assignTreePositions(k.first, curX + kw * 0.5f, cy + tg.levelH, topo, tg,
+      assignTreePositions(k.first, curX + kw * 0.5f, cy + tg.levelH, binary, tg,
                           childrenMap, subtreeW, placed, posMap);
       curX += kw;
     }
@@ -448,7 +461,7 @@ struct LayoutBuilder {
     }
   }
 
-  void layoutTree(const VisualScene &scene, DSATopology topo) {
+  void layoutTree(const VisualScene &scene, bool binary) {
     const auto &gnodes = scene.graph.nodes;
     TreeGeom tg;
     tg.nodeDiam = isCompact ? 48.0f : 58.0f;
@@ -464,13 +477,13 @@ struct LayoutBuilder {
     std::unordered_map<std::string, float> subtreeW;
     {
       std::unordered_set<std::string> visiting;
-      computeSubtreeWidth(gnodes[0].id, topo, tg, childrenMap, subtreeW, visiting);
+      computeSubtreeWidth(gnodes[0].id, binary, tg, childrenMap, subtreeW, visiting);
     }
 
     PosMap posMap;
     {
       std::unordered_set<std::string> placed;
-      assignTreePositions(gnodes[0].id, 0.0f, -120.0f, topo, tg, childrenMap, subtreeW, placed, posMap);
+      assignTreePositions(gnodes[0].id, 0.0f, -120.0f, binary, tg, childrenMap, subtreeW, placed, posMap);
     }
 
     float fallbackY = -120.0f + tg.levelH;
@@ -547,9 +560,14 @@ struct LayoutBuilder {
         float cx = startX + static_cast<float>(c) * (cellW + gap);
         float cy = startY + static_cast<float>(r) * (cellH + gap);
         std::string cKey = "cell:" + n.id;
-        emitCard(cKey, cx, cy, cellW, cellH, 5.0f, 0.0f, n.is_mutated);
+        const bool focus = r == scene.graph.focus_row && c == scene.graph.focus_col;
+        emitBox(cKey, cx, cy, cellW, cellH,
+                n.is_mutated ? DevTokens::CardBgMut : (focus ? DevTokens::CardBgActive : DevTokens::CardBg),
+                focus ? DevTokens::BorderBlue : (n.is_mutated ? DevTokens::BorderRed : DevTokens::BorderSubtle),
+                5.0f, 0.0f, n.is_mutated, focus);
         emitNodeText(cKey, cx, cy, 0.0f, 0.0f,
                      nodeTextColor(n.is_mutated), n.label, true);
+        if (focus) emitPointerBadges(cx, cy - cellH * 0.5f, n.pointer_labels);
       }
     }
   }
@@ -628,6 +646,26 @@ struct LayoutBuilder {
     }
   }
 
+  // WATCH variables: a row of small name / value cards under everything else.
+  void layoutWatches(const std::vector<VisualProperty> &watches, float top) {
+    const float cardW = isCompact ? 96.0f : 112.0f;
+    const float cardH = isCompact ? 38.0f : 44.0f;
+    const float gap = 10.0f;
+    const size_t perRow = 8;
+    const size_t cols = std::min(watches.size(), perRow);
+    const float startX = -(static_cast<float>(cols) * (cardW + gap) - gap) * 0.5f + cardW * 0.5f;
+    for (size_t i = 0; i < watches.size(); ++i) {
+      const auto &w = watches[i];
+      const float cx = startX + static_cast<float>(i % perRow) * (cardW + gap);
+      const float cy = top + cardH * 0.5f + static_cast<float>(i / perRow) * (cardH + gap);
+      const std::string key = "watch:" + w.name;
+      emitCard(key, cx, cy, cardW, cardH, 6.0f, 0.0f, w.is_mutated);
+      emitNodeText(key, cx, cy, 0.0f, -9.0f, DevTokens::TextMuted, w.name, true);
+      std::string v = w.value.size() > 14 ? w.value.substr(0, 13) + "~" : w.value;
+      emitNodeText(key, cx, cy, 0.0f, 9.0f, nodeTextColor(w.is_mutated), v, true);
+    }
+  }
+
   void layoutRecursionTree(const VisualScene &scene) {
     const auto &gnodes = scene.graph.nodes;
     const float cardW = 320.0f;
@@ -676,8 +714,8 @@ struct LayoutBuilder {
     return std::nullopt;
   }
 
-  // Valid, distinct comparison indices from the topology graph.
-  static bool hasComparePair(const TopologyGraph &g, size_t count) {
+  // Valid, distinct comparison indices from the structure graph.
+  static bool hasComparePair(const StructureGraph &g, size_t count) {
     return g.compare_a >= 0 && g.compare_b >= 0 &&
            static_cast<size_t>(g.compare_a) < count &&
            static_cast<size_t>(g.compare_b) < count &&
@@ -685,7 +723,7 @@ struct LayoutBuilder {
   }
 
   // Hollow active-window frame for binary search / sliding window
-  void emitArrayWindow(const TopologyGraph &g, const ArrayGeom &ag) {
+  void emitArrayWindow(const StructureGraph &g, const ArrayGeom &ag) {
     if (g.window_start < 0 || g.window_end < g.window_start ||
         static_cast<size_t>(g.window_end) >= ag.count) {
       return;
@@ -886,6 +924,48 @@ struct LayoutBuilder {
 
 } // namespace
 
+static void layoutScene(LayoutBuilder &b, const VisualScene &scene) {
+  const StructureGraph &g = scene.graph;
+  if (scene.nodes.empty() && g.nodes.empty()) return;
+  if (g.recursion && !g.nodes.empty()) {
+    b.layoutRecursionTree(scene);
+    return;
+  }
+  switch (g.layout) {
+    case Layout::LINKED_LIST:
+      if (!g.nodes.empty()) return b.layoutLinkedList(scene);
+      break;
+    case Layout::BINARY_TREE:
+    case Layout::NARY_TREE:
+      if (!g.nodes.empty()) return b.layoutTree(scene, g.layout == Layout::BINARY_TREE);
+      break;
+    case Layout::HEAP:
+      if (!g.nodes.empty()) return b.layoutTree(scene, true);
+      break;
+    case Layout::GRAPH:
+      if (!g.nodes.empty()) return b.layoutGeneralGraph(scene);
+      break;
+    case Layout::GRID:
+      if (g.grid_rows > 0 && g.grid_cols > 0) return b.layoutGrid2D(scene);
+      break;
+    case Layout::STACK:
+      return b.layoutStack(scene);
+    case Layout::QUEUE:
+      return b.layoutQueue(scene);
+    case Layout::MAP_SET:
+      return b.layoutHashMap(scene);
+    default:
+      break;
+  }
+  if (scene.nodes.empty()) return;
+  switch (scene.nodes[0].kind) {
+    case VisualNodeKind::ARRAY_CELL:    b.layoutSequenceArray(scene); break;
+    case VisualNodeKind::STRUCT_RECORD: b.layoutStructCards(scene);   break;
+    case VisualNodeKind::POINTER_LINK:  b.layoutPointerLinks(scene);  break;
+    default:                            b.layoutScalars(scene);       break;
+  }
+}
+
 BuiltLayout AnimationEngine::buildLayout(const VisualScene &scene,
                                          DensityMode density,
                                          const std::string &hoveredKey,
@@ -910,33 +990,35 @@ BuiltLayout AnimationEngine::buildLayout(const VisualScene &scene,
                   m_currCenters, m_currSizes,
                   m_prevEdges, m_currEdges);
 
-  const DSATopology topo = scene.graph.topology;
-  if (topo == DSATopology::LINKED_LIST && !scene.graph.nodes.empty()) {
-    b.layoutLinkedList(scene);
-  } else if ((topo == DSATopology::BINARY_TREE || topo == DSATopology::GENERAL_TREE) &&
-             !scene.graph.nodes.empty()) {
-    b.layoutTree(scene, topo);
-  } else if (topo == DSATopology::GENERAL_GRAPH && !scene.graph.nodes.empty()) {
-    b.layoutGeneralGraph(scene);
-  } else if (topo == DSATopology::GRID_2D && scene.graph.grid_rows > 0 && scene.graph.grid_cols > 0) {
-    b.layoutGrid2D(scene);
-  } else if (topo == DSATopology::STACK) {
-    b.layoutStack(scene);
-  } else if (topo == DSATopology::QUEUE) {
-    b.layoutQueue(scene);
-  } else if (topo == DSATopology::HASH_MAP) {
-    b.layoutHashMap(scene);
-  } else if (topo == DSATopology::RECURSION_TREE && !scene.graph.nodes.empty()) {
-    b.layoutRecursionTree(scene);
-  } else {
-    switch (scene.nodes[0].kind) {
-      case VisualNodeKind::ARRAY_CELL:    b.layoutSequenceArray(scene); break;
-      case VisualNodeKind::STRUCT_RECORD: b.layoutStructCards(scene);   break;
-      case VisualNodeKind::POINTER_LINK:  b.layoutPointerLinks(scene);  break;
-      default:                            b.layoutScalars(scene);       break;
-    }
+  // Main structure, then the step's other structures stacked below it, then watched values.
+  float nextTop = 0.0f;
+  auto place = [&](const VisualScene &sc, const std::string &prefix) {
+    const float minY = b.L.boundsMinY, maxY = b.L.boundsMaxY;
+    b.prefix = prefix;
+    // The offset must be known before emitting (previous-step positions are looked up by
+    // key), so a dry run at offset 0 measures the structure's top first.
+    BuiltLayout saved = b.L;
+    b.offY = 0.0f;
+    b.L.boundsMinY = 1e6f;
+    b.L.boundsMaxY = -1e6f;
+    layoutScene(b, sc);
+    const float h0 = b.L.boundsMinY;
+    b.L = std::move(saved);
+    b.L.boundsMinY = minY;
+    b.L.boundsMaxY = maxY;
+    b.offY = prefix.empty() ? 0.0f : nextTop - h0;
+    layoutScene(b, sc);
+    if (!sc.title.empty() && !prefix.empty())
+      b.emitText(0.0f, h0 - 26.0f, DevTokens::TextMuted, sc.title + "  " + sc.graph.description, true);
+    nextTop = b.L.boundsMaxY + 70.0f;
+  };
+  place(scene, "");
+  for (size_t i = 0; i < scene.companions.size(); ++i) place(scene.companions[i], "s" + std::to_string(i + 1) + ":");
+  if (!scene.watches.empty()) {
+    b.prefix = "";
+    b.offY = 0.0f;
+    b.layoutWatches(scene.watches, nextTop);
   }
-
   return b.L;
 }
 

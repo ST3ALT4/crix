@@ -1,0 +1,26 @@
+{
+ "source": "examples/pointer_swap.c",
+ "vars": {
+  "x": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "y": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "a": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "b": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "temp": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {}
+}

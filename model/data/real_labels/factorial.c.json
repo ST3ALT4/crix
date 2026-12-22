@@ -1,0 +1,22 @@
+{
+ "source": "examples/factorial.c",
+ "vars": {
+  "main::n": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "factorial::n": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "sub": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "res": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  }
+ },
+ "primary": {}
+}

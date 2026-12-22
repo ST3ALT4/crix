@@ -2,40 +2,38 @@
 #define TRACE_VISUAL_ADAPTER_H
 
 #include "common/trace_model.h"
+#include "model/render_plan.h"
 #include "visualizer/visual_model.h"
-#include "runtime/topology_detector.h"
 #include <string>
 #include <vector>
 
-// Metadata for a data structure candidate discoverable in the active execution step
+// A variable the user can pin as the scene's main structure.
 struct DataStructureCandidate {
   std::string name;
   std::string type;
   std::string scope_name;
-  VisualNodeKind kind;
-  DSATopology topology = DSATopology::GENERIC_SCALAR; // inferred topology
-  VariableRole role = VariableRole::SCRATCH_OR_ACCUM; // inferred role
-  int score = 0;          // ML-derived ranking score (higher = better candidate)
+  VisualNodeKind kind = VisualNodeKind::SCALAR;
+  Layout layout = Layout::SCALAR;
+  Display display = Display::WATCH;
+  float score = 0.0f;     // the plan's primary score
   size_t element_count = 0;
   bool is_active_in_step = false;
 };
 
-// Bridge adapter: translates CRIX-specific execution step records into generic VisualScenes
+// Render plan + step record -> VisualScene. Every drawing decision (what is a
+// structure, how it is laid out, which variables mark which cells or nodes,
+// what is watched or hidden) comes from the plan; nothing here reads names.
 class TraceVisualAdapter {
 public:
-  // Convert a CRIX StepRecord into an independent, modular VisualScene.
-  // Uses TopologyInferrer (TopologyMLP + RoleMLP) for zero-name primary selection.
-  // `analysis` may pass a TopologyInferrer::analyze_step() result for `step`.
-  static VisualScene buildVisualScene(const StepRecord &step,
-                                      const ExecutionTrace &trace,
-                                      const std::string &targetVarName,
-                                      const StepAnalysisResult *analysis = nullptr);
+  // `pinned` overrides the plan's primary structure (drawn with its planned
+  // layout, or as a plain value when the plan does not draw it as one).
+  static VisualScene buildVisualScene(const StepRecord &step, const RenderPlan &plan,
+                                      const std::string &pinned = "");
 
-  // Discover all variables / data structures available in the current step,
-  // sorted by ML-inferred role and topology priority (zero hardcoded names).
-  static std::vector<DataStructureCandidate>
-  discoverDataStructures(const StepRecord &step, const ExecutionTrace &trace,
-                         const StepAnalysisResult *analysis = nullptr);
+  // The step's variables, structures first (by primary score), then markers
+  // and watches; variables of other steps follow as inactive entries.
+  static std::vector<DataStructureCandidate> discoverDataStructures(const StepRecord &step, const RenderPlan &plan,
+                                                                    const ExecutionTrace &trace);
 };
 
 #endif // TRACE_VISUAL_ADAPTER_H

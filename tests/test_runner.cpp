@@ -3,9 +3,12 @@
 #include <vector>
 
 int run_harness_gen_tests();
-int run_topology_inferrer_tests();
 int run_compiler_and_trace_tests();
 int run_anim_engine_tests();
+int run_fact_extractor_tests();
+int run_program_graph_tests();
+int run_plan_model_tests();
+int run_tracing_tests();
 
 struct Suite {
   const char *name;
@@ -24,9 +27,12 @@ int main(int argc, char **argv) {
 
   std::vector<Suite> suites = {
       {"harness_gen", run_harness_gen_tests},
-      {"topology_inferrer", run_topology_inferrer_tests},
       {"compiler_and_trace", run_compiler_and_trace_tests},
       {"anim_engine", run_anim_engine_tests},
+      {"fact_extractor", run_fact_extractor_tests},
+      {"program_graph", run_program_graph_tests},
+      {"plan_model", run_plan_model_tests},
+      {"tracing", run_tracing_tests},
   };
 
   int passed = 0;

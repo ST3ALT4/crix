@@ -1,0 +1,50 @@
+{
+ "source": "examples/nary_tree.py",
+ "vars": {
+  "root": {
+   "layout": "NARY_TREE",
+   "display": "STRUCTURE"
+  },
+  "node": {
+   "layout": "NARY_TREE",
+   "display": "STRUCTURE"
+  },
+  "child": {
+   "layout": "NARY_TREE",
+   "display": "NODE_MARKER",
+   "target": "node"
+  },
+  "s": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "v": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "self": {
+   "layout": "NARY_TREE",
+   "display": "NODE_MARKER",
+   "target": "root"
+  },
+  "val": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "answer": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  }
+ },
+ "primary": {
+  "main": [
+   "root"
+  ],
+  "total": [
+   "node"
+  ],
+  "__init__": [
+   "root"
+  ]
+ }
+}

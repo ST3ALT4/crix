@@ -6,15 +6,13 @@
 #include <imgui.h>
 #include <json/json.h>
 #include <fstream>
-#include <regex>
 #include <sstream>
 #include <thread>
 #include <cstring>
 
 static void populate_two_sum_demo(ArenaState& arena) {
   arena.language_idx = 0; // C
-  strncpy(arena.func_name, "twoSum", sizeof(arena.func_name) - 1);
-  strncpy(arena.return_type, "int*", sizeof(arena.return_type) - 1);
+  arena.func_name[0] = '\0'; // entry function found from the input names
 
   const char* demo_code =
       "int* twoSum(int* nums, int numsSize, int target, int* returnSize) {\n"
@@ -34,116 +32,49 @@ static void populate_two_sum_demo(ArenaState& arena) {
       "}";
   strncpy(arena.code_buf, demo_code, sizeof(arena.code_buf) - 1);
 
+  // LeetCode's example: "nums = [2,7,11,15], target = 9" (sizes and returnSize are filled in)
   arena.inputs.clear();
-  ArenaInputRow r1, r2, r3, r4;
-  strncpy(r1.name, "nums", sizeof(r1.name) - 1);
-  strncpy(r1.type, "int[]", sizeof(r1.type) - 1);
-  strncpy(r1.value, "[2, 7, 11, 15]", sizeof(r1.value) - 1);
-
-  strncpy(r2.name, "numsSize", sizeof(r2.name) - 1);
-  strncpy(r2.type, "int", sizeof(r2.type) - 1);
-  strncpy(r2.value, "4", sizeof(r2.value) - 1);
-
-  strncpy(r3.name, "target", sizeof(r3.name) - 1);
-  strncpy(r3.type, "int", sizeof(r3.type) - 1);
-  strncpy(r3.value, "9", sizeof(r3.value) - 1);
-
-  strncpy(r4.name, "returnSize", sizeof(r4.name) - 1);
-  strncpy(r4.type, "int*", sizeof(r4.type) - 1);
-  strncpy(r4.value, "0", sizeof(r4.value) - 1);
-
-  arena.inputs.push_back(r1);
-  arena.inputs.push_back(r2);
-  arena.inputs.push_back(r3);
-  arena.inputs.push_back(r4);
-
+  for (const auto& in : parse_example_inputs("nums = [2,7,11,15], target = 9")) {
+    ArenaInputRow r;
+    strncpy(r.name, in.name.c_str(), sizeof(r.name) - 1);
+    strncpy(r.value, in.value.c_str(), sizeof(r.value) - 1);
+    arena.inputs.push_back(r);
+  }
   arena.status_msg = "Loaded Two Sum demo testcase.";
 }
 
+// Language from the pasted code; the entry function is matched to the inputs at run time.
 static void auto_detect_arena_signature(ArenaState& arena) {
   std::string code = arena.code_buf;
   if (code.empty()) return;
-
-  HarnessLanguage lang = detect_harness_language(code);
-  arena.language_idx = static_cast<int>(lang);
-
-  std::smatch m;
-  if (lang == HarnessLanguage::PYTHON) {
-    if (std::regex_search(code, m, std::regex(R"(def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\()"))) {
-      strncpy(arena.func_name, m[1].str().c_str(), sizeof(arena.func_name) - 1);
-      strncpy(arena.return_type, "auto", sizeof(arena.return_type) - 1);
-    }
-  } else if (lang == HarnessLanguage::RUST) {
-    if (std::regex_search(code, m, std::regex(R"(fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s*(?:->\s*([^\s{]+))?)"))) {
-      strncpy(arena.func_name, m[1].str().c_str(), sizeof(arena.func_name) - 1);
-      std::string ret = m[2].matched ? m[2].str() : "()";
-      strncpy(arena.return_type, ret.c_str(), sizeof(arena.return_type) - 1);
-    }
-  } else if (lang == HarnessLanguage::GO) {
-    if (std::regex_search(code, m, std::regex(R"(func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s*([^\s{]+)?)"))) {
-      strncpy(arena.func_name, m[1].str().c_str(), sizeof(arena.func_name) - 1);
-      std::string ret = m[2].matched ? m[2].str() : "void";
-      strncpy(arena.return_type, ret.c_str(), sizeof(arena.return_type) - 1);
-    }
-  } else {
-    if (std::regex_search(code, m, std::regex(R"(([A-Za-z_][A-Za-z0-9_:<>*\s&]*?)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\()"))) {
-      std::string ret = m[1].str();
-      while (!ret.empty() && std::isspace((unsigned char)ret.back())) ret.pop_back();
-      strncpy(arena.return_type, ret.c_str(), sizeof(arena.return_type) - 1);
-      strncpy(arena.func_name, m[2].str().c_str(), sizeof(arena.func_name) - 1);
-    }
-  }
-  arena.status_msg = std::string("Auto-detected function: ") + arena.func_name;
+  arena.language_idx = static_cast<int>(detect_harness_language(code));
+  arena.func_name[0] = '\0';
+  arena.status_msg = "Auto-detected language; the entry function is matched to the inputs.";
 }
 
 bool UIOverlay::loadArenaJsonFile(const std::string& filepath) {
-  std::ifstream f(filepath);
-  if (!f.is_open()) {
-    m_arena.status_msg = "Could not open JSON file: " + filepath;
-    return false;
-  }
-  Json::CharReaderBuilder builder;
-  Json::Value root;
-  std::string errs;
-  if (!Json::parseFromStream(builder, f, &root, &errs)) {
-    m_arena.status_msg = "JSON parse error: " + errs;
+  HarnessSpec spec;
+  spec.language = static_cast<HarnessLanguage>(m_arena.language_idx);
+  spec.function_name = m_arena.func_name;
+  spec.function_body = m_arena.code_buf;
+  for (const auto& r : m_arena.inputs) spec.inputs.push_back({r.name, r.type, r.value});
+  std::string err;
+  if (!load_harness_spec(filepath, spec, err)) {
+    m_arena.status_msg = err;
     return false;
   }
 
   strncpy(m_arena.testcase_path, filepath.c_str(), sizeof(m_arena.testcase_path) - 1);
-
-  if (root.isMember("language") && root["language"].isString()) {
-    std::string l = root["language"].asString();
-    if (l == "c" || l == "C") m_arena.language_idx = 0;
-    else if (l == "cpp" || l == "c++" || l == "C++") m_arena.language_idx = 1;
-    else if (l == "python" || l == "py") m_arena.language_idx = 2;
-    else if (l == "rust" || l == "rs") m_arena.language_idx = 3;
-    else if (l == "go") m_arena.language_idx = 4;
-    else if (l == "java") m_arena.language_idx = 5;
-  }
-
-  if (root.isMember("function_name") && root["function_name"].isString()) {
-    strncpy(m_arena.func_name, root["function_name"].asCString(), sizeof(m_arena.func_name) - 1);
-  }
-  if (root.isMember("return_type") && root["return_type"].isString()) {
-    strncpy(m_arena.return_type, root["return_type"].asCString(), sizeof(m_arena.return_type) - 1);
-  }
-  if (root.isMember("code") && root["code"].isString()) {
-    strncpy(m_arena.code_buf, root["code"].asCString(), sizeof(m_arena.code_buf) - 1);
-  }
-
-  if (root.isMember("inputs") && root["inputs"].isArray()) {
-    m_arena.inputs.clear();
-    for (const auto& item : root["inputs"]) {
-      ArenaInputRow row;
-      if (item.isMember("name") && item["name"].isString())
-        strncpy(row.name, item["name"].asCString(), sizeof(row.name) - 1);
-      if (item.isMember("type") && item["type"].isString())
-        strncpy(row.type, item["type"].asCString(), sizeof(row.type) - 1);
-      if (item.isMember("value") && item["value"].isString())
-        strncpy(row.value, item["value"].asCString(), sizeof(row.value) - 1);
-      m_arena.inputs.push_back(row);
-    }
+  m_arena.language_idx = static_cast<int>(spec.language);
+  strncpy(m_arena.func_name, spec.function_name.c_str(), sizeof(m_arena.func_name) - 1);
+  strncpy(m_arena.code_buf, spec.function_body.c_str(), sizeof(m_arena.code_buf) - 1);
+  m_arena.inputs.clear();
+  for (const auto& in : spec.inputs) {
+    ArenaInputRow row;
+    strncpy(row.name, in.name.c_str(), sizeof(row.name) - 1);
+    strncpy(row.type, in.type.c_str(), sizeof(row.type) - 1);
+    strncpy(row.value, in.value.c_str(), sizeof(row.value) - 1);
+    m_arena.inputs.push_back(row);
   }
 
   m_arena.status_msg = "Loaded testcase: " + filepath;
@@ -295,14 +226,9 @@ void UIOverlay::renderArenaUI() {
   ImGui::TextDisabled("Fn:");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(isCompact ? 95.0f : 115.0f);
-  ImGui::InputText("##ArenaFn", m_arena.func_name, sizeof(m_arena.func_name));
+  ImGui::InputTextWithHint("##ArenaFn", "auto", m_arena.func_name, sizeof(m_arena.func_name));
   ImGui::SameLine();
 
-  ImGui::TextDisabled("Ret:");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(isCompact ? 68.0f : 82.0f);
-  ImGui::InputText("##ArenaRet", m_arena.return_type, sizeof(m_arena.return_type));
-  ImGui::SameLine();
 
   if (ImGui::SmallButton("Auto-Detect")) {
     auto_detect_arena_signature(m_arena);
@@ -353,7 +279,6 @@ void UIOverlay::runArena() {
   spec.language      = static_cast<HarnessLanguage>(m_arena.language_idx);
   spec.function_body = m_arena.code_buf;
   spec.function_name = m_arena.func_name;
-  spec.return_type   = m_arena.return_type;
   for (const auto& r : m_arena.inputs) {
     if (r.name[0] != '\0') {
       spec.inputs.push_back({r.name, r.type, r.value});
@@ -380,6 +305,7 @@ void UIOverlay::runArena() {
 
     TracePipelineConfig pcfg;
     pcfg.source_path = harness.source_path;
+    pcfg.model = m_model;
     TracePipelineResult res = run_trace_pipeline(pcfg, [&](TracePipelineStage stage) {
       switch (stage) {
         case TracePipelineStage::LSP:
@@ -391,9 +317,17 @@ void UIOverlay::runArena() {
         case TracePipelineStage::TRACE:
           setArenaMsg("Executing step-by-step DAP trace...");
           break;
+        case TracePipelineStage::PLAN:
+          setArenaMsg("Planning the animation...");
+          break;
       }
     });
 
+    if (res.failure == TracePipelineResult::Failure::MODEL) {
+      setArenaMsg("Refused: " + res.error_message);
+      m_arena.running.store(false);
+      return;
+    }
     if (res.failure == TracePipelineResult::Failure::COMPILE) {
       setArenaMsg("Compilation failed:\n" + res.error_message);
       m_arena.running.store(false);
@@ -409,7 +343,8 @@ void UIOverlay::runArena() {
     std::string lspStat = res.lsp_status();
     std::string dapStat = std::to_string(stepCount) + " steps";
 
-    submitPendingTrace(std::move(res.trace), harness.source_path, lspStat, dapStat);
+    std::vector<PrebakedStep> prebaked = prebake_steps(res);
+    submitPendingTrace(std::move(res.trace), harness.source_path, lspStat, dapStat, std::move(prebaked));
     setArenaMsg("Trace recorded (" + std::to_string(stepCount) + " steps)! Switching to Explorer...");
 
     m_arena.has_trace.store(true);

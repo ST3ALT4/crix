@@ -17,9 +17,11 @@ struct PipedChild {
 };
 
 // Forks and execs `argv` (argv[0] is resolved via PATH). The child's stderr is
-// redirected to /dev/null when `silence_stderr` is set. On failure, returns a
-// PipedChild with pid == -1 and no open descriptors.
-PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr = false);
+// redirected to /dev/null when `silence_stderr` is set; the child runs in `cwd`
+// when it is non-empty. On failure, returns a PipedChild with pid == -1 and no
+// open descriptors.
+PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr = false,
+                       const std::string &cwd = "");
 
 // Closes any open pipe ends, SIGKILLs the child and reaps it.
 void kill_and_reap(PipedChild &child);

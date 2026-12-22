@@ -44,7 +44,7 @@ const char *lsp_language_id(SourceLanguage lang) {
 const char *default_lsp_server(SourceLanguage lang) {
   switch (lang) {
     case SourceLanguage::RUST:       return "rust-analyzer";
-    case SourceLanguage::PYTHON:     return "pyright --stdio";
+    case SourceLanguage::PYTHON:     return "pyright-langserver --stdio";
     case SourceLanguage::GO:         return "gopls";
     case SourceLanguage::JAVASCRIPT:
     case SourceLanguage::TYPESCRIPT: return "typescript-language-server --stdio";

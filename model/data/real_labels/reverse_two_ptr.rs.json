@@ -1,0 +1,32 @@
+{
+ "source": "examples/reverse_two_ptr.rs",
+ "vars": {
+  "arr": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "left": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "right": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "tmp": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "first": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  }
+ },
+ "primary": {
+  "main": [
+   "arr"
+  ]
+ }
+}

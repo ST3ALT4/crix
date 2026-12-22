@@ -1,0 +1,121 @@
+{
+ "source": "examples/binary_search.c",
+ "vars": {
+  "test1": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test4": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test5": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test6": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test7": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test8": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test9": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "idx1": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "idx2": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "idx3": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "idx4": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "idx5": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "idx7": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "idx8": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "idx9": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "arr_name": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "arr": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "size": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "target": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "left": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "right": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "result": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "mid": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  }
+ },
+ "primary": {
+  "main": [
+   "test1",
+   "test4",
+   "test5",
+   "test7",
+   "test8",
+   "test9"
+  ],
+  "binary_search": [
+   "arr"
+  ],
+  "print_array": [
+   "arr"
+  ]
+ }
+}

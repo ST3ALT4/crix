@@ -1,0 +1,45 @@
+{
+ "source": "examples/linked_list.c",
+ "vars": {
+  "head": {
+   "layout": "LINKED_LIST",
+   "display": "STRUCTURE"
+  },
+  "second": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "third": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "curr": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "sum": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "val": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "n": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  }
+ },
+ "primary": {
+  "main": [
+   "head"
+  ],
+  "create_node": [
+   "head"
+  ]
+ }
+}

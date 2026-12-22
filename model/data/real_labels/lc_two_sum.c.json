@@ -1,0 +1,132 @@
+{
+ "source": "examples/lc_two_sum.c",
+ "vars": {
+  "nums": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "n": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "target": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "a": {
+   "layout": "LINKED_LIST",
+   "display": "STRUCTURE"
+  },
+  "b": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "a"
+  },
+  "c": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "a"
+  },
+  "d": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "a"
+  },
+  "x": {
+   "layout": "LINKED_LIST",
+   "display": "STRUCTURE"
+  },
+  "y": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "x"
+  },
+  "z": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "x"
+  },
+  "i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "nums"
+  },
+  "complement": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "j": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "key": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "s": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "table"
+  },
+  "probes": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "idx": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "make_node::d": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "make_node::n": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "a"
+  },
+  "head": {
+   "layout": "LINKED_LIST",
+   "display": "STRUCTURE"
+  },
+  "slow": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "fast": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "table": {
+   "layout": "MAP_SET",
+   "display": "STRUCTURE"
+  }
+ },
+ "primary": {
+  "main": [
+   "nums",
+   "a",
+   "x"
+  ],
+  "two_sum": [
+   "nums"
+  ],
+  "has_cycle": [
+   "head"
+  ],
+  "ht_put": [
+   "table",
+   "nums"
+  ],
+  "ht_get": [
+   "table",
+   "nums"
+  ],
+  "make_node": [
+   "a",
+   "x"
+  ]
+ }
+}

@@ -1,0 +1,51 @@
+{
+ "source": "examples/binary_tree.cpp",
+ "vars": {
+  "root": {
+   "layout": "BINARY_TREE",
+   "display": "STRUCTURE"
+  },
+  "depth": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "x": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "val": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "left_h": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "right_h": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "this": {
+   "layout": "BINARY_TREE",
+   "display": "NODE_MARKER",
+   "target": "root"
+  }
+ },
+ "primary": {
+  "main": [
+   "root"
+  ],
+  "insert": [
+   "root"
+  ],
+  "max_depth": [
+   "root"
+  ],
+  "free_tree": [
+   "root"
+  ],
+  "TreeNode": [
+   "root"
+  ]
+ }
+}

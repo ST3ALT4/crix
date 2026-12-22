@@ -1,0 +1,34 @@
+{
+ "source": "examples/hello.c",
+ "vars": {
+  "result": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "msg": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "inside_if": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "x": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "y": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "local_a": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "local_b": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {}
+}

@@ -1,0 +1,68 @@
+{
+ "source": "examples/nested.c",
+ "vars": {
+  "pts": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "total": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "pts"
+  },
+  "val": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "x": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "y": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "c": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "p": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "recursive::n": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "local": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "deeper": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "main::i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "pts"
+  },
+  "make_point::i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "pts"
+  }
+ },
+ "primary": {
+  "main": [
+   "pts"
+  ],
+  "make_point": [
+   "pts"
+  ]
+ }
+}

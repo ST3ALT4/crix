@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <array>
 #include <memory>
 
 enum class ValueKind {
@@ -56,9 +57,8 @@ struct StepRecord {
   StepDelta delta;
   std::string stdout_chunk;
 
-  // LSP-sourced annotations (populated by annotate_trace() if LSP ran)
+  // Declaring function of each variable, from the program graph (trace_pipeline).
   std::unordered_map<std::string, std::string> var_scope_names;  // varname → scope
-  std::unordered_map<std::string, int>         var_symbol_kinds; // varname → LspSymbolKind int
 };
 
 enum class TraceErrorKind {

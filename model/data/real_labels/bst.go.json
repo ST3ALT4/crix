@@ -1,0 +1,34 @@
+{
+ "source": "examples/bst.go",
+ "vars": {
+  "root": {
+   "layout": "BINARY_TREE",
+   "display": "STRUCTURE"
+  },
+  "cur": {
+   "layout": "BINARY_TREE",
+   "display": "NODE_MARKER",
+   "target": "root"
+  },
+  "k": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "steps": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "key": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {
+  "main": [
+   "root"
+  ],
+  "insert": [
+   "root"
+  ]
+ }
+}

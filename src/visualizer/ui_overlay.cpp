@@ -1,4 +1,5 @@
 #include "visualizer/ui_overlay.h"
+#include "runtime/trace_pipeline.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_vulkan.h"
 #include "visualizer/trace_visual_adapter.h"
@@ -238,6 +239,19 @@ void UIOverlay::setLoadStatus(const std::string& lspStat, const std::string& dap
   m_dapStatus = dapStat;
 }
 
+std::vector<PrebakedStep> prebake_steps(const TracePipelineResult& res) {
+  std::vector<PrebakedStep> out;
+  out.reserve(res.trace.steps.size());
+  for (size_t i = 0; i < res.trace.steps.size(); ++i) {
+    PrebakedStep ps;
+    if (i < res.plans.size()) ps.plan = res.plans[i];
+    ps.scene = TraceVisualAdapter::buildVisualScene(res.trace.steps[i], ps.plan);
+    ps.candidates = TraceVisualAdapter::discoverDataStructures(res.trace.steps[i], ps.plan, res.trace);
+    out.push_back(std::move(ps));
+  }
+  return out;
+}
+
 void UIOverlay::submitPendingTrace(ExecutionTrace trace, const std::string& sourcePath,
                                    const std::string& lspStat,
                                    const std::string& dapStat,
@@ -327,8 +341,10 @@ void UIOverlay::ensureSceneCache(const ExecutionTrace& trace, UIPlaybackState& s
       m_cache.scene = m_prebakedSteps[state.current_step].scene;
     } else {
       const StepRecord& step = trace.steps[state.current_step];
-      m_cache.scene = TraceVisualAdapter::buildVisualScene(
-          step, trace, state.selected_data_structure);
+      static const RenderPlan noPlan;
+      const RenderPlan& plan = state.current_step < m_prebakedSteps.size()
+                                   ? m_prebakedSteps[state.current_step].plan : noPlan;
+      m_cache.scene = TraceVisualAdapter::buildVisualScene(step, plan, state.selected_data_structure);
     }
     m_cache.hasScene = true;
   }

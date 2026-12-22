@@ -174,7 +174,7 @@ std::string ExecutionTrace::to_json() const {
     ss << "      },\n";
     ss << "      \"stdout\": \"" << crix::json_escape(s.stdout_chunk) << "\"";
 
-    // LSP annotations (only emitted when present)
+    // Declaring functions (only emitted when present)
     if (!s.var_scope_names.empty()) {
       ss << ",\n      \"lsp_scopes\": {";
       bool first = true;
@@ -186,17 +186,6 @@ std::string ExecutionTrace::to_json() const {
       }
       ss << "}";
     }
-    if (!s.var_symbol_kinds.empty()) {
-      ss << ",\n      \"lsp_kinds\": {";
-      bool first = true;
-      for (const auto& kv : s.var_symbol_kinds) {
-        if (!first) ss << ", ";
-        ss << "\"" << crix::json_escape(kv.first) << "\": " << kv.second;
-        first = false;
-      }
-      ss << "}";
-    }
-
     ss << "\n";
     ss << "    }" << (i + 1 < steps.size() ? "," : "") << "\n";
   }

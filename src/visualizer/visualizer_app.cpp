@@ -1,7 +1,6 @@
 #include "visualizer/visualizer_app.h"
 #include "common/value_utils.h"
 #include "runtime/trace_pipeline.h"
-#include "runtime/topology_inferrer.h"
 #include "report/report.h"
 
 #include <algorithm>
@@ -12,7 +11,11 @@
 VisualizerApp::VisualizerApp(const VisualizerConfig& cfg)
     : m_cfg(cfg) {
   initVulkan();
-  TopologyInferrer::init("model/onnx", "general", m_cfg.verbose);
+  const std::string modelDir = m_cfg.model_dir.empty() ? PlanModel::default_dir() : m_cfg.model_dir;
+  if (!m_model.load(modelDir, m_modelError)) {
+    std::cerr << "[CRIX] " << m_modelError << "\n[CRIX] runs are refused until a model is installed\n";
+  }
+  m_uiOverlay->setPlanModel(m_model.loaded() ? &m_model : nullptr);
 
   if (!m_cfg.initial_file.empty()) {
     startExplorerLoadAsync(m_cfg.initial_file);
@@ -47,9 +50,10 @@ void VisualizerApp::startExplorerLoadAsync(const std::string& filePath) {
   pcfg.max_steps         = static_cast<size_t>(m_cfg.max_steps);
   pcfg.mid_run_overrides = m_activeOverrides;
   pcfg.verbose           = m_cfg.verbose;
+  pcfg.model             = m_model.loaded() ? &m_model : nullptr;
   {
     std::lock_guard<std::mutex> lk(m_symbolCacheMutex);
-    if (m_symbolCachePath == filePath) pcfg.precomputed_symbols = m_symbolCache;
+    if (m_graphCache.path == filePath) pcfg.precomputed_graph = m_graphCache;
   }
 
   std::thread([this, pcfg]() {
@@ -59,6 +63,11 @@ void VisualizerApp::startExplorerLoadAsync(const std::string& filePath) {
     };
 
     TracePipelineResult res = run_trace_pipeline(pcfg);
+    if (res.failure == TracePipelineResult::Failure::MODEL) {
+      std::cerr << "[CRIX] Refused " << pcfg.source_path << ": " << m_modelError << "\n";
+      finish("no model", "refused: no model");
+      return;
+    }
     if (res.failure == TracePipelineResult::Failure::COMPILE) {
       std::cerr << "[CRIX] Compilation failed for " << pcfg.source_path << ": " << res.error_message << "\n";
       finish(res.lsp_status(), "compile error");
@@ -72,20 +81,11 @@ void VisualizerApp::startExplorerLoadAsync(const std::string& filePath) {
 
     {
       std::lock_guard<std::mutex> lk(m_symbolCacheMutex);
-      m_symbolCachePath = pcfg.source_path;
-      m_symbolCache     = res.symbols;
+      m_graphCache = res.program_graph;
     }
 
     std::string dapStat = std::to_string(res.trace.steps.size()) + " steps";
-    std::vector<PrebakedStep> prebaked;
-    prebaked.reserve(res.trace.steps.size());
-    for (const auto& stepRec : res.trace.steps) {
-      const StepAnalysisResult analysis = TopologyInferrer::analyze_step(stepRec, res.trace);
-      PrebakedStep ps;
-      ps.candidates = TraceVisualAdapter::discoverDataStructures(stepRec, res.trace, &analysis);
-      ps.scene = TraceVisualAdapter::buildVisualScene(stepRec, res.trace, "", &analysis);
-      prebaked.push_back(std::move(ps));
-    }
+    std::vector<PrebakedStep> prebaked = prebake_steps(res);
     m_uiOverlay->submitPendingTrace(std::move(res.trace), pcfg.source_path,
                                     res.lsp_status(), dapStat, std::move(prebaked));
     m_uiOverlay->endExplorerLoad();
@@ -472,7 +472,6 @@ void VisualizerApp::run() {
     paceIdleFrame(nowTicks);
   }
 
-  TopologyInferrer::shutdown();
 }
 
 void run_visualizer(const VisualizerConfig& cfg) {

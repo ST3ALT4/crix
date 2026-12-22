@@ -67,10 +67,10 @@ prepare_target(const std::string &input_path,
   std::string cmd;
   switch (lang) {
     case crix::SourceLanguage::CPP:
-      cmd = "clang++ -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
+      cmd = "clang++ -std=c++20 -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
       break;
     case crix::SourceLanguage::RUST:
-      cmd = "rustc -g \"" + input_path + "\" -o \"" + out_bin + "\"";
+      cmd = "rustc --edition 2021 -g \"" + input_path + "\" -o \"" + out_bin + "\"";
       break;
     case crix::SourceLanguage::GO:
       cmd = "go build -gcflags=\"all=-N -l\" -o \"" + out_bin + "\" \"" + input_path + "\"";
@@ -84,7 +84,7 @@ prepare_target(const std::string &input_path,
       break;
     }
     default:
-      cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
+      cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\" -lm";
       break;
   }
   for (const auto &flag : extra_compile_flags) {

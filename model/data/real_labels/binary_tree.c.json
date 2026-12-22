@@ -1,0 +1,38 @@
+{
+ "source": "examples/binary_tree.c",
+ "vars": {
+  "root": {
+   "layout": "BINARY_TREE",
+   "display": "STRUCTURE"
+  },
+  "root_val": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "left_val": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "right_val": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "val": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "n": {
+   "layout": "BINARY_TREE",
+   "display": "NODE_MARKER",
+   "target": "root"
+  }
+ },
+ "primary": {
+  "main": [
+   "root"
+  ],
+  "make_node": [
+   "root"
+  ]
+ }
+}

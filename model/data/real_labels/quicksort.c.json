@@ -1,0 +1,173 @@
+{
+ "source": "examples/quicksort.c",
+ "vars": {
+  "test1": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test2": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test3": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test4": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test5": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test6": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "test7": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "size1": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "unique": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "ptr": {
+   "layout": "ARRAY",
+   "display": "NODE_MARKER",
+   "target": "test7"
+  },
+  "null_ptr": {
+   "layout": "ARRAY",
+   "display": "HIDE"
+  },
+  "msg": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "arr": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "size": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "j": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "low": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "high": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "pi": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "pivot": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "temp": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "print_array::i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "quicksort::low": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "quicksort::high": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "quicksort::pi": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "partition::low": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "partition::high": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "arr"
+  },
+  "partition::i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "partition::j": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "swap::i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "swap::j": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "arr"
+  },
+  "main::i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "test7"
+  }
+ },
+ "primary": {
+  "main": [
+   "test1",
+   "test2",
+   "test3",
+   "test4",
+   "test5",
+   "test6",
+   "test7"
+  ],
+  "quicksort": [
+   "arr"
+  ],
+  "partition": [
+   "arr"
+  ],
+  "swap": [
+   "arr"
+  ],
+  "print_array": [
+   "arr"
+  ]
+ }
+}

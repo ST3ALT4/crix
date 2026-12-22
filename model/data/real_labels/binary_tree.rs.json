@@ -1,0 +1,33 @@
+{
+ "source": "examples/binary_tree.rs",
+ "vars": {
+  "root": {
+   "layout": "BINARY_TREE",
+   "display": "STRUCTURE"
+  },
+  "r_val": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "l_val": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "right_val": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "val": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {
+  "main": [
+   "root"
+  ],
+  "new": [
+   "root"
+  ]
+ }
+}

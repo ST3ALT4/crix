@@ -1,0 +1,36 @@
+{
+ "source": "examples/queue_ring.go",
+ "vars": {
+  "buf": {
+   "layout": "QUEUE",
+   "display": "STRUCTURE"
+  },
+  "head": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "buf"
+  },
+  "tail": {
+   "layout": "SCALAR",
+   "display": "RANGE_BOUND",
+   "target": "buf"
+  },
+  "count": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "v": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "total": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  }
+ },
+ "primary": {
+  "main": [
+   "buf"
+  ]
+ }
+}

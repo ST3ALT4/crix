@@ -1,0 +1,47 @@
+{
+ "source": "examples/graph_bfs.py",
+ "vars": {
+  "adj": {
+   "layout": "GRAPH",
+   "display": "STRUCTURE"
+  },
+  "result": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "start": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "visited": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "order": {
+   "layout": "ARRAY",
+   "display": "STRUCTURE"
+  },
+  "queue": {
+   "layout": "QUEUE",
+   "display": "STRUCTURE"
+  },
+  "node": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "adj"
+  },
+  "nb": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "adj"
+  }
+ },
+ "primary": {
+  "bfs": [
+   "adj"
+  ],
+  "main": [
+   "adj"
+  ]
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "source": "examples/queue_struct.cpp",
+ "vars": {
+  "q": {
+   "layout": "QUEUE",
+   "display": "STRUCTURE"
+  },
+  "this": {
+   "layout": "QUEUE",
+   "display": "NODE_MARKER",
+   "target": "q"
+  },
+  "served": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  },
+  "v": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {
+  "main": [
+   "q"
+  ],
+  "Queue::Queue()": [
+   "q"
+  ]
+ }
+}

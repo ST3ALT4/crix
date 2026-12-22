@@ -1,0 +1,46 @@
+{
+ "source": "examples/reverse_list.py",
+ "vars": {
+  "head": {
+   "layout": "LINKED_LIST",
+   "display": "STRUCTURE"
+  },
+  "prev": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "cur": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "nxt": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "v": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "self": {
+   "layout": "LINKED_LIST",
+   "display": "NODE_MARKER",
+   "target": "head"
+  },
+  "val": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  }
+ },
+ "primary": {
+  "main": [
+   "head",
+   "prev"
+  ],
+  "__init__": [
+   "head"
+  ]
+ }
+}

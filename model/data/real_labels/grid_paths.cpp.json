@@ -1,0 +1,36 @@
+{
+ "source": "examples/grid_paths.cpp",
+ "vars": {
+  "dp": {
+   "layout": "GRID",
+   "display": "STRUCTURE"
+  },
+  "i": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "dp"
+  },
+  "j": {
+   "layout": "SCALAR",
+   "display": "INDEX_MARKER",
+   "target": "dp"
+  },
+  "R": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "C": {
+   "layout": "SCALAR",
+   "display": "HIDE"
+  },
+  "answer": {
+   "layout": "SCALAR",
+   "display": "WATCH"
+  }
+ },
+ "primary": {
+  "main": [
+   "dp"
+  ]
+ }
+}

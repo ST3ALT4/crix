@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "common/trace_model.h"
+#include "static/program_graph.h"
 
 struct MidRunOverride {
   size_t step_index = 0;
@@ -16,6 +17,9 @@ struct RuntimeConfig {
   size_t max_steps = 1000;
   bool step_into_user_functions = true;
   std::vector<MidRunOverride> mid_run_overrides;
+  // Where C / C++ / Rust locals are declared: before its declaration runs, a
+  // local holds garbage and is left out of the trace. Optional.
+  const ProgramGraph *graph = nullptr;
 };
 
 struct RuntimeResult {

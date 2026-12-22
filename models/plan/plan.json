@@ -1,0 +1,26 @@
+{
+ "version": 2,
+ "kind": "gcn",
+ "d": 128,
+ "layouts": [
+  "SCALAR",
+  "ARRAY",
+  "GRID",
+  "LINKED_LIST",
+  "BINARY_TREE",
+  "NARY_TREE",
+  "GRAPH",
+  "STACK",
+  "QUEUE",
+  "HEAP",
+  "MAP_SET"
+ ],
+ "displays": [
+  "STRUCTURE",
+  "NODE_MARKER",
+  "INDEX_MARKER",
+  "RANGE_BOUND",
+  "WATCH",
+  "HIDE"
+ ]
+}
