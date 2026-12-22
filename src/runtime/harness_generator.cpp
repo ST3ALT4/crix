@@ -22,11 +22,6 @@ HarnessLanguage detect_harness_language(const std::string& src) {
       (src.find("let ") != std::string::npos || src.find("impl ") != std::string::npos)) return HarnessLanguage::RUST;
   if (src.find("def ") != std::string::npos) return HarnessLanguage::PYTHON;
   if (src.find("func ") != std::string::npos) return HarnessLanguage::GO;
-  if (src.find("public class Solution") != std::string::npos ||
-      src.find("import java.util.") != std::string::npos ||
-      (src.find("int[]") != std::string::npos && src.find("public ") != std::string::npos)) {
-    return HarnessLanguage::JAVA;
-  }
   if (src.find("class ") != std::string::npos || src.find("template") != std::string::npos ||
       src.find("std::") != std::string::npos || src.find("vector<") != std::string::npos) return HarnessLanguage::CPP;
   return HarnessLanguage::C;
@@ -38,7 +33,6 @@ const char* harness_extension(HarnessLanguage lang) {
     case HarnessLanguage::PYTHON: return ".py";
     case HarnessLanguage::RUST:   return ".rs";
     case HarnessLanguage::GO:     return ".go";
-    case HarnessLanguage::JAVA:   return ".java";
     default:                      return ".c";
   }
 }
@@ -974,10 +968,8 @@ static struct TreeNode* crix_h_tree(const long long* v, int n) {
       } else if (stars == 2 && b == Base::INT) {   // int** returnColumnSizes
         body << "    int* " << name << "_v = NULL;\n";
         pass[i] = "&" + name + "_v";
-      } else if (stars == 0) {
-        body << "    " << type << " " << name << " = 0;\n";
       } else {
-        error = "no input for parameter '" + name + "'";
+        error = "no input for parameter '" + name + "' of " + f.name;
         return "";
       }
       continue;
@@ -1065,32 +1057,6 @@ static struct TreeNode* crix_h_tree(const long long* v, int n) {
   return out.str();
 }
 
-std::string emit_java(const HarnessSpec& spec) {
-  std::ostringstream out;
-  out << "// CRIX Arena Harness — auto-generated (Java)\nimport java.util.*;\n\n";
-  std::string body = spec.function_body;
-  const size_t pos = body.find("public class Solution");
-  if (pos != std::string::npos) body.replace(pos, 21, "class Solution");
-  if (body.find("class Solution") == std::string::npos) body = "class Solution {\n" + body + "\n}";
-  out << body << "\n\npublic class Main {\n    public static void main(String[] args) {\n"
-      << "        Solution sol = new Solution();\n";
-  for (const auto& inp : spec.inputs) {
-    std::string jtype = inp.type.empty() ? "int" : inp.type;
-    std::string val = inp.value;
-    if (jtype == "string") jtype = "String";
-    if (!val.empty() && val.front() == '[' && val.back() == ']') {
-      val.front() = '{';
-      val.back() = '}';
-      val = "new " + jtype + val;
-    }
-    out << "        " << jtype << " " << inp.name << " = " << val << ";\n";
-  }
-  out << "        Object _result = sol." << spec.function_name << "(";
-  for (size_t i = 0; i < spec.inputs.size(); ++i) out << (i ? ", " : "") << spec.inputs[i].name;
-  out << ");\n        System.out.println(\"__CRIX_OUTPUT__:\" + String.valueOf(_result));\n    }\n}\n";
-  return out.str();
-}
-
 } // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1101,11 +1067,6 @@ std::string build_harness_source(const HarnessSpec& spec, std::string& function_
   if (spec.function_body.empty()) {
     error = "function_body is empty";
     return "";
-  }
-  if (spec.language == L::JAVA) {
-    if (spec.function_name.empty()) { error = "function_name is empty"; return ""; }
-    function_name = spec.function_name;
-    return emit_java(spec);
   }
   const std::string blank = blank_comments(spec.function_body, spec.language);
   const std::vector<FuncSig> fns = find_functions(spec.function_body, spec.language);
@@ -1155,7 +1116,12 @@ GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& ou
   return result;
 }
 
-std::vector<TestInput> parse_example_inputs(const std::string& text) {
+std::vector<TestInput> parse_example_inputs(const std::string& pasted) {
+  // LeetCode's "Input: " label, and one input per line, are accepted too.
+  std::string text = trim(pasted);
+  if (text.compare(0, 6, "Input:") == 0 || text.compare(0, 6, "input:") == 0) text = trim(text.substr(6));
+  for (size_t i = 0; i < text.size(); ++i)
+    if (text[i] == '\n') text[i] = i && (text[i - 1] == ',' || text[i - 1] == '[') ? ' ' : ',';
   std::vector<TestInput> out;
   for (const std::string& part : split_top(text, ',')) {
     const size_t eq = part.find('=');
@@ -1176,7 +1142,7 @@ std::vector<TestInput> parse_example_inputs(const std::string& text) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Arena spec files
+// Answer files
 // ─────────────────────────────────────────────────────────────────────────────
 bool harness_language_from_name(const std::string& name, HarnessLanguage& out) {
   std::string l = name;
@@ -1186,7 +1152,6 @@ bool harness_language_from_name(const std::string& name, HarnessLanguage& out) {
   else if (l == "python" || l == "py") out = HarnessLanguage::PYTHON;
   else if (l == "rust" || l == "rs") out = HarnessLanguage::RUST;
   else if (l == "go") out = HarnessLanguage::GO;
-  else if (l == "java") out = HarnessLanguage::JAVA;
   else return false;
   return true;
 }
@@ -1216,6 +1181,52 @@ bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& 
     for (const auto& item : root["inputs"]) {
       spec.inputs.push_back({item["name"].asString(), item["type"].asString(), item["value"].asString()});
     }
+  }
+  return true;
+}
+
+// The example input of a "// input: nums = [2,7], target = 9" (or "# input: ...") line, "" if there is none.
+static std::string example_in_comment(const std::string& code) {
+  std::istringstream lines(code);
+  std::string line;
+  while (std::getline(lines, line)) {
+    size_t i = line.find_first_not_of(" \t");
+    if (i == std::string::npos) continue;
+    if (line.compare(i, 2, "//") == 0) i += 2;
+    else if (line[i] == '#') i += 1;
+    else continue;
+    i = line.find_first_not_of(" \t", i);
+    if (i != std::string::npos && (line.compare(i, 6, "input:") == 0 || line.compare(i, 6, "Input:") == 0))
+      return trim(line.substr(i + 6));
+  }
+  return "";
+}
+
+bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error) {
+  const size_t dot = path.rfind('.');
+  const std::string ext = dot == std::string::npos ? "" : path.substr(dot + 1);
+  if (ext == "json") {
+    if (!load_harness_spec(path, spec, error)) return false;
+  } else {
+    const bool cpp = ext == "cc" || ext == "cxx";
+    if (!harness_language_from_name(cpp ? "cpp" : ext, spec.language)) {
+      error = path + ": not an answer CRIX can run (.c, .cpp, .py, .rs, .go or a testcase .json)";
+      return false;
+    }
+    std::ifstream f(path);
+    if (!f.is_open()) {
+      error = "could not open " + path;
+      return false;
+    }
+    std::ostringstream text;
+    text << f.rdbuf();
+    spec.function_body = text.str();
+    const std::string example = example_in_comment(spec.function_body);
+    if (!example.empty()) spec.inputs = parse_example_inputs(example);
+  }
+  if (spec.function_body.find_first_not_of(" \t\r\n") == std::string::npos) {
+    error = path + ": no code";
+    return false;
   }
   return true;
 }

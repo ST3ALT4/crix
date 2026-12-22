@@ -1,6 +1,6 @@
 # LeetCode training corpus
 
-Real DSA answers (C, C++, Rust, Go, Python) for CRIX training, traced exactly as a user's Arena run.
+Real DSA answers (C, C++, Rust, Go, Python) for CRIX training, traced exactly as a user's run.
 
 Data comes from [doocs/leetcode](https://github.com/doocs/leetcode) via the Hugging Face dataset
 `olegshulyakov/doocs-leetcode-solutions`, licensed **CC-BY-SA-4.0**. It is downloaded by

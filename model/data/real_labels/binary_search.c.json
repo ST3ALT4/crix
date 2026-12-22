@@ -1,5 +1,5 @@
 {
- "source": "examples/binary_search.c",
+ "source": "model/data/real_programs/binary_search.c",
  "vars": {
   "test1": {
    "layout": "ARRAY",

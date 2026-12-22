@@ -1,15 +1,27 @@
 #include "runtime/trace_pipeline.h"
 #include "common/compiler_helper.h"
 
+#include <algorithm>
 #include <iostream>
 
 std::string TracePipelineResult::lsp_status() const {
   return program_graph.empty() ? "no symbols" : (std::to_string(program_graph.symbols.size()) + " symbols");
 }
 
+std::string TracePipelineResult::describe_failure() const {
+  switch (failure) {
+    case Failure::NONE:    return "";
+    case Failure::HARNESS: return "Could not set up the answer: " + error_message;
+    case Failure::MODEL:   return "Refused: " + error_message;
+    case Failure::COMPILE: return "Compilation failed:\n" + error_message;
+    case Failure::TRACE:   return "Tracing failed: " + error_message;
+  }
+  return error_message;
+}
+
 namespace {
 
-// Scope column of the explorer / report: the function that declares each variable.
+// Scope column of the visualizer / report: the function that declares each variable.
 void annotate_scopes(ExecutionTrace &trace, const ProgramGraph &g) {
   if (g.empty()) return;
   for (auto &step : trace.steps) {
@@ -23,6 +35,32 @@ void annotate_scopes(ExecutionTrace &trace, const ProgramGraph &g) {
   }
 }
 
+// The answer's own steps; the harness around it is of no interest.
+void keep_answer_steps(TracePipelineResult &r) {
+  auto &steps = r.trace.steps;
+  auto inside = [&](const StepRecord &s) {
+    if (s.function_name.find(r.entry_function) != std::string::npos) return true;
+    for (const auto &f : s.call_stack)
+      if (f.name.find(r.entry_function) != std::string::npos) return true;
+    return false;
+  };
+  size_t first = 0, last = steps.size();
+  while (first < steps.size() && !inside(steps[first])) ++first;
+  if (first == steps.size()) return;
+  while (!inside(steps[last - 1])) --last;
+  last = std::min(last + 1, steps.size());
+  auto keep = [&](auto &v) {
+    if (v.size() < last) return;
+    v.erase(v.begin() + static_cast<std::ptrdiff_t>(last), v.end());
+    v.erase(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(first));
+  };
+  keep(steps);
+  keep(r.plans);
+  keep(r.step_facts);
+  for (size_t i = 0; i < steps.size(); ++i) steps[i].step_number = static_cast<int>(i) + 1;
+  r.first_step = first;
+}
+
 }  // namespace
 
 TracePipelineResult run_trace_pipeline(
@@ -32,6 +70,8 @@ TracePipelineResult run_trace_pipeline(
     if (on_stage) on_stage(s);
   };
   TracePipelineResult out;
+  out.source_path = cfg.source_path;
+  out.entry_function = cfg.entry_function;
   if (!cfg.skip_plan && (!cfg.model || !cfg.model->loaded())) {
     out.failure = TracePipelineResult::Failure::MODEL;
     out.error_message = "no render-plan model loaded";
@@ -67,7 +107,7 @@ TracePipelineResult run_trace_pipeline(
                                                : cfg.adapter_path;
   rcfg.mid_run_overrides = cfg.mid_run_overrides;
   rcfg.graph = &out.program_graph;
-  RuntimeResult res = runtime_analyze_dap(target.binary_path, cfg.source_path, cfg.prog_args, rcfg);
+  RuntimeResult res = runtime_analyze_dap(target.binary_path, cfg.source_path, rcfg);
   target.cleanup();
   if (!res.success) {
     out.failure = TracePipelineResult::Failure::TRACE;
@@ -85,5 +125,22 @@ TracePipelineResult run_trace_pipeline(
     out.function_plans = cfg.model->plan_functions(out.trace, out.program_graph, out.step_facts);
     out.plans = step_plans(out.trace, out.function_plans);
   }
+  if (!cfg.entry_function.empty()) keep_answer_steps(out);
   return out;
+}
+
+TracePipelineResult run_answer(
+    const HarnessSpec &answer, TracePipelineConfig cfg,
+    const std::function<void(TracePipelineStage)> &on_stage) {
+  if (on_stage) on_stage(TracePipelineStage::HARNESS);
+  const GeneratedHarness h = generate_harness(answer);
+  if (!h.success) {
+    TracePipelineResult out;
+    out.failure = TracePipelineResult::Failure::HARNESS;
+    out.error_message = h.error;
+    return out;
+  }
+  cfg.source_path = h.source_path;
+  cfg.entry_function = h.function_name;
+  return run_trace_pipeline(cfg, on_stage);
 }

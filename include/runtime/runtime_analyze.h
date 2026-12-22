@@ -31,7 +31,6 @@ struct RuntimeResult {
 RuntimeResult runtime_analyze_dap(
     const std::string& binary_path,
     const std::string& source_file,
-    const std::vector<std::string>& prog_args,
     const RuntimeConfig& config = RuntimeConfig{}
 );
 

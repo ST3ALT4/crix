@@ -59,7 +59,7 @@ int run_plan_model_tests() {
     CHECK(!m.load("/nonexistent/crix-model", err));
     CHECK(!m.loaded() && err.find("plan.json") != std::string::npos);
     TracePipelineConfig cfg;
-    cfg.source_path = "examples/hello.c";
+    cfg.source_path = "model/data/real_programs/hello.c";
     TracePipelineResult res = run_trace_pipeline(cfg);
     CHECK(res.failure == TracePipelineResult::Failure::MODEL);
   }

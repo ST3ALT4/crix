@@ -1,5 +1,5 @@
 {
- "source": "examples/graph_bfs.py",
+ "source": "model/data/real_programs/graph_bfs.py",
  "vars": {
   "adj": {
    "layout": "GRAPH",

@@ -1,6 +1,6 @@
 // Program graph (src/static/program_graph.cpp): resolve() on a hand-built
 // graph, and one real language-server session per installed server over the
-// examples/ programs. A server that is not on PATH is skipped, not failed.
+// model/data/real_programs/. A server that is not on PATH is skipped, not failed.
 #include "static/program_graph.h"
 #include "common/trace_model.h"
 
@@ -31,7 +31,7 @@ bool on_path(const std::string &exe) {
 }
 
 std::string example(const std::string &name) {
-  return std::string(CRIX_TEST_FIXTURE_DIR) + "/../../examples/" + name;
+  return std::string(CRIX_TEST_FIXTURE_DIR) + "/../../model/data/real_programs/" + name;
 }
 
 int find(const ProgramGraph &g, const std::string &name, const std::string &fn) {

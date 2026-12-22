@@ -1,5 +1,5 @@
 {
- "source": "examples/reverse_two_ptr.rs",
+ "source": "model/data/real_programs/reverse_two_ptr.rs",
  "vars": {
   "arr": {
    "layout": "ARRAY",

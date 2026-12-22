@@ -1,5 +1,5 @@
 {
- "source": "examples/lc_two_sum.c",
+ "source": "model/data/real_programs/lc_two_sum.c",
  "vars": {
   "nums": {
    "layout": "ARRAY",

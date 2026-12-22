@@ -1,5 +1,5 @@
 {
- "source": "examples/stack_array.c",
+ "source": "model/data/real_programs/stack_array.c",
  "vars": {
   "stack": {
    "layout": "STACK",

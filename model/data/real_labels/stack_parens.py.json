@@ -1,5 +1,5 @@
 {
- "source": "examples/stack_parens.py",
+ "source": "model/data/real_programs/stack_parens.py",
  "vars": {
   "stack": {
    "layout": "STACK",

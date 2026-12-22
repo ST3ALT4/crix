@@ -46,6 +46,32 @@ const RuntimeValue *as_sequence(const RuntimeValue &v, int depth = 0) {
   return nullptr;
 }
 
+// A string's characters as cells. Debuggers give a string as one quoted value
+// ("abc", 'abc', 0x7ff.. "abc"); empty when `v` is not one.
+RuntimeValue characters(const RuntimeValue &v) {
+  RuntimeValue out;
+  out.kind = ValueKind::ARRAY;
+  if (v.kind == ValueKind::ARRAY) return out;
+  const std::string &s = v.raw_value;
+  size_t i = s.rfind("0x", 0) == 0 ? s.find(' ') : 0;
+  if (i == std::string::npos) return out;
+  if (i) ++i;
+  if (i >= s.size() || (s[i] != '"' && s[i] != '\'')) return out;
+  const char quote = s[i++];
+  while (i < s.size() && s[i] != quote && out.elements.size() < 256) {
+    size_t n = 1;
+    if (s[i] == '\\') n = 2;
+    else while (i + n < s.size() && (static_cast<unsigned char>(s[i + n]) & 0xC0) == 0x80) ++n;   // one UTF-8 character
+    RuntimeValue c;
+    c.kind = ValueKind::PRIMITIVE;
+    c.type_name = "char";
+    c.raw_value = s.substr(i, n);
+    out.elements.push_back(std::move(c));
+    i += n;
+  }
+  return out;
+}
+
 std::string payload(const Fields &fields) {
   for (const auto &f : fields) {
     if (f.second.kind != ValueKind::PRIMITIVE || nullish(f.second)) continue;
@@ -308,7 +334,8 @@ StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &p
   const std::string &name = step.variables[static_cast<size_t>(var_index)].first;
   const RuntimeValue &val = step.variables[static_cast<size_t>(var_index)].second;
   b.collect_markers();
-  const RuntimeValue *seq = as_sequence(val);
+  const RuntimeValue text = characters(val);
+  const RuntimeValue *seq = text.elements.empty() ? as_sequence(val) : &text;
   switch (layout) {
     case Layout::LINKED_LIST:
       b.g.description = "Linked list " + name;

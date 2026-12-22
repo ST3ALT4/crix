@@ -75,14 +75,6 @@ prepare_target(const std::string &input_path,
     case crix::SourceLanguage::GO:
       cmd = "go build -gcflags=\"all=-N -l\" -o \"" + out_bin + "\" \"" + input_path + "\"";
       break;
-    case crix::SourceLanguage::JAVA: {
-      std::string class_dir = out_bin + "_classes";
-      std::string mkdir_cmd = "mkdir -p \"" + class_dir + "\"";
-      (void)system(mkdir_cmd.c_str());
-      cmd = "javac -g -d \"" + class_dir + "\" \"" + input_path + "\"";
-      out_bin = class_dir;
-      break;
-    }
     default:
       cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\" -lm";
       break;

@@ -1,4 +1,4 @@
-// Arena harnesses (src/runtime/harness_generator.cpp): real LeetCode-style
+// Harnesses (src/runtime/harness_generator.cpp): real LeetCode-style
 // answers in every language are wrapped, compiled and run. A toolchain that is
 // not installed skips its cases.
 #include "runtime/harness_generator.h"
@@ -222,6 +222,37 @@ int run_harness_gen_tests() {
     in = parse_example_inputs("grid = [[\"1\",\"0\"],[\"0\",\"1\"]]");
     CHECK(in.size() == 1 && in[0].value == "[[\"1\",\"0\"],[\"0\",\"1\"]]");
   }
+  {
+    auto in = parse_example_inputs("Input: nums = [1,\n2]\nk = 3\n");   // pasted over several lines
+    CHECK(in.size() == 2 && in[0].name == "nums" && in[1].name == "k" && in[1].value == "3");
+  }
+  // Answer files: the input comes from a comment line or a testcase JSON.
+  {
+    char tmpl[] = "/tmp/crix_test_XXXXXX";
+    const char *tmp = mkdtemp(tmpl);
+    CHECK(tmp);
+    const std::string dir = tmp;
+    auto load = [&](const std::string &name, const std::string &text, HarnessSpec &spec) {
+      const std::string path = dir + "/" + name;
+      std::ofstream(path) << text;
+      std::string err;
+      const bool ok = load_answer(path, spec, err);
+      std::remove(path.c_str());
+      return ok && err.empty();
+    };
+    HarnessSpec py, go, cpp, json, bad;
+    const bool a = load("a.py", "# 1. Title\n# input: nums = [1,2], k = 3\ndef f(nums, k):\n    return k\n", py);
+    const bool b = load("a.go", "func f(k int) int { return k }\n", go);
+    const bool c = load("a.cc", "// input: k = 1\nint f(int k) { return k; }\n", cpp);
+    const bool d = load("a.json", R"({"language":"rust","code":"fn f(k: i32) {}","example":"k = 1"})", json);
+    const bool e = load("a.txt", "int f();", bad), g = load("b.c", " \n", bad);
+    rmdir(tmp);
+    CHECK(a && py.language == HarnessLanguage::PYTHON && py.inputs.size() == 2 && py.inputs[1].value == "3");
+    CHECK(b && go.language == HarnessLanguage::GO && go.inputs.empty());
+    CHECK(c && cpp.language == HarnessLanguage::CPP && cpp.inputs.size() == 1);
+    CHECK(d && json.language == HarnessLanguage::RUST && json.inputs.size() == 1);
+    CHECK(!e && !g);   // not an answer; no code
+  }
   // The entry function is matched to the input names, not taken first.
   {
     HarnessSpec spec;
@@ -234,6 +265,13 @@ int run_harness_gen_tests() {
     CHECK(fn == "search");
     spec.inputs = parse_example_inputs("nums = [1,2]");   // a missing parameter is an error
     CHECK(build_harness_source(spec, fn, err).empty() && !err.empty());
+    // In C too, though sizes and returnSize are filled in.
+    spec.language = HarnessLanguage::C;
+    spec.function_body = "int* twoSum(int* nums, int numsSize, int target, int* returnSize) { return 0; }";
+    err.clear();
+    CHECK(build_harness_source(spec, fn, err).empty() && err.find("'target'") != std::string::npos);
+    spec.inputs = parse_example_inputs("nums = [1,2], target = 2");
+    CHECK(!build_harness_source(spec, fn, err).empty());
   }
 
   for (const Case &c : CASES)

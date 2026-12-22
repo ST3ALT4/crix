@@ -2,7 +2,7 @@
 #define VISUALIZER_APP_H
 
 #include "common/trace_model.h"
-#include "runtime/runtime_analyze.h"
+#include "runtime/trace_pipeline.h"
 #include "model/plan_model.h"
 #include "static/program_graph.h"
 #include "visualizer/visualizer_config.h"
@@ -11,9 +11,8 @@
 #include "visualizer/scene_renderer.h"
 #include "visualizer/ui_overlay.h"
 
-#include <atomic>
+#include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -31,7 +30,11 @@ private:
   void createSyncObjects();
   void recreateSwapChain();
   void drawFrame();
-  void startExplorerLoadAsync(const std::string& filePath);
+  // One background run at a time: a new answer, or the shown one again with edited values.
+  using Runner = std::function<TracePipelineResult(TracePipelineConfig, const std::function<void(TracePipelineStage)>&)>;
+  void startAnswer(const HarnessSpec& answer);
+  void rerunWithEdits();
+  void launch(Runner run, bool newAnswer);
 
   // Per-frame steps of run()
   void handleDialogResults();
@@ -63,11 +66,12 @@ private:
   bool   m_hasRestoreStep       = false;
   size_t m_restoreStepAfterLoad = 0;
 
-  // LSP symbols from the last successful load, reused when re-tracing the same file.
-  std::mutex   m_symbolCacheMutex;
-  ProgramGraph m_graphCache;   // last file's program graph (re-runs skip the language server)
+  // The harness on screen (a temporary file) and its program graph, for re-runs.
+  std::string  m_harnessPath;
+  std::string  m_entryFunction;
+  size_t       m_firstStep = 0;   // TracePipelineResult::first_step
+  ProgramGraph m_graph;
   PlanModel    m_model;
-  std::string  m_modelError;
 };
 
 void run_visualizer(const VisualizerConfig& cfg);

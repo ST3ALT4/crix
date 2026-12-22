@@ -1,5 +1,5 @@
 {
- "source": "examples/quicksort.c",
+ "source": "model/data/real_programs/quicksort.c",
  "vars": {
   "test1": {
    "layout": "ARRAY",

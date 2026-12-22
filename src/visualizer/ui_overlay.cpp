@@ -47,11 +47,8 @@ static vk::DescriptorPool create_imgui_descriptor_pool(vk::Device device) {
 UIOverlay::UIOverlay(SDL_Window* window, vk::Instance instance,
                      vk::PhysicalDevice physicalDevice, vk::Device device,
                      uint32_t queueFamily, vk::Queue queue,
-                     vk::RenderPass renderPass, uint32_t imageCount,
-                     const std::string& sourceFilePath)
-    : m_window(window), m_device(device), m_sourcePath(sourceFilePath) {
-
-  if (!sourceFilePath.empty()) loadSourceFile(sourceFilePath);
+                     vk::RenderPass renderPass, uint32_t imageCount)
+    : m_window(window), m_device(device) {
 
   m_imguiDescriptorPool = create_imgui_descriptor_pool(device);
 
@@ -233,10 +230,19 @@ bool UIOverlay::handleEscape() {
 // ─────────────────────────────────────────────────────────────────────────────
 // Async Load & Handoff
 // ─────────────────────────────────────────────────────────────────────────────
-void UIOverlay::setLoadStatus(const std::string& lspStat, const std::string& dapStat) {
+void UIOverlay::setRunStatus(const std::string& text) {
   std::lock_guard<std::mutex> lk(m_statusMutex);
-  m_lspStatus = lspStat;
-  m_dapStatus = dapStat;
+  m_runStatus = text;
+}
+
+std::string UIOverlay::runStatus() {
+  std::lock_guard<std::mutex> lk(m_statusMutex);
+  return m_runStatus;
+}
+
+void UIOverlay::failRun(const std::string& text) {
+  setRunStatus(text);
+  m_runFailed.store(true);
 }
 
 std::vector<PrebakedStep> prebake_steps(const TracePipelineResult& res) {
@@ -252,22 +258,10 @@ std::vector<PrebakedStep> prebake_steps(const TracePipelineResult& res) {
   return out;
 }
 
-void UIOverlay::submitPendingTrace(ExecutionTrace trace, const std::string& sourcePath,
-                                   const std::string& lspStat,
-                                   const std::string& dapStat,
-                                   std::vector<PrebakedStep> prebakedSteps) {
-  auto item = std::make_unique<PendingLoadResult>();
-  item->trace         = std::move(trace);
-  item->sourcePath    = sourcePath;
-  item->lspStatus     = lspStat;
-  item->dapStatus     = dapStat;
-  item->prebakedSteps = std::move(prebakedSteps);
-
-  {
-    std::lock_guard<std::mutex> lk(m_pendingMutex);
-    m_pendingLoad = std::move(item);
-    m_pendingTraceReady.store(true);
-  }
+void UIOverlay::submitPendingTrace(PendingLoadResult loaded) {
+  std::lock_guard<std::mutex> lk(m_pendingMutex);
+  m_pendingLoad = std::make_unique<PendingLoadResult>(std::move(loaded));
+  m_pendingTraceReady.store(true);
 }
 
 PendingLoadResult UIOverlay::takePendingLoad() {
@@ -279,13 +273,8 @@ PendingLoadResult UIOverlay::takePendingLoad() {
 }
 
 void UIOverlay::applyLoadedMetadata(PendingLoadResult& loaded) {
-  m_sourcePath = loaded.sourcePath;
-  loadSourceFile(m_sourcePath);
-  {
-    std::lock_guard<std::mutex> lk(m_statusMutex);
-    m_lspStatus = loaded.lspStatus;
-    m_dapStatus = loaded.dapStatus;
-  }
+  loadSourceFile(loaded.sourcePath);
+  m_mode = UIMode::VISUALIZER;
   m_traceGeneration++;
   m_prebakedSteps   = std::move(loaded.prebakedSteps);
   m_cache.hasScene  = false;
@@ -294,12 +283,6 @@ void UIOverlay::applyLoadedMetadata(PendingLoadResult& loaded) {
   m_hoveredNodeKey.clear();
   m_selectedNodeKey.clear();
   m_needsFitCamera = true;
-}
-
-std::string UIOverlay::consumeRequestedFileLoad() {
-  std::string out = std::move(m_requestedFileLoad);
-  m_requestedFileLoad.clear();
-  return out;
 }
 
 std::string UIOverlay::consumeRequestedSavePath() {
@@ -392,20 +375,17 @@ void UIOverlay::ensureSceneCache(const ExecutionTrace& trace, UIPlaybackState& s
 void UIOverlay::renderModeTabBar() {
   ImGui::PushStyleColor(ImGuiCol_TabActive, theme::Blue);
   if (ImGui::BeginTabBar("##CRIXModeTabs", ImGuiTabBarFlags_None)) {
-    bool explorerActive = (m_mode == UIMode::EXPLORER);
-    bool arenaActive    = (m_mode == UIMode::ARENA);
-
-    ImGuiTabItemFlags explorerFlags = explorerActive ? ImGuiTabItemFlags_SetSelected : 0;
-    ImGuiTabItemFlags arenaFlags    = arenaActive    ? ImGuiTabItemFlags_SetSelected : 0;
-
-    if (ImGui::BeginTabItem("Explorer (Full Source)", nullptr, explorerFlags)) {
-      m_mode = UIMode::EXPLORER;
+    // SetSelected only when the code changed the tab, so that clicks win.
+    const bool forced = m_mode != m_shownMode;
+    const UIMode wanted = m_mode;
+    auto tab = [&](const char* label, UIMode mode) {
+      if (!ImGui::BeginTabItem(label, nullptr, forced && wanted == mode ? ImGuiTabItemFlags_SetSelected : 0)) return;
+      if (!forced) m_mode = mode;
       ImGui::EndTabItem();
-    }
-    if (ImGui::BeginTabItem("Arena (LeetCode Mode)", nullptr, arenaFlags)) {
-      m_mode = UIMode::ARENA;
-      ImGui::EndTabItem();
-    }
+    };
+    tab("Answer", UIMode::ANSWER);
+    tab("Visualizer", UIMode::VISUALIZER);
+    m_shownMode = m_mode;
     ImGui::EndTabBar();
   }
   ImGui::PopStyleColor();
@@ -422,14 +402,15 @@ void UIOverlay::renderUI(ExecutionTrace& trace, UIPlaybackState& state) {
       ImGuiWindowFlags_NoBackground;
   ImGui::Begin("CRIXRoot", nullptr, rootFlags);
 
+  if (m_runFailed.exchange(false)) m_mode = UIMode::ANSWER;
   renderModeTabBar();
   ImGui::Separator();
 
-  if (m_mode == UIMode::EXPLORER) {
-    renderExplorerUI(trace, state);
+  if (m_mode == UIMode::VISUALIZER) {
+    renderVisualizerUI(trace, state);
   } else {
     if (m_renderer) m_renderer->setViewport(0.0f, 0.0f, 0.0f, 0.0f);
-    renderArenaUI();
+    renderAnswerUI();
   }
 
   renderFileDialogModal();

@@ -21,8 +21,8 @@ from model import load
 from real_eval import tool_env
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-SOURCES = ["examples/binary_search.c", "examples/linked_list.cpp", "examples/graph_bfs.py", "examples/bst.go",
-           "examples/hash_buckets.rs"]
+SOURCES = ["model/data/real_programs/binary_search.c", "model/data/real_programs/linked_list.cpp", "model/data/real_programs/graph_bfs.py", "model/data/real_programs/bst.go",
+           "model/data/real_programs/hash_buckets.rs"]
 
 
 def check(model, model_dir: str, src: str) -> bool:

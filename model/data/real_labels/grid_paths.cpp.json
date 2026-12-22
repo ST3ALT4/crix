@@ -1,5 +1,5 @@
 {
- "source": "examples/grid_paths.cpp",
+ "source": "model/data/real_programs/grid_paths.cpp",
  "vars": {
   "dp": {
    "layout": "GRID",

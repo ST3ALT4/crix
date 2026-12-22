@@ -1,5 +1,5 @@
+#include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -19,11 +19,14 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
   std::ostream& os = (exit_code == EXIT_SUCCESS) ? std::cout : std::cerr;
   os << "CRIX — Code Runtime & Input eXplorer (v" << CRIX_VERSION << ")\n\n"
      << "Usage:\n"
-     << "  " << p << " [options] [file] [-- args...]\n\n"
-     << "Modes:\n"
-     << "  GUI (default)         Visualize a source file end-to-end\n"
-     << "  --headless            Run trace & print summary without opening GUI\n\n"
+     << "  " << p << " [options] [answer]\n\n"
+     << "  answer                A LeetCode answer (.c, .cpp, .py, .rs, .go) or a testcase .json.\n"
+     << "                        Opens in the window; runs at once if it has an input.\n\n"
      << "Options:\n"
+     << "  --input=<text>        Example input, as on LeetCode: \"nums = [2,7,11,15], target = 9\"\n"
+     << "                        (default: the answer's \"// input: ...\" comment line)\n"
+     << "  --function=<name>     Function to call (default: the one whose parameters match the input)\n"
+     << "  --headless            Trace and print a summary without opening the window\n"
      << "  --format=<table|json> Headless summary format (default: table)\n"
      << "  --out=<path.json>     Export full step-by-step trace JSON\n"
      << "  --max-steps=<N>       Maximum DAP steps to record (default: 1000)\n"
@@ -35,10 +38,10 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "  -V, --version         Print version and exit\n"
      << "  -h, --help            Show this help message and exit\n\n"
      << "Examples:\n"
-     << "  " << p << " examples/binary_tree.c\n"
-     << "  " << p << " --headless examples/binary_tree.c\n"
-     << "  " << p << " --headless --format=json examples/binary_tree.cpp\n"
-     << "  " << p << " --headless --out=trace.json examples/bubble_sort.c\n";
+     << "  " << p << " examples/two_sum.c\n"
+     << "  " << p << " examples/two_sum.c --input=\"nums = [3,2,4], target = 6\"\n"
+     << "  " << p << " --headless examples/max_depth.py\n"
+     << "  " << p << " --headless --out=trace.json examples/reverse_list.cpp\n";
   std::exit(exit_code);
 }
 
@@ -51,7 +54,9 @@ bool parse_positive_int(const std::string& val, int& out) {
 
 struct CliOptions {
   VisualizerConfig cfg;
-  std::vector<std::string> prog_args; // everything after "--"
+  std::string file;       // the answer
+  std::string input;      // --input, replaces the file's
+  std::string function;   // --function
   bool headless = false;
   std::string format = "table";
 };
@@ -82,6 +87,10 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       return EXIT_SUCCESS;
     } else if (arg == "--headless") {
       opts.headless = true;
+    } else if (arg == "--input" || arg.rfind("--input=", 0) == 0) {
+      opts.input = take_value(i, arg, "--input");
+    } else if (arg == "--function" || arg.rfind("--function=", 0) == 0) {
+      opts.function = take_value(i, arg, "--function");
     } else if (arg == "--model" || arg.rfind("--model=", 0) == 0) {
       cfg.model_dir = take_value(i, arg, "--model");
     } else if (arg == "--verbose" || arg == "-v") {
@@ -105,43 +114,46 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       cfg.adapter_path = take_value(i, arg, "--adapter");
     } else if (arg == "--lsp-server" || arg.rfind("--lsp-server=", 0) == 0) {
       cfg.lsp_server_cmd = take_value(i, arg, "--lsp-server");
-    } else if (arg == "--") {
-      for (int j = i + 1; j < argc; ++j) opts.prog_args.push_back(argv[j]);
-      break;
     } else if (!arg.empty() && arg[0] != '-') {
-      if (!cfg.initial_file.empty()) {
-        std::cerr << "Error: unexpected extra argument '" << arg << "' (use '--' before program args).\n";
+      if (!opts.file.empty()) {
+        std::cerr << "Error: unexpected extra argument '" << arg << "'.\n";
         return EXIT_FAILURE;
       }
-      cfg.initial_file = arg;
+      opts.file = arg;
     } else {
       std::cerr << "Error: unknown option '" << arg << "'. Run with --help for usage.\n";
       return EXIT_FAILURE;
     }
   }
 
-  if (opts.headless && cfg.initial_file.empty()) {
-    std::cerr << "Error: --headless/--format=json requires an input source file.\n";
+  if (opts.file.empty()) {
+    if (!opts.headless && opts.input.empty() && opts.function.empty()) return -1;
+    std::cerr << "Error: --headless, --input and --function need an answer file.\n";
     return EXIT_FAILURE;
   }
-
-  if (!cfg.initial_file.empty() && !std::filesystem::exists(cfg.initial_file)) {
-    std::cerr << "Error: input file not found: " << cfg.initial_file << "\n";
+  std::string err;
+  if (!load_answer(opts.file, cfg.answer, err)) {
+    std::cerr << "Error: " << err << "\n";
+    return EXIT_FAILURE;
+  }
+  if (!opts.input.empty()) cfg.answer.inputs = parse_example_inputs(opts.input);
+  if (!opts.function.empty()) cfg.answer.function_name = opts.function;
+  if (opts.headless && cfg.answer.inputs.empty()) {
+    std::cerr << "Error: " << opts.file << " has no example input. Add --input=\"nums = [2,7,11,15], target = 9\"\n"
+              << "or a line \"// input: ...\" in the file.\n";
     return EXIT_FAILURE;
   }
   return -1;
 }
 
-// Trace the file and print a summary (table or JSON) without opening the GUI.
+// Trace the answer and print a summary (table or JSON) without opening the GUI.
 int run_headless(const CliOptions& opts) {
   const VisualizerConfig& cfg = opts.cfg;
 
   TracePipelineConfig pcfg;
-  pcfg.source_path    = cfg.initial_file;
   pcfg.adapter_path   = cfg.adapter_path;
   pcfg.lsp_server_cmd = cfg.lsp_server_cmd;
   pcfg.max_steps      = static_cast<size_t>(cfg.max_steps);
-  pcfg.prog_args      = opts.prog_args;
   pcfg.verbose        = cfg.verbose;
 
   PlanModel model;
@@ -152,13 +164,10 @@ int run_headless(const CliOptions& opts) {
   }
   pcfg.model = &model;
 
-  TracePipelineResult res = run_trace_pipeline(pcfg);
-  if (res.failure == TracePipelineResult::Failure::COMPILE) {
-    std::cerr << "Error: compilation failed:\n" << res.error_message << "\n";
-    return EXIT_FAILURE;
-  }
-  if (res.failure == TracePipelineResult::Failure::TRACE) {
-    std::cerr << "Error: DAP analysis failed: " << res.error_message << "\n";
+  const TracePipelineResult res = run_answer(cfg.answer, pcfg);
+  if (!res.source_path.empty()) std::remove(res.source_path.c_str());
+  if (!res.success()) {
+    std::cerr << "Error: " << res.describe_failure() << "\n";
     return EXIT_FAILURE;
   }
 
@@ -169,9 +178,9 @@ int run_headless(const CliOptions& opts) {
   }
 
   if (opts.format == "json") {
-    report_summary_json(res.trace, res.plans, cfg.initial_file);
+    report_summary_json(res.trace, res.plans, opts.file);
   } else {
-    report_summary_table(res.trace, res.plans, cfg.initial_file);
+    report_summary_table(res.trace, res.plans, opts.file);
   }
 
   return EXIT_SUCCESS;

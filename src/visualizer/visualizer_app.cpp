@@ -1,10 +1,9 @@
 #include "visualizer/visualizer_app.h"
-#include "common/value_utils.h"
-#include "runtime/trace_pipeline.h"
 #include "report/report.h"
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <iostream>
 #include <thread>
 
@@ -12,21 +11,23 @@ VisualizerApp::VisualizerApp(const VisualizerConfig& cfg)
     : m_cfg(cfg) {
   initVulkan();
   const std::string modelDir = m_cfg.model_dir.empty() ? PlanModel::default_dir() : m_cfg.model_dir;
-  if (!m_model.load(modelDir, m_modelError)) {
-    std::cerr << "[CRIX] " << m_modelError << "\n[CRIX] runs are refused until a model is installed\n";
-  }
-  m_uiOverlay->setPlanModel(m_model.loaded() ? &m_model : nullptr);
-
-  if (!m_cfg.initial_file.empty()) {
-    startExplorerLoadAsync(m_cfg.initial_file);
+  std::string modelError;
+  const bool haveModel = m_model.load(modelDir, modelError);
+  if (m_cfg.answer.function_body.empty()) m_uiOverlay->loadDemoAnswer();
+  else m_uiOverlay->setAnswer(m_cfg.answer);
+  if (!haveModel) {
+    std::cerr << "[CRIX] " << modelError << "\n[CRIX] runs are refused until a model is installed\n";
+    m_uiOverlay->setRunStatus("Runs are refused until a model is installed: " + modelError);
+  } else if (!m_cfg.answer.inputs.empty()) {
+    startAnswer(m_cfg.answer);
   }
 }
 
 VisualizerApp::~VisualizerApp() {
-  // Wait for any background loader before tearing down
-  while (m_uiOverlay && m_uiOverlay->isExplorerLoading()) {
-    SDL_Delay(10);
-  }
+  // The background run uses this object: wait for it before tearing down.
+  while (m_uiOverlay && m_uiOverlay->isRunning()) SDL_Delay(10);
+  if (m_uiOverlay && m_uiOverlay->hasPendingTrace()) std::remove(m_uiOverlay->takePendingLoad().sourcePath.c_str());
+  if (!m_harnessPath.empty()) std::remove(m_harnessPath.c_str());
 
   auto device = m_context->getDevice();
   device.waitIdle();
@@ -39,56 +40,66 @@ VisualizerApp::~VisualizerApp() {
     device.destroyFramebuffer(fb);
 }
 
-void VisualizerApp::startExplorerLoadAsync(const std::string& filePath) {
-  if (!m_uiOverlay || !m_uiOverlay->tryBeginExplorerLoad()) return;
-  m_uiOverlay->setLoadStatus("analyzing...", "tracing...");
+namespace {
+
+const char* stage_text(TracePipelineStage stage) {
+  switch (stage) {
+    case TracePipelineStage::HARNESS: return "Setting up the example input...";
+    case TracePipelineStage::LSP:     return "Reading the code...";
+    case TracePipelineStage::COMPILE: return "Compiling...";
+    case TracePipelineStage::TRACE:   return "Running it step by step...";
+    case TracePipelineStage::PLAN:    return "Planning the animation...";
+  }
+  return "";
+}
+
+}  // namespace
+
+void VisualizerApp::startAnswer(const HarnessSpec& answer) {
+  if (m_uiOverlay->isRunning()) return;
+  m_activeOverrides.clear();
+  m_hasRestoreStep = false;
+  launch([answer](TracePipelineConfig cfg, const auto& onStage) { return run_answer(answer, std::move(cfg), onStage); }, true);
+}
+
+void VisualizerApp::rerunWithEdits() {
+  launch([path = m_harnessPath, entry = m_entryFunction, graph = m_graph](TracePipelineConfig cfg, const auto& onStage) {
+    cfg.source_path = path;
+    cfg.entry_function = entry;
+    cfg.precomputed_graph = graph;
+    return run_trace_pipeline(cfg, onStage);
+  }, false);
+}
+
+void VisualizerApp::launch(Runner run, bool newAnswer) {
+  if (!m_uiOverlay->tryBeginRun()) return;
 
   TracePipelineConfig pcfg;
-  pcfg.source_path       = filePath;
   pcfg.adapter_path      = m_cfg.adapter_path;
   pcfg.lsp_server_cmd    = m_cfg.lsp_server_cmd;
   pcfg.max_steps         = static_cast<size_t>(m_cfg.max_steps);
   pcfg.mid_run_overrides = m_activeOverrides;
   pcfg.verbose           = m_cfg.verbose;
-  pcfg.model             = m_model.loaded() ? &m_model : nullptr;
-  {
-    std::lock_guard<std::mutex> lk(m_symbolCacheMutex);
-    if (m_graphCache.path == filePath) pcfg.precomputed_graph = m_graphCache;
-  }
+  pcfg.model             = &m_model;
 
-  std::thread([this, pcfg]() {
-    auto finish = [this](const std::string& lspStat, const std::string& dapStat) {
-      m_uiOverlay->setLoadStatus(lspStat, dapStat);
-      m_uiOverlay->endExplorerLoad();
-    };
-
-    TracePipelineResult res = run_trace_pipeline(pcfg);
-    if (res.failure == TracePipelineResult::Failure::MODEL) {
-      std::cerr << "[CRIX] Refused " << pcfg.source_path << ": " << m_modelError << "\n";
-      finish("no model", "refused: no model");
-      return;
+  std::thread([this, pcfg = std::move(pcfg), run = std::move(run), newAnswer]() mutable {
+    TracePipelineResult res = run(std::move(pcfg), [this](TracePipelineStage s) { m_uiOverlay->setRunStatus(stage_text(s)); });
+    if (!res.success()) {
+      if (newAnswer && !res.source_path.empty()) std::remove(res.source_path.c_str());
+      std::cerr << "[CRIX] " << res.describe_failure() << "\n";
+      m_uiOverlay->failRun(res.describe_failure());
+    } else {
+      m_uiOverlay->setRunStatus("Done: " + std::to_string(res.trace.steps.size()) + " steps.");
+      PendingLoadResult loaded;
+      loaded.prebakedSteps = prebake_steps(res);
+      loaded.entryFunction = res.entry_function;
+      loaded.firstStep     = res.first_step;
+      loaded.sourcePath    = res.source_path;
+      loaded.graph         = std::move(res.program_graph);
+      loaded.trace         = std::move(res.trace);
+      m_uiOverlay->submitPendingTrace(std::move(loaded));
     }
-    if (res.failure == TracePipelineResult::Failure::COMPILE) {
-      std::cerr << "[CRIX] Compilation failed for " << pcfg.source_path << ": " << res.error_message << "\n";
-      finish(res.lsp_status(), "compile error");
-      return;
-    }
-    if (res.failure == TracePipelineResult::Failure::TRACE) {
-      std::cerr << "[CRIX] DAP failed for " << pcfg.source_path << ": " << res.error_message << "\n";
-      finish(res.lsp_status(), "error: " + res.error_message.substr(0, 40));
-      return;
-    }
-
-    {
-      std::lock_guard<std::mutex> lk(m_symbolCacheMutex);
-      m_graphCache = res.program_graph;
-    }
-
-    std::string dapStat = std::to_string(res.trace.steps.size()) + " steps";
-    std::vector<PrebakedStep> prebaked = prebake_steps(res);
-    m_uiOverlay->submitPendingTrace(std::move(res.trace), pcfg.source_path,
-                                    res.lsp_status(), dapStat, std::move(prebaked));
-    m_uiOverlay->endExplorerLoad();
+    m_uiOverlay->endRun();
   }).detach();
 }
 
@@ -116,8 +127,7 @@ void VisualizerApp::initVulkan() {
       m_context->getGraphicsQueueFamily(),
       m_context->getGraphicsQueue(),
       m_pipeline->getRenderPass(),
-      static_cast<uint32_t>(m_swapChainFramebuffers.size()),
-      m_cfg.initial_file);
+      static_cast<uint32_t>(m_swapChainFramebuffers.size()));
   m_uiOverlay->attachPlatform(m_context.get(), m_renderer.get());
 }
 
@@ -242,12 +252,8 @@ float stepImportance(const ExecutionTrace& trace, size_t stepIdx, std::string& r
 void VisualizerApp::handleDialogResults() {
   std::string dlgTag, dlgPath;
   while (m_context->consumeDialogResult(dlgTag, dlgPath)) {
-    if (dlgTag == "open_source") {
-      m_cfg.initial_file = dlgPath;
-      if (m_uiOverlay) m_uiOverlay->setMode(UIMode::EXPLORER);
-      startExplorerLoadAsync(dlgPath);
-    } else if (dlgTag == "arena_json" && m_uiOverlay) {
-      m_uiOverlay->loadArenaJsonFile(dlgPath);
+    if (dlgTag == "open_answer") {
+      m_uiOverlay->openAnswerFile(dlgPath);
     } else if (dlgTag == "export_json" && !m_trace.steps.empty()) {
       if (export_trace_json(m_trace, dlgPath) && m_cfg.verbose) {
         std::cerr << "[CRIX] Exported trace JSON to: " << dlgPath << "\n";
@@ -263,7 +269,7 @@ bool VisualizerApp::escapeRequestsExit() {
   return !ImGui::GetIO().WantTextInput;
 }
 
-// Pick up new trace from Explorer async loader or Arena runner
+// Pick up the trace of a finished run
 void VisualizerApp::consumePendingTrace() {
   if (!m_uiOverlay || !m_uiOverlay->hasPendingTrace()) return;
   auto pending = m_uiOverlay->takePendingLoad();
@@ -284,13 +290,18 @@ void VisualizerApp::consumePendingTrace() {
     m_playbackState.skip_transition = true;
     m_hasRestoreStep = false;
   }
+  if (m_harnessPath != pending.sourcePath && !m_harnessPath.empty()) std::remove(m_harnessPath.c_str());
+  m_harnessPath = pending.sourcePath;
+  m_entryFunction = pending.entryFunction;
+  m_firstStep = pending.firstStep;
+  m_graph = std::move(pending.graph);
   m_uiOverlay->applyLoadedMetadata(pending);
   if (!m_cfg.out_json_path.empty() && !m_trace.steps.empty()) {
     export_trace_json(m_trace, m_cfg.out_json_path);
   }
 }
 
-// Advance Explorer playback state before building UI + GPU uniforms
+// Advance playback state before building UI + GPU uniforms
 void VisualizerApp::advancePlayback(float dt) {
   UIPlaybackState& ps = m_playbackState;
   if (ps.restart) {
@@ -366,16 +377,10 @@ void VisualizerApp::advancePlayback(float dt) {
 // Update contextual SDL3 window title
 void VisualizerApp::updateWindowTitle() {
   std::string title = "CRIX";
-  if (m_uiOverlay && m_uiOverlay->getMode() == UIMode::ARENA) {
-    title += " — LeetCode Arena";
-  } else if (!m_trace.source_file.empty()) {
-    title += " — " + crix::path_basename(m_trace.source_file);
-    if (!m_trace.steps.empty()) {
-      title += " [Step " + std::to_string(m_playbackState.current_step + 1) +
-               "/" + std::to_string(m_trace.steps.size()) + "]";
-    }
-  } else if (m_uiOverlay->isExplorerLoading()) {
-    title += " — Loading...";
+  if (m_uiOverlay->isRunning()) {
+    title += " — Running...";
+  } else if (m_uiOverlay->getMode() == UIMode::VISUALIZER && !m_trace.steps.empty()) {
+    title += " — Step " + std::to_string(m_playbackState.current_step + 1) + "/" + std::to_string(m_trace.steps.size());
   }
   if (title != m_lastTitle) {
     m_context->setWindowTitle(title);
@@ -383,32 +388,26 @@ void VisualizerApp::updateWindowTitle() {
   }
 }
 
-// Open File, mid-run variable edit and Save Trace requests from the UI
+// Run, mid-run variable edit and Save Trace requests from the UI
 void VisualizerApp::handleUiRequests() {
-  std::string quickFile = m_uiOverlay->consumeRequestedFileLoad();
-  if (!quickFile.empty()) {
-    m_cfg.initial_file = quickFile;
-    m_activeOverrides.clear();
-    m_hasRestoreStep = false;
-    m_uiOverlay->setMode(UIMode::EXPLORER);
-    startExplorerLoadAsync(quickFile);
-  }
+  if (auto answer = m_uiOverlay->consumeRequestedRun()) startAnswer(*answer);
   MidRunEditRequest midEdit = m_uiOverlay->consumeRequestedMidRunEdit();
-  if (midEdit.valid && !m_cfg.initial_file.empty() && !m_uiOverlay->isExplorerLoading()) {
+  if (midEdit.valid && !m_harnessPath.empty() && !m_uiOverlay->isRunning()) {
+    const size_t wholeTraceStep = midEdit.step_index + m_firstStep;
     bool updated = false;
     for (auto& ov : m_activeOverrides) {
-      if (ov.step_index == midEdit.step_index && ov.var_name == midEdit.var_name) {
+      if (ov.step_index == wholeTraceStep && ov.var_name == midEdit.var_name) {
         ov.new_value = midEdit.new_value;
         updated = true;
         break;
       }
     }
     if (!updated) {
-      m_activeOverrides.push_back({midEdit.step_index, midEdit.var_name, midEdit.new_value});
+      m_activeOverrides.push_back({wholeTraceStep, midEdit.var_name, midEdit.new_value});
     }
     m_hasRestoreStep = true;
     m_restoreStepAfterLoad = midEdit.step_index;
-    startExplorerLoadAsync(m_cfg.initial_file);
+    rerunWithEdits();
   }
   std::string savePath = m_uiOverlay->consumeRequestedSavePath();
   if (!savePath.empty() && !m_trace.steps.empty()) {
@@ -422,7 +421,7 @@ void VisualizerApp::handleUiRequests() {
 void VisualizerApp::paceIdleFrame(uint64_t frameStartNs) {
   bool activeAnim = !m_playbackState.is_paused ||
                     m_playbackState.in_transition ||
-                    m_uiOverlay->isExplorerLoading();
+                    m_uiOverlay->isRunning();
   if (activeAnim) return;
   uint64_t frameNs = SDL_GetTicksNS() - frameStartNs;
   constexpr uint64_t kIdleBudgetNs = 33000000ULL;
@@ -435,8 +434,7 @@ void VisualizerApp::run() {
   uint64_t startTicks = SDL_GetTicksNS();
   uint64_t lastTicks  = startTicks;
   if (m_cfg.verbose) {
-    std::cout << "[CRIX] Visualizer running. Mode: "
-              << "Explorer\n";
+    std::cout << "[CRIX] Visualizer running.\n";
   }
 
   while (!m_context->shouldClose()) {
@@ -455,7 +453,7 @@ void VisualizerApp::run() {
     lastTicks = nowTicks;
 
     consumePendingTrace();
-    if (m_uiOverlay && m_uiOverlay->getMode() == UIMode::EXPLORER) {
+    if (m_uiOverlay && m_uiOverlay->getMode() == UIMode::VISUALIZER) {
       advancePlayback(dt);
     }
 

@@ -37,7 +37,7 @@ RuntimeResult trace(const std::string &src) {
   cfg.adapter_path = detect_dap_adapter(src);
   cfg.max_steps = 200;
   cfg.graph = &graph;
-  return runtime_analyze_dap(target.binary_path, src, {}, cfg);
+  return runtime_analyze_dap(target.binary_path, src, cfg);
 }
 
 // The variable's last value in `fn`, nullptr if never shown there.

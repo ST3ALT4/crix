@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 
-// Arena harnesses: wrap a pasted LeetCode-style answer (a `class Solution`, an
+// Harnesses: wrap a pasted LeetCode-style answer (a `class Solution`, an
 // `impl Solution`, or plain functions) in a runnable program that calls it with
 // the example inputs ("nums = [2,7,11,15], target = 9").
 //
@@ -13,7 +13,7 @@
 // lists with null ("[3,9,20,null,null,15,7]"). Helpers the harness adds to
 // build lists and trees are named crix_h_*; the tracer steps over them.
 
-enum class HarnessLanguage { C, CPP, PYTHON, RUST, GO, JAVA };
+enum class HarnessLanguage { C, CPP, PYTHON, RUST, GO };
 
 // Auto-detect language from source text heuristics
 HarnessLanguage detect_harness_language(const std::string& src);
@@ -45,18 +45,23 @@ std::string build_harness_source(const HarnessSpec& spec, std::string& function_
 // Writes the harness to `out_path`, or to a fresh /tmp/crix_arena_* file when empty.
 GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& out_path = "");
 
-// File extension (".c", ".cpp", ".py", ".rs", ".go", ".java") for a language.
+// File extension (".c", ".cpp", ".py", ".rs", ".go") for a language.
 const char* harness_extension(HarnessLanguage lang);
 
-// Language from an Arena spec name ("c", "cpp"/"c++", "python"/"py",
-// "rust"/"rs", "go", "java"; case-insensitive). False if unknown.
+// Language from a testcase's name for it ("c", "cpp"/"c++", "python"/"py",
+// "rust"/"rs", "go"; case-insensitive). False if unknown.
 bool harness_language_from_name(const std::string& name, HarnessLanguage& out);
 
-// Reads an Arena testcase / spec file:
+// Reads a testcase file:
 //   {"language", "function_name"?, "code", "inputs": [{"name", "value", "type"?}]}
 // or, instead of "inputs", "example": "nums = [2,7,11,15], target = 9".
 // Missing fields keep `spec`'s values. On failure returns false with `error` set.
 bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& error);
+
+// Reads an answer: a testcase .json (as above), or a source file (.c, .cpp, .py,
+// .rs, .go) whose inputs may stand in a comment line: "// input: nums = [2,7], target = 9".
+// Keeps `spec`'s inputs when the file has none. False with `error` set on failure.
+bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error);
 
 // "nums = [2,7,11,15], target = 9" -> inputs (LeetCode example input syntax).
 std::vector<TestInput> parse_example_inputs(const std::string& text);

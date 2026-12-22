@@ -1,5 +1,5 @@
 {
- "source": "examples/queue_ring.go",
+ "source": "model/data/real_programs/queue_ring.go",
  "vars": {
   "buf": {
    "layout": "QUEUE",

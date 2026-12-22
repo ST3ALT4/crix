@@ -1,5 +1,5 @@
 {
- "source": "examples/nested.c",
+ "source": "model/data/real_programs/nested.c",
  "vars": {
   "pts": {
    "layout": "ARRAY",

@@ -12,9 +12,6 @@ enum class SourceLanguage {
   RUST,
   GO,
   PYTHON,
-  JAVA,
-  JAVASCRIPT,
-  TYPESCRIPT,
 };
 
 // Classifies a source file by its extension (case-sensitive, like compilers).

@@ -13,25 +13,17 @@ bool matches_dialog_filter(const std::string& name, FileDialogMode mode) {
   auto dot = name.rfind('.');
   if (dot == std::string::npos) return false;
   const std::string ext = crix::to_lower(name.substr(dot + 1));
-  if (mode == FileDialogMode::OPEN_SOURCE) {
-    return ext == "c" || ext == "cpp" || ext == "cc" || ext == "cxx" ||
-           ext == "h" || ext == "hpp" || ext == "rs" || ext == "go" || ext == "py";
-  }
-  if (mode == FileDialogMode::OPEN_ARENA_JSON || mode == FileDialogMode::SAVE_TRACE_JSON) {
-    return ext == "json";
-  }
-  return true;
+  if (ext == "json") return true;
+  return mode == FileDialogMode::OPEN_ANSWER &&
+         (ext == "c" || ext == "cpp" || ext == "cc" || ext == "cxx" || ext == "rs" || ext == "go" || ext == "py");
 }
 
 std::string default_dir_for_mode(FileDialogMode mode) {
   std::error_code ec;
   std::filesystem::path cwd = std::filesystem::current_path(ec);
   if (ec) return ".";
-  if (mode == FileDialogMode::OPEN_SOURCE) {
+  if (mode == FileDialogMode::OPEN_ANSWER) {
     std::filesystem::path p = cwd / "examples";
-    if (std::filesystem::is_directory(p, ec)) return p.lexically_normal().string();
-  } else if (mode == FileDialogMode::OPEN_ARENA_JSON) {
-    std::filesystem::path p = cwd / "tests" / "fixtures";
     if (std::filesystem::is_directory(p, ec)) return p.lexically_normal().string();
   }
   return cwd.lexically_normal().string();
@@ -80,20 +72,13 @@ void UIOverlay::refreshFileDialogEntries() {
 
 void UIOverlay::triggerNativeFileDialog(FileDialogMode mode) {
   if (!m_vkCtx) return;
-  if (mode == FileDialogMode::OPEN_SOURCE) {
+  if (mode == FileDialogMode::OPEN_ANSWER) {
     static const SDL_DialogFileFilter filters[] = {
-        {"Source Code (C, C++, Rust, Go, Python)", "c;cpp;cc;cxx;rs;go;py"},
+        {"LeetCode answer or testcase", "c;cpp;cc;cxx;rs;go;py;json"},
         {"All Files", "*"}
     };
-    m_vkCtx->showOpenFileDialog("open_source", filters, 2,
+    m_vkCtx->showOpenFileDialog("open_answer", filters, 2,
                                 m_fileDialog.current_dir.empty() ? "examples" : m_fileDialog.current_dir);
-  } else if (mode == FileDialogMode::OPEN_ARENA_JSON) {
-    static const SDL_DialogFileFilter filters[] = {
-        {"Arena Testcase JSON", "json"},
-        {"All Files", "*"}
-    };
-    m_vkCtx->showOpenFileDialog("arena_json", filters, 2,
-                                m_fileDialog.current_dir.empty() ? "tests/fixtures" : m_fileDialog.current_dir);
   } else {
     static const SDL_DialogFileFilter filters[] = {
         {"CRIX Trace JSON", "json"},
@@ -109,8 +94,8 @@ void UIOverlay::triggerNativeFileDialog(FileDialogMode mode) {
 void UIOverlay::openFileDialog(FileDialogMode mode) {
   if (m_fileDialog.open && m_fileDialog.mode == mode) return;
   m_fileDialog.mode = mode;
-  // The source picker remembers the last directory; other modes reset to their default.
-  if (mode != FileDialogMode::OPEN_SOURCE || m_fileDialog.current_dir.empty() ||
+  // The answer picker remembers the last directory; other modes reset to their default.
+  if (mode != FileDialogMode::OPEN_ANSWER || m_fileDialog.current_dir.empty() ||
       !std::filesystem::is_directory(m_fileDialog.current_dir)) {
     m_fileDialog.current_dir = default_dir_for_mode(mode);
   }
@@ -158,17 +143,12 @@ void UIOverlay::confirmFileDialogSelection(const std::string& pathStr) {
     m_fileDialog.error_msg = "File not found: " + p.string();
     return;
   }
-  if (m_fileDialog.mode == FileDialogMode::OPEN_SOURCE) {
-    m_requestedFileLoad = p.string();
-    m_mode = UIMode::EXPLORER;
-  } else if (m_fileDialog.mode == FileDialogMode::OPEN_ARENA_JSON) {
-    loadArenaJsonFile(p.string());
-  }
+  openAnswerFile(p.string());
   m_fileDialog.open = false;
   ImGui::CloseCurrentPopup();
 }
 
-// Up / Tests / CWD / All-files buttons and the editable directory field.
+// Up / Examples / CWD / All-files buttons and the editable directory field.
 void UIOverlay::renderFileDialogToolbar() {
   if (ImGui::SmallButton("Up (..)")) {
     std::filesystem::path parent = std::filesystem::path(m_fileDialog.current_dir).parent_path();
@@ -178,7 +158,7 @@ void UIOverlay::renderFileDialogToolbar() {
     }
   }
   ImGui::SameLine();
-  if (ImGui::SmallButton("Tests")) {
+  if (ImGui::SmallButton("Examples")) {
     m_fileDialog.current_dir = default_dir_for_mode(m_fileDialog.mode);
     m_fileDialog.needs_refresh = true;
   }
@@ -257,9 +237,7 @@ void UIOverlay::renderFileDialogModal() {
 
   const char* title = (m_fileDialog.mode == FileDialogMode::SAVE_TRACE_JSON)
                           ? "Export Execution Trace JSON###CRIXFileDialogModal"
-                      : (m_fileDialog.mode == FileDialogMode::OPEN_ARENA_JSON)
-                          ? "Open Arena Testcase JSON###CRIXFileDialogModal"
-                          : "Open Source File###CRIXFileDialogModal";
+                          : "Open Answer###CRIXFileDialogModal";
 
   if (!ImGui::BeginPopupModal(title, &m_fileDialog.open, ImGuiWindowFlags_NoCollapse)) {
     return;

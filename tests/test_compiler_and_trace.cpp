@@ -8,7 +8,6 @@ int run_compiler_and_trace_tests() {
 
   // DAP adapter detection
   assert(detect_dap_adapter("sol.py") == "debugpy");
-  assert(detect_dap_adapter("Main.java") == "java-debug");
   assert(detect_dap_adapter("sol.c") == "lldb-dap");
   assert(detect_dap_adapter("sol.cpp") == "lldb-dap");
   assert(detect_dap_adapter("sol.rs") == "lldb-dap");

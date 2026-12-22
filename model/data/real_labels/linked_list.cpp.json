@@ -1,5 +1,5 @@
 {
- "source": "examples/linked_list.cpp",
+ "source": "model/data/real_programs/linked_list.cpp",
  "vars": {
   "head": {
    "layout": "LINKED_LIST",

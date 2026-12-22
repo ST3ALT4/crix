@@ -1,5 +1,5 @@
 {
- "source": "examples/graph_dfs.c",
+ "source": "model/data/real_programs/graph_dfs.c",
  "vars": {
   "nodes": {
    "layout": "GRAPH",

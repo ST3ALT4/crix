@@ -20,9 +20,6 @@ SourceLanguage language_from_path(const std::string &path) {
   if (ext == "rs")                                                return SourceLanguage::RUST;
   if (ext == "go")                                                return SourceLanguage::GO;
   if (ext == "py")                                                return SourceLanguage::PYTHON;
-  if (ext == "java")                                              return SourceLanguage::JAVA;
-  if (ext == "js"  || ext == "jsx")                               return SourceLanguage::JAVASCRIPT;
-  if (ext == "ts"  || ext == "tsx")                               return SourceLanguage::TYPESCRIPT;
   return SourceLanguage::UNKNOWN;
 }
 
@@ -33,9 +30,6 @@ const char *lsp_language_id(SourceLanguage lang) {
     case SourceLanguage::RUST:       return "rust";
     case SourceLanguage::GO:         return "go";
     case SourceLanguage::PYTHON:     return "python";
-    case SourceLanguage::JAVA:       return "java";
-    case SourceLanguage::JAVASCRIPT: return "javascript";
-    case SourceLanguage::TYPESCRIPT: return "typescript";
     case SourceLanguage::UNKNOWN:    break;
   }
   return "plaintext";
@@ -46,8 +40,6 @@ const char *default_lsp_server(SourceLanguage lang) {
     case SourceLanguage::RUST:       return "rust-analyzer";
     case SourceLanguage::PYTHON:     return "pyright-langserver --stdio";
     case SourceLanguage::GO:         return "gopls";
-    case SourceLanguage::JAVASCRIPT:
-    case SourceLanguage::TYPESCRIPT: return "typescript-language-server --stdio";
     default:                         return "clangd";
   }
 }
@@ -56,7 +48,6 @@ std::string default_dap_adapter(SourceLanguage lang) {
   switch (lang) {
     case SourceLanguage::PYTHON: return "debugpy";
     case SourceLanguage::GO:     return command_exists("dlv") ? "dlv-dap" : "lldb-dap";
-    case SourceLanguage::JAVA:   return "java-debug";
     default:                     return "lldb-dap";
   }
 }

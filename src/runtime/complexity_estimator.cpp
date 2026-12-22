@@ -30,7 +30,9 @@ ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
     if (!step.function_name.empty()) {
       funcCallCounts[step.function_name]++;
     }
-    int depth = static_cast<int>(step.call_stack.size());
+    // How often the running function is on the stack: harness and system frames are no recursion.
+    const int depth = static_cast<int>(std::count_if(step.call_stack.begin(), step.call_stack.end(),
+                                                     [&](const StackFrameInfo &f) { return f.name == step.function_name; }));
     if (depth > maxRecursionDepth) maxRecursionDepth = depth;
 
     bool hasLeft = false, hasRight = false, hasMid = false;
@@ -72,6 +74,7 @@ ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
   // ── 2. Determine Primary Variable & Input Size n ─────────────────────────
   std::unordered_map<std::string, int> mutCount;
   std::unordered_map<std::string, int> maxElemCount;
+  std::unordered_set<std::string> gridVars;
 
   for (const auto &step : trace.steps) {
     for (const auto &am : step.delta.array_mutations) {
@@ -80,9 +83,15 @@ ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
     for (const auto &v : step.variables) {
       if (v.second.kind == ValueKind::ARRAY) {
         int ec = static_cast<int>(v.second.elements.size());
+        if (ec && v.second.elements[0].kind == ValueKind::ARRAY) gridVars.insert(v.first);
         auto it = maxElemCount.find(v.first);
         if (it == maxElemCount.end() || ec > it->second)
           maxElemCount[v.first] = ec;
+      } else if (v.first == primaryVarName) {   // a string is as long as its text
+        const std::string &raw = v.second.raw_value;
+        const size_t open = raw.find_first_of("\"'"), close = raw.find_last_of("\"'");
+        if (open != std::string::npos && close > open + 1)
+          maxElemCount[v.first] = std::max(maxElemCount[v.first], static_cast<int>(close - open - 1));
       }
     }
   }
@@ -129,7 +138,7 @@ ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
     hint.reasoning = "converging search window (left, right, mid)";
   }
   // Case B: Quicksort / Divide & Conquer (deep recursion with partitioning)
-  else if (maxRecursionDepth > 4 && (funcCallCounts.count("quicksort") ||
+  else if (maxRecursionDepth > 1 && (funcCallCounts.count("quicksort") ||
                                       funcCallCounts.count("partition") ||
                                       funcCallCounts.count("merge") ||
                                       funcCallCounts.count("mergesort"))) {
@@ -142,19 +151,21 @@ ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
     hint.reasoning = "nested iteration loops (re-initialized inner index)";
   }
   // Case D: Recursive call stack (e.g. factorial, DFS, tree traversal)
-  else if (maxRecursionDepth > 3) {
+  else if (maxRecursionDepth > 1) {
     cls = "O(n)";
-    hint.reasoning = "recursive invocation tree (max depth " + std::to_string(maxRecursionDepth) + ")";
+    hint.reasoning = "recursion (max depth " + std::to_string(maxRecursionDepth) + ")";
   }
-  // Case E: Array mutations / sorting heuristics
+  // Case E: a grid, cell by cell
+  else if (gridVars.count(target)) {
+    cls = "O(m\xc2\xb7n)"; // O(m·n)
+    hint.reasoning = "work over the cells of a grid";
+  }
+  // Case F: Array mutations / sorting heuristics
   else if (n > 1) {
     double ratio = static_cast<double>(M) / static_cast<double>(n);
     if (ratio > 2.5) {
       cls = "O(n\xc2\xb2)";
       hint.reasoning = "high swap/mutation density (ratio=" + std::to_string(static_cast<int>(ratio)) + ")";
-    } else if (ratio >= 1.0 || maxRecursionDepth > 3) {
-      cls = "O(n log n)";
-      hint.reasoning = "log-linear mutation density";
     } else if (ratio > 0.0) {
       cls = "O(n)";
       hint.reasoning = "linear mutation rate";
@@ -163,7 +174,7 @@ ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
       hint.reasoning = "linear traversal / scan";
     }
   }
-  // Case F: Pointer traversal (linked list)
+  // Case G: Pointer traversal (linked list)
   else if (!pointerAddrs.empty()) {
     cls = "O(n)";
     hint.reasoning = "pointer chain traversal (" + std::to_string(pointerAddrs.size()) + " nodes)";

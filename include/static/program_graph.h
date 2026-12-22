@@ -2,7 +2,7 @@
 #define CRIX_PROGRAM_GRAPH_H
 
 // A program's static symbol graph, built from the live language server that
-// crix already runs (no LSIF dump or indexer needed, so Arena snippets get one
+// crix already runs (no LSIF dump or indexer needed, so LeetCode answers get one
 // too). Same shape as model/bert/lsif_graph.py's Program, so the model sees the
 // same input in training (via crix-features) and at runtime:
 //

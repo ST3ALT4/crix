@@ -1,5 +1,5 @@
 #include "visualizer/ui_overlay.h"
-#include "visualizer/explorer_panels.h"
+#include "visualizer/viewer_panels.h"
 #include "visualizer/theme.h"
 #include <algorithm>
 #include <cmath>

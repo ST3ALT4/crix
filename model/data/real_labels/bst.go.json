@@ -1,5 +1,5 @@
 {
- "source": "examples/bst.go",
+ "source": "model/data/real_programs/bst.go",
  "vars": {
   "root": {
    "layout": "BINARY_TREE",

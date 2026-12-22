@@ -1,5 +1,5 @@
 {
- "source": "examples/nary_tree.py",
+ "source": "model/data/real_programs/nary_tree.py",
  "vars": {
   "root": {
    "layout": "NARY_TREE",

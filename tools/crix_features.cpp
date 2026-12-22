@@ -3,7 +3,7 @@
 // evaluation scripts in model/ read this output, so Python never
 // re-implements a feature.
 //
-// Usage: crix-features [options] (<source> | --arena=SPEC.json [--harness-out=PATH]) [-- args...]
+// Usage: crix-features [options] (<source> | --arena=SPEC.json [--harness-out=PATH])
 // One JSON object per sampled step:
 //   {"program", "lang", "step", "function", "depth", "vars": [{"name", ...}]}
 // --values      adds the step's "line" and, per variable, the debugger's
@@ -23,7 +23,7 @@
 // --model=DIR   also runs the model from DIR: a {"plan": {...}} line per
 //               function (per variable: layout, display, target name, primary
 //               score, and the raw logits), for parity checks and evaluation.
-// --arena=SPEC.json traces a LeetCode-style snippet through the Arena harness
+// --arena=SPEC.json traces a LeetCode-style snippet through the LeetCode harness
 //               (runtime/harness_generator.h) instead of a source file;
 //               "program" is then the harness, written to --harness-out=PATH
 //               when given (else a /tmp/crix_arena_* file).
@@ -113,7 +113,7 @@ std::string shape(const StepRecord &step, const RuntimeValue &v) {
 
 int usage() {
   std::cerr << "usage: crix-features [--max-steps=N] [--every=K] [--values] [--facts] [--program-graph] "
-               "[--plan-inputs] [--model=DIR] (<source> | --arena=SPEC.json [--harness-out=PATH]) [-- args...]\n";
+               "[--plan-inputs] [--model=DIR] (<source> | --arena=SPEC.json [--harness-out=PATH])\n";
   return 2;
 }
 
@@ -145,16 +145,13 @@ int main(int argc, char **argv) {
       arena_spec = a.substr(8);
     } else if (a.rfind("--harness-out=", 0) == 0) {
       harness_out = a.substr(14);
-    } else if (a == "--") {
-      for (int j = i + 1; j < argc; ++j) cfg.prog_args.push_back(argv[j]);
-      break;
     } else if (!a.empty() && a[0] != '-' && cfg.source_path.empty()) {
       cfg.source_path = a;
     } else {
       return usage();
     }
   }
-  if (!arena_spec.empty()) {   // a LeetCode-style snippet, wrapped exactly as the Arena does
+  if (!arena_spec.empty()) {   // a LeetCode-style snippet, wrapped exactly as crix does
     if (!cfg.source_path.empty()) return usage();
     HarnessSpec spec;
     std::string err;

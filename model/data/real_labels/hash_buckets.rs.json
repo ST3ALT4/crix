@@ -1,5 +1,5 @@
 {
- "source": "examples/hash_buckets.rs",
+ "source": "model/data/real_programs/hash_buckets.rs",
  "vars": {
   "buckets": {
    "layout": "MAP_SET",

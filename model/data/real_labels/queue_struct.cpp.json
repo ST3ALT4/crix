@@ -1,5 +1,5 @@
 {
- "source": "examples/queue_struct.cpp",
+ "source": "model/data/real_programs/queue_struct.cpp",
  "vars": {
   "q": {
    "layout": "QUEUE",

@@ -1,5 +1,5 @@
 {
- "source": "examples/pointer_swap.c",
+ "source": "model/data/real_programs/pointer_swap.c",
  "vars": {
   "x": {
    "layout": "SCALAR",

@@ -68,7 +68,6 @@ dap::ResponseOrError<T> await_response(dap::future<dap::ResponseOrError<T>> f) {
 namespace dap {
 struct CrixLaunchRequest : public LaunchRequest {
   string program;
-  array<string> args;
   string cwd;
   boolean stopOnEntry = false;
   optional<string> mode;  // dlv: "exec" to debug a prebuilt binary
@@ -81,7 +80,6 @@ DAP_IMPLEMENT_STRUCT_TYPEINFO_EXT(
     LaunchRequest,
     "launch",
     DAP_FIELD(program, "program"),
-    DAP_FIELD(args, "args"),
     DAP_FIELD(cwd, "cwd"),
     DAP_FIELD(stopOnEntry, "stopOnEntry"),
     DAP_FIELD(mode, "mode"),
@@ -962,7 +960,7 @@ static void wait_or_kill(pid_t pid, std::chrono::milliseconds grace) {
   waitpid(pid, nullptr, 0);
 }
 
-static bool is_arena_harness(const std::string &source_file) {
+static bool is_harness(const std::string &source_file) {
   std::ifstream f(source_file);
   std::stringstream text;
   text << f.rdbuf();
@@ -972,7 +970,6 @@ static bool is_arena_harness(const std::string &source_file) {
 RuntimeResult runtime_analyze_dap(
     const std::string &binary_path,
     const std::string &source_file,
-    const std::vector<std::string> &prog_args,
     const RuntimeConfig &config) {
   RuntimeResult result;
   result.trace.source_file = source_file.empty() ? binary_path : source_file;
@@ -1038,9 +1035,9 @@ RuntimeResult runtime_analyze_dap(
   session->bind(rw);
 
   DapEventState ev;
-  // A Python script runs from its first line; an Arena harness from its main():
+  // A Python script runs from its first line; a harness from its main():
   // module-level precomputation would use up the steps before the answer starts.
-  const std::string entry = is_go ? "main.main" : !is_python || is_arena_harness(source_file) ? "main" : "";
+  const std::string entry = is_go ? "main.main" : !is_python || is_harness(source_file) ? "main" : "";
   register_event_handlers(session.get(), ev, entry);
 
   // Initialize
@@ -1061,7 +1058,6 @@ RuntimeResult runtime_analyze_dap(
   // Launch
   dap::CrixLaunchRequest launch_req;
   launch_req.program = binary_path;
-  launch_req.args = prog_args;
   // An empty "cwd" makes debugpy fail to spawn its launcher; send the real one.
   if (char *cwd = getcwd(nullptr, 0)) {
     launch_req.cwd = cwd;
@@ -1140,7 +1136,7 @@ RuntimeResult runtime_analyze_dap(
       continue;
     }
 
-    // Arena harness helpers (crix_h_list, crix_h_tree, ...) build inputs; never record them,
+    // Harness helpers (crix_h_list, crix_h_tree, ...) build inputs; never record them,
     // nor what they call (node constructors): step out until no helper is on the stack.
     const bool in_helper = std::any_of(st_res.response.stackFrames.begin(), st_res.response.stackFrames.end(),
                                        [](const dap::StackFrame &f) { return f.name.find("crix_h_") != std::string::npos; });

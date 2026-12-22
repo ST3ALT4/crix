@@ -1,8 +1,8 @@
 # CRIX — Code Runtime & Input eXplorer
 
-A multi-language visual code-execution and data-structure explorer built for **students and learners** to **see how code runs**, step by step.
+**See how your LeetCode answer runs**, step by step.
 
-Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C, C++, Python, Rust, Go). It combines **LSP symbol analysis**, **DAP step-by-step debugging**, and **name-free topology inference** to render an interactive **Vulkan + ImGui** visualization or output **headless JSON/table** traces.
+Paste an answer (C, C++, Python, Rust or Go) and its example input. CRIX combines a **live language-server program graph**, **DAP step-by-step debugging**, and a **learned render-plan model** to render an interactive **Vulkan + ImGui** visualization or output **headless JSON/table** traces.
 
 > For a guided map of the codebase and data flow, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -12,9 +12,8 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 
 | Mode | Command | Description |
 |------|---------|-------------|
-| **Explorer** *(default GUI)* | `./build/crix <file>` | Clean Vulkan + ImGui visualizer with synchronized animations, textbook diagrams, code/vars inspector, Variables Island, and adaptive playback. |
-| **Arena** *(LeetCode-style GUI)* | `Arena (LeetCode Mode)` tab in the GUI | Paste a function or `class Solution`, provide testcase JSON inputs, and step-visualize execution with an auto-generated harness. |
-| **Headless** *(CLI / CI)* | `./build/crix --headless <file>` | Runs analysis and tracing without a window. Outputs a summary table, summary JSON (`--format=json`), or full step-by-step trace (`--out=<path.json>`). |
+| **Window** | `./build/crix [answer]` | **Answer** tab: paste a function or `class Solution` with its example input and press Run. **Visualizer** tab: the animated diagrams, code/vars inspector, Variables Island and adaptive playback. |
+| **Headless** *(CLI / CI)* | `./build/crix --headless <answer>` | Traces the answer without a window. Outputs a summary table, summary JSON (`--format=json`), or full step-by-step trace (`--out=<path.json>`). |
 
 ---
 
@@ -33,27 +32,29 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 
 ---
 
-## Keyboard Shortcuts (Explorer)
+## Keyboard Shortcuts
 
 | Shortcut | Action |
 |----------|--------|
+| `Ctrl+Enter` | Run (Answer tab) |
+| `E` | Edit the answer |
 | `Space` | Play / Pause |
 | `L` / `J` | Step Forward / Step Backward |
 | `R` | Restart from step 1 |
 | `F` | Fit & re-enable Auto-Fit camera |
 | `I` | Toggle Inspector drawer (`Code` / `Vars` / `Stack` / `Stdout`) |
 | `D` | Toggle comfortable / compact density |
-| `Ctrl+O` / `Ctrl+S` | Open source file / Export trace JSON |
+| `Ctrl+O` / `Ctrl+S` | Open answer / Export trace JSON |
 | `Ctrl+K` | Open Command Palette |
 
 ---
 
 ## How It Works
 
-1. **Static Analysis (LSP):** Auto-detects the language server (`clangd`, `rust-analyzer`, `pyright`, `gopls`) to extract scopes, symbols, and types.
-2. **Compilation / Harness:** Compiles source files with debug symbols, or wraps isolated Arena functions/classes with testcase inputs.
-3. **Execution Tracing (DAP):** Steps through execution via `cppdap` + `lldb-dap`, capturing call stacks, scopes, stdout, pointer/value mutations, and optional `MidRunOverride` edits.
-4. **Topology Inference:** Classifies data structures (lists, trees, graphs, arrays, stacks, queues, etc.) and variable roles from runtime pointer graphs and mutation behavior—without relying on variable or field names.
+1. **Harness:** Wraps the answer in a small program that builds the example input (arrays, linked lists, trees) and calls the function whose parameters match it.
+2. **Program graph (LSP):** Auto-detects the language server (`clangd`, `rust-analyzer`, `pyright`, `gopls`) and records every symbol, its declared type and all its occurrences.
+3. **Execution Tracing (DAP):** Steps through execution via `cppdap` + `lldb-dap`, capturing call stacks, scopes, stdout, pointer/value mutations, and optional `MidRunOverride` edits. Only the answer's own steps are shown, not the harness's.
+4. **Render plan:** A small ONNX model reads the program graph and each step's values and facts — never variable names — and decides what to draw: which variables are structures and in which layout (array, grid, list, tree, heap, graph, stack, queue, map), which are cursors, range bounds or node pointers into them, which are watched, and which are hidden. No model, no run: there is no rule-based fallback.
 5. **Rendering:** Evaluates layouts in `AnimationEngine` and renders SDF nodes/edges via Vulkan (`shaders/*.slang`) + crisp text/UI via ImGui.
 
 ---
@@ -65,7 +66,8 @@ Feed CRIX a source file (C, C++, Rust, Go) or a LeetCode-style function/class (C
 - **Compiler & Toolchains:** `clang` / `clang++` (C++17), optional `rustc`, `go`, `python3`
 - **LSP & DAP:** `clangd`, `lldb-dap`, `cppdap`, `jsoncpp` (optional: `rust-analyzer`, `pyright`, `gopls`)
 - **Graphics & UI:** `vulkan` (`vulkan-headers`, `vulkan-icd-loader`), `sdl3`, `imgui`, `slangc` (shaders are compiled into `build/shaders/` at build time)
-- **Model scripts (optional):** Python 3 with the deps in `pyproject.toml` (`torch`, `numpy`, `onnx`/`onnxscript`, `onnxruntime`); not needed at runtime — inference is built into the C++ binary
+- **Render-plan model runtime (required):** `onnxruntime` (C/C++ library); the model (`plan.json`, `function.onnx` and, for Trace-BERT, `program.onnx`) is looked up in `$CRIX_MODEL_DIR`, `<exe>/../models/plan`, then `./models/plan`
+- **Model scripts (optional):** Python 3 with the deps in `pyproject.toml` (`torch`, `numpy`, `onnx`/`onnxscript`, `onnxruntime`), only needed to train or export models
 
 ### Compile
 
@@ -83,47 +85,52 @@ cmake --build build -j$(nproc)
 ```bash
 ./build/crix [--headless] [--format=<table|json>]
              [--out=<path.json>] [--max-steps=<N>] [--adapter=<path>]
-             [--lsp-server=<cmd>] [-v|--verbose] [-V|--version] [-h|--help]
-             [file] [-- args...]
+             [--lsp-server=<cmd>] [--model=<dir>] [-v|--verbose] [-V|--version] [-h|--help]
+             [--input=<text>] [--function=<name>]
+             [answer]
 ```
 
 ### Common Options
 
 | Flag | Default | Description |
 |------|---------|-------------|
+| `--input=<text>` | the file's | Example input as on LeetCode: `"nums = [2,7,11,15], target = 9"` |
+| `--function=<name>` | matched | Function to call (default: the one whose parameters match the input) |
 | `--headless` | off | Run without opening the GUI window |
 | `--format=<table\|json>` | `table` | Headless output format (`json` implies `--headless`) |
 | `--out=<path.json>` | — | Export full step-by-step trace JSON |
 | `--max-steps=<N>` | `1000` | Maximum DAP steps to record |
 | `--adapter=<path>` | auto | Path to DAP adapter binary |
 | `--lsp-server=<cmd>` | auto | Override auto-detected LSP server |
+| `--model=<dir>` | auto | Render-plan model directory (runs are refused without a model) |
 | `-v`, `--verbose` | off | Print LSP, DAP, and model diagnostics |
+
+Environment: `CRIX_MODEL_DIR` (model directory), `CRIX_ADAPTER_MAX_MB` (default 3072: a trace stops if the debug adapter uses more memory than this; debug adapters and language servers are also killed when crix exits).
 
 ---
 
 ## Examples
 
+An answer file is the code as you would submit it. Its input may stand in a comment line, `// input: ...` (`# input: ...` in Python); `--input` replaces it. A testcase JSON (`language`, `code`, `example`, optional `function_name`) works too.
+
 ```bash
-# Interactive visualizer (Explorer mode; switch to the Arena tab for LeetCode-style snippets)
-./build/crix examples/bubble_sort.c
-./build/crix examples/binary_search.c
-./build/crix examples/binary_tree.cpp
+./build/crix                                   # start with Two Sum in the editor
+./build/crix examples/reverse_list.cpp
+./build/crix examples/two_sum.c --input="nums = [3,2,4], target = 6"
 
 # Headless summary table & JSON
-./build/crix --headless examples/binary_tree.c
-./build/crix --format=json examples/binary_tree.cpp
+./build/crix --headless examples/max_depth.py
+./build/crix --format=json examples/unique_paths.cpp
 
 # Export full step-by-step trace
-./build/crix --headless --out=/tmp/bt_trace.json examples/binary_tree.c
+./build/crix --headless --out=/tmp/trace.json examples/invert_tree.go
 ```
 
 ---
 
 ## Tests
 
-Sample programs live in `examples/`; Arena testcase fixtures live in `tests/fixtures/`.
-
-Run the unit test binary (`harness_gen`, `topology_inferrer`, `compiler_and_trace`, and `anim_engine`) via CTest or directly:
+Run the unit test binary (`harness_gen`, `compiler_and_trace`, `anim_engine`, `fact_extractor`, `program_graph`, `plan_model`, `tracing`) via CTest or directly:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -131,7 +138,3 @@ ctest --test-dir build --output-on-failure
 ```
 
 ---
-
-## Known Issues
-
-- **Role classifier never emits `PRIMARY_ROOT` / `INDEX_CURSOR` from its explicit markers.** `classify_role_cpp()` in `src/runtime/topology_inferrer.cpp` looks for `is_root:1` / `is_cursor:1`, but `serialize_role_features()` never emits those tokens, so those branches are dead and roles fall through to the later heuristics. Tracked as a follow-up; fixing it will change primary-variable selection.

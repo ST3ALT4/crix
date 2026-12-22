@@ -5,7 +5,8 @@
 #include "visualizer/anim_engine.h"
 #include "visualizer/scene_renderer.h"
 #include "visualizer/trace_visual_adapter.h"
-#include "model/plan_model.h"
+#include "model/render_plan.h"
+#include "static/program_graph.h"
 #include "visualizer/vk_context.h"
 #include "runtime/harness_generator.h"
 #include <vulkan/vulkan.hpp>
@@ -14,17 +15,17 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 struct ImFont;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// UI Sub-Modes
+// Tabs
 // ─────────────────────────────────────────────────────────────────────────────
-enum class UIMode { EXPLORER, ARENA };
-enum class FileDialogMode { OPEN_SOURCE, OPEN_ARENA_JSON, SAVE_TRACE_JSON };
+enum class UIMode { ANSWER, VISUALIZER };
+enum class FileDialogMode { OPEN_ANSWER, SAVE_TRACE_JSON };
 
 struct FileDialogEntry {
   std::string name;
@@ -36,7 +37,7 @@ struct FileDialogState {
   bool open = false;
   bool needs_refresh = false;
   bool show_all_files = false;
-  FileDialogMode mode = FileDialogMode::OPEN_SOURCE;
+  FileDialogMode mode = FileDialogMode::OPEN_ANSWER;
   std::string current_dir;
   char dir_buf[512] = {};
   char file_buf[256] = {};
@@ -46,7 +47,7 @@ struct FileDialogState {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Playback State (Explorer mode)
+// Playback State (Visualizer tab)
 // ─────────────────────────────────────────────────────────────────────────────
 struct UIPlaybackState {
   size_t current_step = 0;
@@ -75,23 +76,14 @@ struct UIPlaybackState {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Arena State (Arena mode)
+// The answer being edited (Answer tab)
 // ─────────────────────────────────────────────────────────────────────────────
-struct ArenaInputRow {
-  char name[64]  = {};
-  char type[64]  = {};
-  char value[256] = {};
-};
-
-struct ArenaState {
-  char code_buf[65536]       = {};
-  char func_name[128]        = {};      // empty = match the entry function to the inputs
-  char testcase_path[512]    = {};
-  int  language_idx          = 0; // 0=C,1=C++,2=Python,3=Rust,4=Go
-  std::vector<ArenaInputRow> inputs;
-  std::string status_msg     = "Ready — paste your function and fill in test inputs.";
-  std::atomic<bool> has_trace{false};
-  std::atomic<bool> running{false};
+struct AnswerState {
+  char   code_buf[65536]  = {};
+  char   input_buf[16384] = {};   // "nums = [2,7,11,15], target = 9"
+  char   func_name[128]   = {};   // empty = match the entry function to the input
+  int    language_idx     = 1;    // HarnessLanguage
+  size_t code_len         = 0;    // length after the last edit, to notice a paste
 };
 
 struct MidRunEditRequest {
@@ -113,9 +105,10 @@ std::vector<PrebakedStep> prebake_steps(const TracePipelineResult& res);
 
 struct PendingLoadResult {
   ExecutionTrace trace;
-  std::string    sourcePath;
-  std::string    lspStatus;
-  std::string    dapStatus;
+  std::string    sourcePath;      // the harness that was traced
+  std::string    entryFunction;   // the answer's function it calls
+  size_t         firstStep = 0;   // steps cut before the answer
+  ProgramGraph   graph;           // reused when the run is repeated with an edited value
   std::vector<PrebakedStep> prebakedSteps;
 };
 
@@ -142,40 +135,42 @@ public:
   UIOverlay(SDL_Window* window, vk::Instance instance,
             vk::PhysicalDevice physicalDevice, vk::Device device,
             uint32_t queueFamily, vk::Queue queue,
-            vk::RenderPass renderPass, uint32_t imageCount,
-            const std::string& sourceFilePath);
+            vk::RenderPass renderPass, uint32_t imageCount);
   ~UIOverlay();
 
   void attachPlatform(VulkanContext* vkCtx, SceneRenderer* renderer) {
     m_vkCtx = vkCtx;
     m_renderer = renderer;
   }
-  // The render-plan model every run uses; runs are refused without one.
-  void setPlanModel(const PlanModel* model) { m_model = model; }
 
   void newFrame();
   void renderUI(ExecutionTrace& trace, UIPlaybackState& state);
   void drawFrame(vk::CommandBuffer cmd);
   bool handleEscape();
 
-  // Thread-safe status & trace submission (Explorer async loader & Arena)
-  // Explorer background-load flag (shared by the async loader and the UI).
-  bool tryBeginExplorerLoad() { return !m_explorerLoading.exchange(true); }
-  void endExplorerLoad() { m_explorerLoading.store(false); }
-  bool isExplorerLoading() const { return m_explorerLoading.load(); }
-  void setLoadStatus(const std::string& lspStat, const std::string& dapStat);
-  void submitPendingTrace(ExecutionTrace trace, const std::string& sourcePath,
-                          const std::string& lspStat,
-                          const std::string& dapStat,
-                          std::vector<PrebakedStep> prebakedSteps = {});
+  // The running flag, status text and finished trace are set by the runner's
+  // thread (VisualizerApp::launch) and read by the UI.
+  bool tryBeginRun() { return !m_running.exchange(true); }
+  void endRun() { m_running.store(false); }
+  bool isRunning() const { return m_running.load(); }
+  void setRunStatus(const std::string& text);
+  std::string runStatus();
+  void failRun(const std::string& text);   // shown on the Answer tab
+  void submitPendingTrace(PendingLoadResult loaded);
 
   bool hasPendingTrace() const { return m_pendingTraceReady.load(); }
   PendingLoadResult takePendingLoad();
   void applyLoadedMetadata(PendingLoadResult& loaded);
-  std::string consumeRequestedFileLoad();
+
+  // Requests of the UI, picked up once per frame by VisualizerApp.
+  std::optional<HarnessSpec> consumeRequestedRun();
   std::string consumeRequestedSavePath();
   MidRunEditRequest consumeRequestedMidRunEdit();
-  bool loadArenaJsonFile(const std::string& filepath);
+
+  void setAnswer(const HarnessSpec& answer);
+  void loadDemoAnswer();
+  bool openAnswerFile(const std::string& path);
+  void requestRun();
 
   void toggleDensity() {
     m_density = (m_density == DensityMode::COMPACT)
@@ -205,8 +200,8 @@ private:
   // ── Mode tab bar ─────────────────────────────────────────────────────────
   void renderModeTabBar();
 
-  // ── Explorer sub-mode ────────────────────────────────────────────────────
-  void renderExplorerUI(ExecutionTrace& trace, UIPlaybackState& state);
+  // ── Visualizer tab ────────────────────────────────────────────────────
+  void renderVisualizerUI(ExecutionTrace& trace, UIPlaybackState& state);
   void renderTopControlBar(const StepRecord& step, const ExecutionTrace& trace,
                            UIPlaybackState& state);
   void renderAnimationCanvasPane(const ExecutionTrace& trace,
@@ -231,11 +226,10 @@ private:
                                                                const ExecutionTrace& trace,
                                                                size_t stepIdx);
 
-  // ── Arena sub-mode ───────────────────────────────────────────────────────
-  void renderArenaUI();
-  void renderArenaEditorPane(float width, float height);
-  void renderArenaInputPane(float width, float height);
-  void runArena();
+  // ── Answer tab ───────────────────────────────────────────────────────────
+  void renderAnswerUI();
+  void renderAnswerEditorPane(float width, float height);
+  void renderAnswerInputPane(float width, float height);
 
   // ── State ────────────────────────────────────────────────────────────────
   SDL_Window*        m_window   = nullptr;
@@ -247,20 +241,20 @@ private:
   ImFont* m_monoFont      = nullptr;
   ImFont* m_monoFontSmall = nullptr;
 
-  UIMode                   m_mode = UIMode::EXPLORER;
-  std::string              m_sourcePath;
+  UIMode                   m_mode = UIMode::ANSWER;
+  UIMode                   m_shownMode = UIMode::ANSWER;   // the tab drawn last frame
   std::vector<std::string> m_sourceLines;
-  std::string              m_requestedFileLoad;
+  std::optional<HarnessSpec> m_requestedRun;
   std::string              m_requestedSavePath;
   FileDialogState          m_fileDialog;
 
   // Status
   std::mutex        m_statusMutex;
-  std::atomic<bool> m_explorerLoading{false};
-  std::string       m_lspStatus = "standby";
-  std::string       m_dapStatus = "standby";
+  std::atomic<bool> m_running{false};
+  std::atomic<bool> m_runFailed{false};
+  std::string       m_runStatus;
 
-  // Explorer chrome
+  // Visualizer chrome
   bool        m_inspectorOpen      = true;
   bool        m_commandPaletteOpen = false;
   char        m_commandFilter[128] = {};
@@ -278,11 +272,10 @@ private:
   uint64_t    m_traceGeneration = 1;
   SceneCache  m_cache;
   std::vector<PrebakedStep> m_prebakedSteps;
-  const PlanModel* m_model = nullptr;
   std::vector<DataStructureCandidate> m_candidateScratch; // when no prebaked step exists
 
-  // Arena state & pending trace handoff
-  ArenaState                         m_arena;
+  // The edited answer & pending trace handoff
+  AnswerState                        m_answer;
   std::mutex                         m_pendingMutex;
   std::unique_ptr<PendingLoadResult> m_pendingLoad;
   std::atomic<bool>                  m_pendingTraceReady{false};

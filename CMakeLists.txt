@@ -195,11 +195,11 @@ add_executable(crix
     src/visualizer/scene_renderer.cpp
     src/visualizer/visualizer_app.cpp
     src/visualizer/ui_overlay.cpp
-    src/visualizer/ui_overlay_explorer.cpp
-    src/visualizer/explorer_inspector.cpp
-    src/visualizer/explorer_media_dock.cpp
+    src/visualizer/ui_overlay_viewer.cpp
+    src/visualizer/viewer_inspector.cpp
+    src/visualizer/viewer_media_dock.cpp
     src/visualizer/ui_overlay_file_dialog.cpp
-    src/visualizer/ui_overlay_arena.cpp
+    src/visualizer/ui_overlay_answer.cpp
 )
 add_dependencies(crix crix_shaders)
 target_compile_options(crix PRIVATE -Wall -Wextra)

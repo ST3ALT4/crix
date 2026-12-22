@@ -1,5 +1,5 @@
 {
- "source": "examples/hello.c",
+ "source": "model/data/real_programs/hello.c",
  "vars": {
   "result": {
    "layout": "SCALAR",

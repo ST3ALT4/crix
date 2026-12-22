@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""LeetCode answers -> Arena runs: the training programs, traced exactly as a crix user's Arena run.
+"""LeetCode answers -> harness runs: the training programs, traced exactly as a crix user's Arena run.
 
 For each (problem, language, solution) of data/{train,test}.jsonl (fetch_leetcode.py):
-  1. the problem's first example input line ("nums = [2,7,11,15], target = 9") + the answer -> an Arena spec
-  2. `crix-features --arena=SPEC --harness-out=SRC --plan-inputs --values` wraps it in the Arena
+  1. the problem's first example input line ("nums = [2,7,11,15], target = 9") + the answer -> a testcase
+  2. `crix-features --arena=SPEC --harness-out=SRC --plan-inputs --values` wraps it in the harness
      harness (src/runtime/harness_generator.cpp), traces it and dumps every model input
   3. a label stub for autolabel.py, whose trace cache is the features dir (nothing is traced twice)
 

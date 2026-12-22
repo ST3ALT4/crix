@@ -1,6 +1,6 @@
 #include "visualizer/ui_overlay.h"
 #include "common/value_utils.h"
-#include "visualizer/explorer_panels.h"
+#include "visualizer/viewer_panels.h"
 #include "visualizer/trace_visual_adapter.h"
 #include "visualizer/theme.h"
 #include <imgui.h>
@@ -60,7 +60,7 @@ struct UIOverlay::CommandAction {
 std::vector<UIOverlay::CommandAction>
 UIOverlay::buildCommands(const ExecutionTrace& trace, UIPlaybackState& state) {
   std::vector<CommandAction> a;
-  a.push_back({"File", "Open Source File...", "Ctrl+O", [this] { openFileDialog(FileDialogMode::OPEN_SOURCE); }, ImGuiKey_O, true});
+  a.push_back({"File", "Open Answer...", "Ctrl+O", [this] { openFileDialog(FileDialogMode::OPEN_ANSWER); }, ImGuiKey_O, true});
   if (!trace.steps.empty()) {
     a.push_back({"File", "Export Trace JSON...", "Ctrl+S", [this] { openFileDialog(FileDialogMode::SAVE_TRACE_JSON); }, ImGuiKey_S, true});
   }
@@ -73,7 +73,7 @@ UIOverlay::buildCommands(const ExecutionTrace& trace, UIPlaybackState& state) {
   a.push_back({"View", m_inspectorOpen ? "Close Inspector" : "Open Inspector", "I",
                [this] { m_inspectorOpen = !m_inspectorOpen; }, ImGuiKey_I});
   a.push_back({"View", "Toggle Density", "D", [this] { toggleDensity(); }, ImGuiKey_D});
-  a.push_back({"Mode", "Switch to Arena", "", [this] { m_mode = UIMode::ARENA; }});
+  a.push_back({"Mode", "Edit Answer", "E", [this] { m_mode = UIMode::ANSWER; }, ImGuiKey_E});
   return a;
 }
 
@@ -90,7 +90,7 @@ void UIOverlay::closeCommandPalette() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Explorer: Top Control Bar
+// Visualizer: Top Control Bar
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderTopControlBar(const StepRecord& step, const ExecutionTrace& trace,
                                     UIPlaybackState& state) {
@@ -103,16 +103,12 @@ void UIOverlay::renderTopControlBar(const StepRecord& step, const ExecutionTrace
   ImGui::PopStyleColor();
   ImGui::SameLine();
 
-  if (ImGui::SmallButton("Open...")) openFileDialog(FileDialogMode::OPEN_SOURCE);
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open source file (Ctrl+O)");
+  if (ImGui::SmallButton("Edit answer")) m_mode = UIMode::ANSWER;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the code and its input (E)");
   ImGui::SameLine();
 
-  std::string fileName = m_sourcePath.empty() ? "(no file)" : crix::path_basename(m_sourcePath);
-
   if (m_monoFont) ImGui::PushFont(m_monoFont);
-  ImGui::Text("%s", fileName.c_str());
   if (!step.function_name.empty()) {
-    ImGui::SameLine(); ImGui::TextDisabled(":"); ImGui::SameLine();
     ImGui::TextColored(theme::Accent, "%s()", step.function_name.c_str());
     ImGui::SameLine(); ImGui::TextDisabled("Ln %d", step.line);
   }
@@ -171,7 +167,7 @@ void UIOverlay::renderTopControlBar(const StepRecord& step, const ExecutionTrace
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Explorer: Animation Canvas Pane
+// Visualizer: Animation Canvas Pane
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderAnimationCanvasPane(const ExecutionTrace& trace,
                                           UIPlaybackState& state,
@@ -233,40 +229,16 @@ void UIOverlay::renderCanvasWelcomeCard(ImVec2 sz) {
                              std::max(24.0f, (sz.y - 210.0f) * 0.5f)));
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.125f, 0.138f, 0.165f, 0.92f));
   ImGui::BeginChild("WelcomeCard", ImVec2(420.0f, 210.0f), true);
-  if (m_explorerLoading.load()) {
-    std::string lspStat, dapStat;
-    {
-      std::lock_guard<std::mutex> lk(m_statusMutex);
-      lspStat = m_lspStatus;
-      dapStat = m_dapStatus;
-    }
-    ImGui::TextColored(theme::Accent, "CRIX — Analyzing Source...");
-    ImGui::Separator();
-    ImGui::Spacing();
-    ImGui::TextWrapped("Running LSP symbol analysis, compiling with debug symbols, and capturing DAP execution trace...");
-    ImGui::Spacing();
-    ImGui::TextDisabled("LSP: %s  |  DAP: %s", lspStat.c_str(), dapStat.c_str());
+  const bool running = isRunning();
+  ImGui::TextColored(theme::Accent, running ? "Running your answer..." : "Nothing to show yet");
+  ImGui::Separator();
+  ImGui::Spacing();
+  if (running) {
+    ImGui::TextWrapped("%s", runStatus().c_str());
   } else {
-    ImGui::TextColored(theme::Accent, "CRIX Visual Runtime Explorer");
-    ImGui::Separator();
+    ImGui::TextWrapped("Paste a LeetCode answer in C, C++, Python, Rust or Go with an example input, and run it to see it step by step.");
     ImGui::Spacing();
-    ImGui::TextWrapped("Open any C, C++, Rust, Go, or Python file to trace execution with LSP + DAP and render live data structures via Vulkan Slang shaders.");
-    ImGui::Spacing();
-
-    if (ImGui::Button("Open Source File... [Ctrl+O]", ImVec2(-FLT_MIN, 30.0f))) {
-      openFileDialog(FileDialogMode::OPEN_SOURCE);
-    }
-    if (ImGui::Button("Switch to LeetCode Arena Mode", ImVec2(-FLT_MIN, 28.0f))) {
-      m_mode = UIMode::ARENA;
-    }
-    ImGui::Spacing();
-    ImGui::TextDisabled("Quick Samples:");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Binary Tree (C++)")) m_requestedFileLoad = "examples/binary_tree.cpp";
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Bubble Sort")) m_requestedFileLoad = "examples/bubble_sort.c";
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Two Sum")) m_requestedFileLoad = "examples/lc_two_sum.c";
+    if (ImGui::Button("Go to the answer", ImVec2(-FLT_MIN, 30.0f))) m_mode = UIMode::ANSWER;
   }
   ImGui::EndChild();
   ImGui::PopStyleColor();
@@ -521,7 +493,7 @@ void UIOverlay::renderCanvasCameraHud(ImVec2 origin, ImVec2 sz) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Explorer: Tabbed Inspector Drawer
+// Visualizer: Tabbed Inspector Drawer
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderInspectorDrawer(const StepRecord& step, float width, float height) {
   ImGui::BeginChild("InspectorDrawer", ImVec2(width, height), true);
@@ -543,7 +515,7 @@ void UIOverlay::renderInspectorDrawer(const StepRecord& step, float width, float
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Explorer: Bottom Playback Media Dock
+// Visualizer: Bottom Playback Media Dock
 // ─────────────────────────────────────────────────────────────────────────────
 void UIOverlay::renderCommandPalette(const StepRecord& step, const ExecutionTrace& trace,
                                      UIPlaybackState& state) {
@@ -601,7 +573,7 @@ void UIOverlay::renderCommandPalette(const StepRecord& step, const ExecutionTrac
   ImGui::EndPopup();
 }
 
-void UIOverlay::renderExplorerUI(ExecutionTrace& trace, UIPlaybackState& state) {
+void UIOverlay::renderVisualizerUI(ExecutionTrace& trace, UIPlaybackState& state) {
   state.total_steps = trace.steps.size();
 
   m_cumulativeStdout.clear();

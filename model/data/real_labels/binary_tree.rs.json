@@ -1,5 +1,5 @@
 {
- "source": "examples/binary_tree.rs",
+ "source": "model/data/real_programs/binary_tree.rs",
  "vars": {
   "root": {
    "layout": "BINARY_TREE",

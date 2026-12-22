@@ -1,5 +1,5 @@
 {
- "source": "examples/obfuscated_structures.c",
+ "source": "model/data/real_programs/obfuscated_structures.c",
  "vars": {
   "first": {
    "layout": "LINKED_LIST",

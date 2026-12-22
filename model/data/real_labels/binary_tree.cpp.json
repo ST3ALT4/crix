@@ -1,5 +1,5 @@
 {
- "source": "examples/binary_tree.cpp",
+ "source": "model/data/real_programs/binary_tree.cpp",
  "vars": {
   "root": {
    "layout": "BINARY_TREE",
