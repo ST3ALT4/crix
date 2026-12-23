@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { extentOf, layoutCells } from "../src/layout";
+import { markCells, extentOf, layoutCells } from "../src/layout";
 import { stepDuration } from "../src/playback";
-import type { Scene, Step } from "../src/protocol";
+import type { Scene } from "../src/protocol";
 
 const scene = (n: number, more: Partial<Scene> = {}): Scene => ({
   title: "nums", type: "int[]", layout: "ARRAY", pointers: [],
@@ -43,13 +43,16 @@ test("compared cells are joined only in the same row", () => {
   expect(lay(scene(4, { compare: [0, 7] })).arc).toBeNull();
 });
 
-test("writes play slower than steps that change nothing", () => {
-  const step = (more: Partial<Step>): Step => ({
-    line: 1, function: "f", narration: "", scenes: [], watches: [], vars: [], stack: ["f"], ...more,
-  });
-  const quiet = step({});
-  const write = step({ scenes: [scene(1, { cells: [{ label: "[0]", value: "1", changed: true }] })] });
-  const steps = [quiet, write];
-  expect(stepDuration(steps, 1, 1)).toBeGreaterThan(stepDuration(steps, 0, 1));
-  expect(stepDuration(steps, 1, 2)).toBe(stepDuration(steps, 1, 1) / 2);
+test("long sentences stay longer; speed divides", () => {
+  expect(stepDuration("Go to the left child of 3: node 9.", 1)).toBeGreaterThan(stepDuration("best is 0.", 1));
+  expect(stepDuration("x", 2)).toBe(stepDuration("x", 1) / 2);
+});
+
+test("table entries are compared by key, queue items by value", () => {
+  const of = (layout: string, values: string[]): Scene =>
+    ({ title: "m", type: "", layout, cells: values.map((value) => ({ label: "", value, changed: true, prev: "?" })), pointers: [] });
+  const table = markCells(of("MAP_SET", ["'b': 1", "'c': 1", "'e': 2"]), of("MAP_SET", ["'c': 1", "'e': 1"]));
+  expect(table.map((c) => [!!c.changed, c.prev])).toEqual([[true, undefined], [false, undefined], [true, "1"]]);
+  const queue = markCells(of("QUEUE", ["2", "3"]), of("QUEUE", ["1", "2"]));
+  expect(queue.map((c) => !!c.changed)).toEqual([false, true]);
 });

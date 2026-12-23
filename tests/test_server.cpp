@@ -46,6 +46,66 @@ int run_server_tests() {
     CHECK(answer_line_offset("class Solution:\n    def f(self):\n        pass\n", "def f(self):\n    pass\n") == 1);
     CHECK(answer_line_offset("int main() {}\n", "int f();\n") == -1);
   }
+  {   // a grid's row and column come from the code, not from the debugger's order; Rust chars are cleaned
+    HarnessSpec a;
+    a.function_body = "def sink(r, c):\n    grid[r + 1][c] = 0\n";
+    TracePipelineResult res;
+    res.entry_function = "sink";
+    auto prim = [](const std::string &v) {
+      RuntimeValue r;
+      r.raw_value = v;
+      return r;
+    };
+    RuntimeValue row, grid;
+    row.kind = grid.kind = ValueKind::ARRAY;
+    row.elements = {prim("0"), prim("U+0029 U+0029 U')'"), prim("0")};
+    grid.elements = {row, row};
+    StepRecord s;
+    s.function_name = "sink";
+    s.call_stack.resize(1);
+    s.call_stack[0].name = "sink";
+    s.variables = {{"c", prim("2")}, {"grid", grid}, {"r", prim("1")}};
+    res.trace.steps = {s};
+    RenderPlan p;
+    p.vars = {{"c", Layout::SCALAR, Display::INDEX_MARKER, 1}, {"grid", Layout::GRID, Display::STRUCTURE},
+              {"r", Layout::SCALAR, Display::INDEX_MARKER, 1}};
+    p.primary = 1;
+    res.plans = {p};
+    const Json::Value scene = result_message(res, a, 0)["steps"][0]["scenes"][0];
+    CHECK(scene["focusRow"].asInt() == 1 && scene["focusCol"].asInt() == 2 && scene["focusNames"][0] == "r");
+    CHECK(scene["nodes"][1]["label"] == "')'");
+  }
+  {   // what a call gave back and the answer reach the page; a dict keeps its keys
+    HarnessSpec a;
+    a.function_body = "def f(n):\n    return n\n";
+    TracePipelineResult res;
+    res.entry_function = "f";
+    res.answer.raw_value = "[0, 1]";
+    RuntimeValue zero, one, dict;
+    zero.raw_value = "0";
+    one.raw_value = "1";
+    dict.kind = ValueKind::ARRAY;
+    dict.type_name = "dict";
+    dict.raw_value = "{2: 0, 'a, b': 1}";
+    dict.elements = {zero, one};
+    StepRecord s;
+    s.function_name = "f";
+    s.call_stack.resize(1);
+    s.call_stack[0].name = "f";
+    s.variables = {{"seen", dict}};
+    s.return_value = "7";
+    res.trace.steps = {s};
+    RenderPlan p;
+    p.vars = {{"seen", Layout::MAP_SET, Display::STRUCTURE}};
+    p.primary = 0;
+    res.plans = {p};
+    const Json::Value m = result_message(res, a, 0);
+    CHECK(m["answer"] == "[0, 1]" && m["steps"][0]["returned"] == "7");
+    const Json::Value cells = m["steps"][0]["scenes"][0]["cells"];
+    CHECK(cells.size() == 2 && cells[0]["value"] == "2: 0" && cells[1]["value"] == "'a, b': 1");
+    auto types = function_return_types("bool even(int n) {\n  return n % 2 == 0;\n}\n", HarnessLanguage::CPP);
+    CHECK(types["even"] == "bool");
+  }
   {   // requests arrive in pieces; tokens come from the address only for GET
     HttpRequest r;
     std::string buf = "GET /events?token=abc HTTP/1.1\r\nHost: 127.0.0.1:1\r\n";

@@ -13,7 +13,7 @@ Paste an answer (C, C++, Python, Rust or Go) and its example input. CRIX combine
 | Mode | Command | Description |
 |------|---------|-------------|
 | **Window** | `./build/crix [answer]` | **Answer** tab: paste a function or `class Solution` with its example input and press Run. **Visualizer** tab: the animated diagrams, code/vars inspector, Variables Island and adaptive playback. |
-| **Browser** *(new, arrays first)* | `./build/crix --serve <answer>` | Prints a localhost address with the step-by-step page. Arrays, strings, stacks, queues and maps are drawn; lists, trees and grids only list their values so far. |
+| **Browser** *(new)* | `./build/crix --serve <answer>` | Prints a localhost address with the step-by-step page. |
 | **Neovim** *(new)* | `:Crix` | Sends the current buffer to that page and highlights the running line. See [Neovim](#neovim). |
 | **Headless** *(CLI / CI)* | `./build/crix --headless <answer>` | Traces the answer without a window. Outputs a summary table, summary JSON (`--format=json`), or full step-by-step trace (`--out=<path.json>`). |
 
@@ -46,7 +46,9 @@ Open an answer with an example input in a comment, `// input: nums = [2,7,11,15]
 
 `:CrixNext` and `:CrixPrev` step without leaving Neovim; `:CrixStop` closes CRIX. Options: `require("crix").setup({ cmd = "/path/to/crix", args = { "--max-steps=2000" } })`.
 
-In the page: `Space` plays, `L`/`J` or the arrow keys step, `R` restarts, `C` shows the code.
+The page tells each step in a plain sentence, with the calculation and the line of code behind it. It stops at the steps that matter; "Every line" stops at each line. In a recursive tree answer, every node shows whether it is not visited, waiting, current or done, and the answer it gave. Neovim shows the sentence next to the line.
+
+In the page: `Space` plays, `L`/`J` or the arrow keys step, `R` restarts, `E` switches between key steps and every line, `C` shows the code.
 
 ---
 

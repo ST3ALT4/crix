@@ -16,9 +16,9 @@ One set of JSON messages connects the engine, the web page and editors.
 |---|---|---|
 | `run` | editor | `language` (`c`, `cpp`, `python`, `rust`, `go`), `code`, optional `input` (default: the `// input: ...` comment) and `function` |
 | `cancel` | editor, page | with `--serve` only; with `--stdio` alone, send SIGTERM and start a new process |
-| `move` | editor | `by`: steps forward, or back if negative. With `--serve` only |
+| `move` | editor | `by`: steps forward, or back if negative, among those the page stops at. With `--serve` only |
 | `show` | editor | asks how many pages are open; the answer is `pages`. With `--serve` only |
-| `step` | page | `step` (from 0) and `line`: where the page is |
+| `step` | page | `step` (from 0), `line` that just ran and `text`, the sentence about it: where the page is |
 
 With `--serve`, a `run` replaces one that is under way. With `--stdio` alone it waits its turn.
 
@@ -36,12 +36,13 @@ With `--serve`, a `run` replaces one that is under way. With `--stdio` alone it 
 
 ## `result`
 
-`function`, `language`, `code`, optional `warning`, and `steps`. Each step has:
+`function`, `language`, `code`, optional `answer` (what the function gave back) and `warning`, and `steps`. A step shows the state before its `line` runs. Each step has:
 
 - `line` in the answer, from 1; 0 when it is outside the answer
-- `function`, `narration`, `stack` (innermost first), optional `stdout`
-- `vars`: `name`, `type`, `value`, `changed`
+- `function`, `narration`, `stack` (innermost first, only functions of the answer), optional `stdout`
+- `returned`: what the call that ended just before this step gave back, where the debugger tells
+- `vars`: `name`, `type`, `value`, `changed`, and `outer` when it belongs to the caller
 - `watches`: the values the model wants shown next to the drawing
 - `scenes`: the structures to draw, main one first
 
-A scene has `title`, `type`, `layout` (`ARRAY`, `GRID`, `LINKED_LIST`, ...), `cells` (`label`, `value`, `prev`, `changed`, `fields`), `pointers` (`label`, `at`), and optional `window`, `focus`, `compare`. Grids and linked structures also have `nodes` and `edges`. crix says what to draw; the page decides where.
+A scene has `title`, `type`, `layout` (`ARRAY`, `GRID`, `LINKED_LIST`, ...), `cells` (`label`, `value`, `prev`, `changed`, `fields`), `pointers` (`label`, `at`), and optional `window`, `focus`, `compare`. Linked structures and heaps also have `nodes` and `edges`, and `null` when the variable points nowhere; a node's `id` is its address where the debugger gives one. Grids have `nodes`, `rows`, `cols`, `focusRow`, `focusCol` and `focusNames` (the row and the column variable; only the row when the code does not index a cell). A node is `loose` when only a marker leads to it, not the variable itself. The layout `RECURSION` lists the calls under way, for steps with no structure. crix says what to draw; the page decides where, and writes the sentences (`narration` is for the window).

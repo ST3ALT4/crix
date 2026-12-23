@@ -1069,6 +1069,12 @@ static struct TreeNode* crix_h_tree(const long long* v, int n) {
 // Entry points
 // ─────────────────────────────────────────────────────────────────────────────
 
+std::map<std::string, std::string> function_return_types(const std::string& code, HarnessLanguage lang) {
+  std::map<std::string, std::string> out;
+  for (const FuncSig& f : find_functions(code, lang)) out[f.name] = strip_type(f.ret);
+  return out;
+}
+
 std::string build_harness_source(const HarnessSpec& spec, std::string& function_name, std::string& error) {
   if (spec.function_body.empty()) {
     error = "function_body is empty";

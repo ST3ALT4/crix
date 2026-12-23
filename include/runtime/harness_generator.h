@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,9 @@ bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& 
 // .rs, .go) whose inputs may stand in a comment line: "// input: nums = [2,7], target = 9".
 // Keeps `spec`'s inputs when the file has none. False with `error` set on failure.
 bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error);
+
+// Return type of each function defined in `code`, by name ("" where none is written).
+std::map<std::string, std::string> function_return_types(const std::string& code, HarnessLanguage lang);
 
 // "nums = [2,7,11,15], target = 9" -> inputs (LeetCode example input syntax).
 std::vector<TestInput> parse_example_inputs(const std::string& text);

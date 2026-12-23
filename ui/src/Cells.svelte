@@ -35,12 +35,12 @@
 </div>
 
 <style>
-  svg { display: block; font-family: var(--mono); }
+  svg { display: block; margin: 0 auto; font-family: var(--mono); }
   text { text-anchor: middle; dominant-baseline: central; fill: var(--text); }
   .cell, .pill { transition: transform 260ms ease; }
   .cell rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: fill 200ms, stroke 200ms; }
-  .value { font-size: 15px; }
-  .index { font-size: 11px; fill: var(--dim); }
+  .value { font-size: 17px; }
+  .index { font-size: 12px; fill: var(--dim); }
   .focus rect { stroke: var(--accent); }
   .compared rect { stroke: var(--compare); stroke-width: 2.5; }
   .changed rect { fill: var(--changed-bg); stroke: var(--changed); stroke-width: 2.5; }
@@ -48,6 +48,6 @@
   .window { fill: var(--window); stroke: var(--accent); stroke-dasharray: 4 3; }
   .arc { fill: none; stroke: var(--compare); stroke-width: 2; }
   .pill rect { fill: var(--accent); }
-  .pill text { fill: var(--bg); font-size: 12px; font-weight: 600; }
+  .pill text { fill: var(--on-accent); font-size: 13px; font-weight: 600; }
   @media (prefers-reduced-motion: reduce) { .cell, .pill { transition: none; } }
 </style>

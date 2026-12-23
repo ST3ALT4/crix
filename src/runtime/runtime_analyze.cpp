@@ -2,6 +2,8 @@
 #include <cstdlib>
 #include "runtime/runtime_analyze.h"
 #include "common/compiler_helper.h"
+#include "common/temp_files.h"
+#include "runtime/harness_generator.h"
 #include "common/language.h"
 #include "common/subprocess.h"
 #include "common/trace_model.h"
@@ -70,6 +72,7 @@ struct CrixLaunchRequest : public LaunchRequest {
   string program;
   string cwd;
   boolean stopOnEntry = false;
+  optional<boolean> showReturnValue;     // debugpy
   optional<string> mode;  // dlv: "exec" to debug a prebuilt binary
   optional<array<string>> initCommands;  // lldb-dap: run before the target is created
 };
@@ -82,6 +85,7 @@ DAP_IMPLEMENT_STRUCT_TYPEINFO_EXT(
     DAP_FIELD(program, "program"),
     DAP_FIELD(cwd, "cwd"),
     DAP_FIELD(stopOnEntry, "stopOnEntry"),
+    DAP_FIELD(showReturnValue, "showReturnValue"),
     DAP_FIELD(mode, "mode"),
     DAP_FIELD(initCommands, "initCommands")
 );
@@ -91,6 +95,7 @@ DAP_IMPLEMENT_STRUCT_TYPEINFO_EXT(
 static bool is_adapter_pseudo_variable(const std::string &name) {
   if (name.size() > 4 && name.rfind("__", 0) == 0 && name.compare(name.size() - 2, 2, "__") == 0)
     return true;   // Python dunders (__module__, __qualname__, ... of class bodies)
+  if (name.rfind("(return) ", 0) == 0) return true;   // debugpy's showReturnValue
   return name == "special variables" || name == "function variables" ||
          name == "class variables" || name == "protected variables" || name == "len()";
 }
@@ -463,18 +468,24 @@ public:
     char dir[] = "/tmp/crix_py_XXXXXX";
     if (!mkdtemp(dir)) return;
     m_dir = dir;
-    std::ofstream(m_dir + "/" + module + ".py") << source;
+    m_file = m_dir + "/" + module + ".py";
+    crix::track_temp_file(m_file);
+    crix::track_temp_file(m_dir);
+    std::ofstream(m_file) << source;
   }
   ~PythonHook() {
+    if (m_dir.empty()) return;
     std::error_code ec;
-    if (!m_dir.empty()) std::filesystem::remove_all(m_dir, ec);
+    std::filesystem::remove_all(m_dir, ec);
+    crix::remove_temp_file(m_file);
+    crix::remove_temp_file(m_dir);
   }
   PythonHook(const PythonHook &) = delete;
   PythonHook &operator=(const PythonHook &) = delete;
   const std::string &dir() const { return m_dir; }
 
 private:
-  std::string m_dir;
+  std::string m_dir, m_file;
 };
 
 // debugpy's debuggee side answers each request in two small writes, and Nagle's
@@ -766,6 +777,66 @@ private:
   std::vector<size_t> m_at;                                       // m_frames index of stack frame 0, 1
   size_t m_last_depth = 0;
 };
+
+// Name without scope and parameters: "Solution::f(int)", "Solution.f", "m::Solution::f" -> "f".
+static std::string bare_function(const std::string &name) {
+  const std::string head = name.substr(0, name.find('('));
+  const size_t cut = head.find_last_of(":.");
+  return cut == std::string::npos ? head : head.substr(cut + 1);
+}
+
+// The C expression that reads a value of this return type where the call put
+// it, right after it returned; "" for types that are not one plain register.
+static std::string return_register(const std::string &type) {
+#if defined(__x86_64__)
+  const std::string reg = "$rax";
+#elif defined(__aarch64__)
+  const std::string reg = "$x0";
+#else
+  return "";
+#endif
+  if (type.empty()) return "";
+  if (type == "bool") return "(bool)((int)" + reg + " & 1)";
+  if (type.back() == '*') return "(void *)" + reg;
+  static const std::map<std::string, std::string> c_types = {
+      {"int", "int"}, {"char", "char"}, {"long", "long"}, {"long long", "long long"}, {"unsigned", "unsigned"},
+      {"unsigned int", "unsigned"}, {"size_t", "unsigned long"}, {"int64_t", "long long"},
+      {"i32", "int"}, {"i64", "long long"}, {"u32", "unsigned"}, {"u64", "unsigned long long"},
+      {"usize", "unsigned long"}, {"isize", "long"}};
+  const auto it = c_types.find(type);
+  return it == c_types.end() ? "" : "(" + it->second + ")" + reg;
+}
+
+// What `callee` returned to the frame we are now stopped in.
+static std::string read_return_value(dap::Session *session, int64_t frame_id, const std::string &callee,
+                                     bool is_python, const std::map<std::string, std::string> &types) {
+  const std::string name = bare_function(callee);
+  if (is_python) {
+    dap::ScopesRequest sc_req;
+    sc_req.frameId = frame_id;
+    auto sc_res = await_response(session->send(sc_req));
+    if (sc_res.error) return "";
+    for (const auto &scope : sc_res.response.scopes) {
+      if (scope.name != "Locals") continue;
+      dap::VariablesRequest vr;
+      vr.variablesReference = scope.variablesReference;
+      auto vars = await_response(session->send(vr));
+      if (vars.error) return "";
+      for (const auto &v : vars.response.variables)
+        if (v.name.rfind("(return) ", 0) == 0 && bare_function(v.name.substr(9)) == name) return v.value;
+    }
+    return "";
+  }
+  const auto type = types.find(name);
+  const std::string expr = type == types.end() ? "" : return_register(type->second);
+  if (expr.empty()) return "";
+  dap::EvaluateRequest er;
+  er.expression = expr;
+  er.frameId = frame_id;
+  er.context = "watch";
+  auto res = await_response(session->send(er));
+  return res.error ? "" : std::string(res.response.result);
+}
 
 // Fills record.call_stack and record.variables from the stopped thread's frames.
 // Variables are only fetched for the two innermost user frames.
@@ -1064,6 +1135,7 @@ RuntimeResult runtime_analyze_dap(
     free(cwd);
   }
   launch_req.stopOnEntry = entry.empty();
+  if (is_python) launch_req.showReturnValue = true;
   if (adapter == "dlv-dap") launch_req.mode = "exec";
   t_rust = lang == crix::SourceLanguage::RUST;
   struct ResetRust { ~ResetRust() { t_rust = false; } } reset_rust;
@@ -1088,6 +1160,16 @@ RuntimeResult runtime_analyze_dap(
                       lang == crix::SourceLanguage::RUST;
   LiveLocals live(uninit ? config.graph : nullptr, t_rust);
   bool stalled = false;
+  // Return registers hold a call's value only if nothing ran since it ended.
+  bool direct = false;
+  std::map<std::string, std::string> return_types;
+  if (HarnessLanguage hl; !is_python && !is_go &&
+                          harness_language_from_name(source_file.substr(source_file.rfind('.') + 1), hl)) {
+    std::ifstream f(source_file);
+    std::ostringstream text;
+    text << f.rdbuf();
+    return_types = function_return_types(text.str(), hl);
+  }
 
   while (step_count < config.max_steps) {
     std::unique_lock<std::mutex> lk(ev.mtx);
@@ -1114,6 +1196,7 @@ RuntimeResult runtime_analyze_dap(
     auto st_res = await_response(session->send(st_req));
     if (st_res.error || st_res.response.stackFrames.empty()) {
       // Step over and continue
+      direct = false;
       dap::NextRequest nr;
       nr.threadId = tid;
       session->send(nr);
@@ -1130,6 +1213,7 @@ RuntimeResult runtime_analyze_dap(
         // Prevent getting lost in runtime startup/shutdown
         break;
       }
+      direct = false;
       dap::StepOutRequest so;
       so.threadId = tid;
       session->send(so);
@@ -1141,6 +1225,7 @@ RuntimeResult runtime_analyze_dap(
     const bool in_helper = std::any_of(st_res.response.stackFrames.begin(), st_res.response.stackFrames.end(),
                                        [](const dap::StackFrame &f) { return f.name.find("crix_h_") != std::string::npos; });
     if (in_helper) {
+      direct = false;
       dap::StepOutRequest so;
       so.threadId = tid;
       session->send(so);
@@ -1158,6 +1243,11 @@ RuntimeResult runtime_analyze_dap(
     record.function_name = top.name;
     record.stdout_chunk = step_stdout;
 
+    if (const StepRecord *prev = result.trace.steps.empty() ? nullptr : &result.trace.steps.back();
+        prev && direct && prev->call_stack.size() == st_res.response.stackFrames.size() + 1 &&
+        prev->call_stack[1].name == top.name)
+      record.return_value = read_return_value(session.get(), top.id, prev->function_name, is_python, return_types);
+
     live.enter(st_res.response.stackFrames);
     capture_frames(session.get(), st_res.response.stackFrames, src_basename, live, record);
     apply_mid_run_overrides(session.get(), config.mid_run_overrides,
@@ -1173,6 +1263,7 @@ RuntimeResult runtime_analyze_dap(
     }
 
     result.trace.steps.push_back(record);
+    direct = true;
 
     // Advance execution
     if (config.step_into_user_functions) {

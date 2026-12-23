@@ -72,6 +72,40 @@ RuntimeValue characters(const RuntimeValue &v) {
   return out;
 }
 
+// "{2: 0, 7: 1}" -> "2: 0", "7: 1"; empty if the text is cut off or not that.
+std::vector<std::string> python_entries(const RuntimeValue &v) {
+  std::string s = v.raw_value;
+  const size_t open = s.find('{');
+  if (v.kind != ValueKind::ARRAY || open == std::string::npos || s.find("...") != std::string::npos) return {};
+  const size_t close = s.rfind('}');
+  if (close == std::string::npos || close < open) return {};
+  std::vector<std::string> out;
+  std::string cur;
+  int depth = 0;
+  char quote = 0;
+  for (size_t i = open + 1; i < close; ++i) {
+    const char c = s[i];
+    if (quote) {
+      if (c == '\\' && i + 1 < close) cur += s[i++];
+      else if (c == quote) quote = 0;
+    } else if (c == '\'' || c == '"') {
+      quote = c;
+    } else if (c == '(' || c == '[' || c == '{') {
+      ++depth;
+    } else if (c == ')' || c == ']' || c == '}') {
+      --depth;
+    } else if (c == ',' && depth == 0) {
+      out.push_back(cur);
+      cur.clear();
+      while (i + 1 < close && s[i + 1] == ' ') ++i;
+      continue;
+    }
+    cur += s[i];
+  }
+  if (!cur.empty()) out.push_back(cur);
+  return out;
+}
+
 std::string payload(const Fields &fields) {
   for (const auto &f : fields) {
     if (f.second.kind != ValueKind::PRIMITIVE || nullish(f.second)) continue;
@@ -91,6 +125,7 @@ struct Builder {
   const StepRecord &step;
   const RenderPlan &plan;
   int var_index;
+  bool follow_markers;
   StructureGraph g;
   std::unordered_map<std::string, std::vector<std::string>> labels_by_id;   // node id -> marker names
   std::unordered_set<std::string> visited;
@@ -169,6 +204,14 @@ struct Builder {
   void linked(const RuntimeValue &val, int max_children, bool binary) {
     const std::string root = address(val);
     walk(root.empty() ? name() : root, val, max_children, binary, 0);
+    if (!follow_markers) return;
+    for (int m : plan.markers_of(var_index)) {
+      const RuntimeValue &v = step.variables[static_cast<size_t>(m)].second;
+      const std::string a = address(v);
+      const size_t before = g.nodes.size();
+      if (!a.empty() && !unwrap(v).fields.empty()) walk(a, v, max_children, binary, 1);
+      for (size_t i = before; i < g.nodes.size(); ++i) g.nodes[i].marker_only = true;
+    }
   }
 
   // Index-addressed cells with INDEX_MARKER cursors and a RANGE_BOUND window.
@@ -209,7 +252,8 @@ struct Builder {
     for (size_t i = 0; i < count; ++i) {
       StructureNode n;
       n.id = std::to_string(i);
-      n.label = seq.elements[i].to_string();
+      const std::string held = payload(unwrap(seq.elements[i]).fields);   // a queue of nodes shows their values
+      n.label = held.empty() ? seq.elements[i].to_string() : held;
       n.type = "[" + std::to_string(i) + "]";
       n.is_mutated = mutated.count(i) > 0;
       auto it = at.find(static_cast<int64_t>(i));
@@ -231,6 +275,8 @@ struct Builder {
     if (idx.size() >= 2) {
       g.focus_row = idx[0].first;
       g.focus_col = idx[1].first;
+      g.focus_row_name = idx[0].second;
+      g.focus_col_name = idx[1].second;
     }
     std::unordered_set<size_t> mutated_rows;
     for (const auto &m : step.delta.array_mutations)
@@ -305,6 +351,16 @@ struct Builder {
 
   void entries(const RuntimeValue &val) {
     const RuntimeValue &v = unwrap(val);
+    // Python's debugger lists int keys as positions; the text has the keys.
+    if (const std::vector<std::string> parts = python_entries(v); parts.size() == v.elements.size() && !parts.empty()) {
+      for (size_t i = 0; i < parts.size(); ++i) {
+        StructureNode n;
+        n.id = "[" + std::to_string(i) + "]";
+        n.label = parts[i];
+        g.nodes.push_back(std::move(n));
+      }
+      return;
+    }
     auto entry = [&](const std::string &key, const RuntimeValue &e) {
       StructureNode n;
       n.id = key;
@@ -325,8 +381,9 @@ struct Builder {
 
 }  // namespace
 
-StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index) {
-  Builder b{step, plan, var_index, {}, {}, {}};
+StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index,
+                                     bool follow_markers) {
+  Builder b{step, plan, var_index, follow_markers, {}, {}, {}};
   if (var_index < 0 || static_cast<size_t>(var_index) >= step.variables.size()) return b.g;
   const Layout layout = static_cast<size_t>(var_index) < plan.vars.size() ? plan.vars[static_cast<size_t>(var_index)].layout
                                                                          : Layout::SCALAR;

@@ -19,6 +19,7 @@ struct StructureNode {
   std::string type;
   bool is_mutated = false;
   std::vector<std::string> pointer_labels;   // markers pointing at this node
+  bool marker_only = false;                  // only a marker leads here (follow_markers)
 };
 
 struct StructureEdge {
@@ -44,10 +45,14 @@ struct StructureGraph {
   int64_t compare_b = -1;
   int64_t focus_row = -1;    // GRID: cell addressed by two INDEX_MARKERs
   int64_t focus_col = -1;
+  std::string focus_row_name, focus_col_name;   // those markers
 };
 
 // Graph of step.variables[var_index] drawn as plan.vars[var_index].layout.
-StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index);
+// `follow_markers`: linked structures also have the nodes only their markers
+// reach, such as the rest of a list whose head was cut off.
+StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index,
+                                     bool follow_markers = false);
 
 // Call-stack view for steps whose plan has no structure.
 StructureGraph build_recursion_graph(const StepRecord &step);

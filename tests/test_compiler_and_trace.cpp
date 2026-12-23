@@ -61,13 +61,25 @@ int run_compiler_and_trace_tests() {
   };
   ExecutionTrace arrays;
   arrays.steps = {step("1", "2", "1"), step("1", "5", "1"), step("1", "5", "5")};
-  show_caller_arrays(arrays);
+  prepare_for_display(arrays);
   assert(arrays.steps[0].variables[0].second.elements.size() == 2);
   assert(arrays.steps[1].delta.array_mutations.size() == 1);
   assert(arrays.steps[1].delta.array_mutations[0].index == 1);
   assert(arrays.steps[1].delta.array_mutations[0].prev_value == "2");
   assert(arrays.steps[1].delta.modified_vars.size() == 1);
   assert(arrays.steps[2].variables[0].second.kind == ValueKind::STRUCT);   // nums++: no longer the whole array
+
+  // A Python deque is shown as a list
+  RuntimeValue deque;
+  deque.kind = ValueKind::STRUCT;
+  deque.type_name = "deque";
+  deque.fields = {{"maxlen", prim("None")}, {"0", prim("7")}, {"1", prim("8")}};
+  ExecutionTrace queue;
+  queue.steps.resize(1);
+  queue.steps[0].variables = {{"q", deque}};
+  prepare_for_display(queue);
+  assert(queue.steps[0].variables[0].second.kind == ValueKind::ARRAY);
+  assert(queue.steps[0].variables[0].second.elements.size() == 2);
 
   std::cout << "[Test] All CompilerHelper & TraceModel tests passed!\n";
   return 0;

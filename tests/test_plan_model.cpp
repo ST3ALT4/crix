@@ -88,6 +88,30 @@ int run_plan_model_tests() {
     CHECK((g.nodes[2].pointer_labels == std::vector<std::string>{"i"}));
   }
 
+  // ── List cut after its head: the markers still lead to the rest ──────────
+  {
+    auto node = [&](const std::string &addr, const std::string &val, const RuntimeValue &next) {
+      RuntimeValue n;
+      n.kind = ValueKind::STRUCT;
+      n.type_name = "ListNode *";
+      n.raw_value = addr;
+      n.fields = {{"val", prim(val)}, {"next", next}};
+      return n;
+    };
+    RuntimeValue null;
+    null.kind = ValueKind::POINTER;
+    null.raw_value = "0x0";
+    RenderPlan lp;
+    lp.vars = {{"head", Layout::LINKED_LIST, Display::STRUCTURE}, {"cur", Layout::SCALAR, Display::NODE_MARKER, 0}};
+    StepRecord ls;
+    ls.variables = {{"head", node("0x10", "1", null)}, {"cur", node("0x20", "2", node("0x30", "3", null))}};
+    CHECK(build_structure_graph(ls, lp, 0).nodes.size() == 1);
+    StructureGraph g = build_structure_graph(ls, lp, 0, true);
+    CHECK(g.nodes.size() == 3 && g.edges.size() == 1);
+    CHECK(!g.nodes[0].marker_only && g.nodes[1].marker_only && g.nodes[2].marker_only);
+    CHECK((g.nodes[1].pointer_labels == std::vector<std::string>{"cur"}));
+  }
+
   // ── Heap: implicit tree over the array ────────────────────────────────────
   {
     RenderPlan hp;

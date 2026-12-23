@@ -49,6 +49,9 @@ void keep_answer_steps(TracePipelineResult &r) {
   if (first == steps.size()) return;
   while (!inside(steps[last - 1])) --last;
   last = std::min(last + 1, steps.size());
+  for (size_t i = last - 1; i < steps.size(); ++i)   // the harness keeps it in _result
+    for (const auto &v : steps[i].variables)
+      if (v.first == "_result") r.answer = v.second;
   auto keep = [&](auto &v) {
     if (v.size() < last) return;
     v.erase(v.begin() + static_cast<std::ptrdiff_t>(last), v.end());
@@ -124,7 +127,7 @@ TracePipelineResult run_trace_pipeline(
   if (!cfg.skip_plan) {
     out.function_plans = cfg.model->plan_functions(out.trace, out.program_graph, out.step_facts);
     out.plans = step_plans(out.trace, out.function_plans);
-    show_caller_arrays(out.trace);
+    prepare_for_display(out.trace);
   }
   if (!cfg.entry_function.empty()) keep_answer_steps(out);
   return out;

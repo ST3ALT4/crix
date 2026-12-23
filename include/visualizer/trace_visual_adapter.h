@@ -27,8 +27,9 @@ class TraceVisualAdapter {
 public:
   // `pinned` overrides the plan's primary structure (drawn with its planned
   // layout, or as a plain value when the plan does not draw it as one).
+  // `follow_markers`: see build_structure_graph().
   static VisualScene buildVisualScene(const StepRecord &step, const RenderPlan &plan,
-                                      const std::string &pinned = "");
+                                      const std::string &pinned = "", bool follow_markers = false);
 
   // The step's variables, structures first (by primary score), then markers
   // and watches; variables of other steps follow as inactive entries.

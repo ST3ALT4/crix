@@ -1,23 +1,42 @@
 <script lang="ts">
   import Cells from "./Cells.svelte";
-  import type { Extent } from "./layout";
-  import type { Scene } from "./protocol";
+  import Grid from "./Grid.svelte";
+  import Linked from "./Linked.svelte";
+  import { markCells, type Extent } from "./layout";
+  import { LINKED } from "./linked";
+  import type { Scene, Step } from "./protocol";
+  import type { Moment } from "./story";
 
-  let { scene, extent }: { scene: Scene; extent: Extent } = $props();
+  // One drawing: a structure, or several that share nodes.
+  let { scenes, extent, steps, at, groups, story }:
+    { scenes: Scene[]; extent: Extent; steps: Step[]; at: number; groups: Map<string, string>; story: Moment[] } = $props();
   const CELL_LAYOUTS = ["ARRAY", "STACK", "QUEUE", "MAP_SET"];
+  const KINDS: Record<string, string> = {
+    ARRAY: "array", GRID: "table", LINKED_LIST: "linked list", BINARY_TREE: "tree", NARY_TREE: "tree", GRAPH: "graph",
+    STACK: "stack, the top is on the right", QUEUE: "queue, the front is on the left", HEAP: "heap, the top comes out first", MAP_SET: "lookup table",
+  };
+  const scene = $derived.by((): Scene => {
+    const s = scenes[0];
+    return { ...s, cells: markCells(s, steps[at - 1]?.scenes.find((o) => o.title === s.title && o.layout === s.layout)) };
+  });
+  const path = $derived((story[at]?.calls ?? []).flatMap((c) => (c.cell ? [c.cell] : [])));
+  const kind = $derived(scene.layout === "ARRAY" && /str|char/i.test(scene.type) && !/vec|list/i.test(scene.type) ? "text"
+    : scene.layout === "MAP_SET" && scene.cells.length > 0 && !scene.cells.some((c) => /^("[^"]*"|'[^']*'|[^:]+): /.test(c.value)) ? "set of values" : KINDS[scene.layout]);
 </script>
 
 <section>
-  <h2>{scene.title} <span>{scene.type}{scene.scope ? `, ${scene.scope}` : ""}</span></h2>
+  <h2>{scenes.map((s) => s.title).join(", ")} <span>{kind ?? ""}</span></h2>
   {#if CELL_LAYOUTS.includes(scene.layout)}
-    {#if scene.cells.length}<Cells {scene} {extent} />{:else}<p class="note">{scene.type.includes("*") ? "allocated memory, length not known" : "empty"}</p>{/if}
-  {:else if scene.nodes}
-    <p class="note">The web page cannot draw {scene.layout.toLowerCase().replaceAll("_", " ")} yet. Its values:</p>
-    <div class="values">
-      {#each scene.nodes as n}
-        <code class={{ changed: n.changed }}>{n.pointers?.length ? `${n.pointers.join(", ")} → ` : ""}{n.label}</code>
-      {/each}
-    </div>
+    {#if scene.cells.length}<Cells {scene} {extent} />
+    {:else}<p class="note">{scene.type.includes("*") ? "allocated memory, length not known" : "empty"}</p>{/if}
+  {:else if LINKED.includes(scene.layout)}
+    <Linked {scenes} {steps} {at} {groups} {story} />
+  {:else if scene.layout === "GRID"}
+    {#if scene.rows}<Grid {scene} {steps} {at} {path} />{:else}<p class="note">empty</p>{/if}
+  {:else if scene.layout === "RECURSION"}
+    <ol>
+      {#each scene.cells as c}<li><strong>{c.label}</strong> {c.value}</li>{/each}
+    </ol>
   {:else}
     <div class="values">
       {#each scene.cells as c}
@@ -27,17 +46,17 @@
       {/each}
     </div>
   {/if}
-  {#if scene.compareText}<p class="compare">{scene.compareText}</p>{/if}
 </section>
 
 <style>
-  section { margin-bottom: 20px; }
-  h2 { margin: 0 0 6px; font: 600 15px var(--mono); }
-  h2 span { color: var(--dim); font-weight: 400; font-size: 12px; }
-  .note { color: var(--dim); margin: 4px 0 8px; }
-  .values { display: flex; flex-wrap: wrap; gap: 6px; }
-  code { font-family: var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel);
-         overflow-wrap: anywhere; }
+  section { margin: 0 0 26px; }
+  h2 { margin: 0 0 8px; font: 600 16px var(--mono); text-align: center; }
+  h2 span { color: var(--dim); font: 400 13px system-ui, sans-serif; margin-left: 4px; }
+  .note { color: var(--dim); margin: 4px 0 8px; text-align: center; }
+  .values { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  code { font-family: var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow-wrap: anywhere; }
   .changed { border-color: var(--changed); background: var(--changed-bg); }
-  .compare { color: var(--compare); font-family: var(--mono); font-size: 13px; margin: 4px 0; }
+  ol { list-style: none; margin: 0 auto; padding: 0; max-width: 480px; font-family: var(--mono); font-size: 14px; }
+  li { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); margin-bottom: 5px; overflow-wrap: anywhere; }
+  li:first-child { border-color: var(--accent); background: var(--window); }
 </style>

@@ -137,15 +137,27 @@ const RuntimeValue *caller_array(const StepRecord &step, const std::string &name
   return nullptr;
 }
 
+// The items of a Python deque, as debugpy lists them: "maxlen", "0", "1", ...
+bool deque_items(const RuntimeValue &v, RuntimeValue &out) {
+  if (v.type_name != "deque" || v.fields.empty()) return false;
+  out.kind = ValueKind::ARRAY;
+  out.type_name = v.type_name;
+  for (const auto &[name, item] : v.fields)
+    if (!name.empty() && name.find_first_not_of("0123456789") == std::string::npos) out.elements.push_back(item);
+  return true;
+}
+
 }  // namespace
 
-void show_caller_arrays(ExecutionTrace &trace) {
+void prepare_for_display(ExecutionTrace &trace) {
   for (size_t i = 0; i < trace.steps.size(); ++i) {
     StepRecord &step = trace.steps[i];
     for (auto &[name, val] : step.variables) {
       const RuntimeValue *array = caller_array(step, name, val);
-      if (!array) continue;
-      val = RuntimeValue(*array);
+      RuntimeValue shown;
+      if (array) shown = *array;
+      else if (!deque_items(val, shown)) continue;
+      val = std::move(shown);
       StepRecord before, now;
       now.variables.push_back({name, val});
       if (i > 0)

@@ -44,6 +44,7 @@ struct TracePipelineResult {
   std::string source_path;     // the traced program (the harness)
   std::string entry_function;  // the function the harness calls
   size_t first_step = 0;       // steps cut before it: MidRunOverride counts from the whole trace
+  RuntimeValue answer;         // what the function returned; empty type and value if not seen
   ExecutionTrace trace;
   ProgramGraph program_graph;
   std::vector<facts::StepFacts> step_facts;

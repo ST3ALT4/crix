@@ -57,6 +57,10 @@ struct StepRecord {
   StepDelta delta;
   std::string stdout_chunk;
 
+  // What the call that ended just before this step returned, as the debugger
+  // shows it; "" if none ended or its value cannot be read. Not a model input.
+  std::string return_value;
+
   // Declaring function of each variable, from the program graph (trace_pipeline).
   std::unordered_map<std::string, std::string> var_scope_names;  // varname → scope
 };
@@ -88,11 +92,11 @@ struct ExecutionTrace {
 // Compute state mutations between prev_step and curr_step
 StepDelta compute_delta(const StepRecord &prev_step, const StepRecord &curr_step);
 
-// For display: a C array parameter is a pointer, so the trace has only its first
-// element. Where the caller's variable of that name is the array itself, the
-// pointer's value becomes that array and the step's delta follows. The render-plan
-// model reads the trace as recorded: call this after planning.
-void show_caller_arrays(ExecutionTrace &trace);
+// Values as a reader expects them. A C array parameter is a pointer, so the trace
+// has only its first element: it becomes the caller's array of that name. A Python
+// deque is an object with its items as fields: it becomes a list. The steps' deltas
+// follow. The render-plan model reads the trace as recorded: call this after planning.
+void prepare_for_display(ExecutionTrace &trace);
 
 // True when the delta is exactly two writes to the same array that exchange values.
 bool is_array_swap(const StepDelta &delta);

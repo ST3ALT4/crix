@@ -116,14 +116,14 @@ std::string scope_source(const StepRecord &step, const std::string &name) {
   return "";
 }
 
-VisualScene structure_scene(const StepRecord &step, const RenderPlan &plan, int index) {
+VisualScene structure_scene(const StepRecord &step, const RenderPlan &plan, int index, bool follow_markers) {
   VisualScene scene;
   const auto &[name, val] = step.variables[static_cast<size_t>(index)];
   scene.title = name;
   scene.type_name = val.type_name;
   scene.is_empty = false;
   scene.scope_source = scope_source(step, name);
-  scene.graph = build_structure_graph(step, plan, index);
+  scene.graph = build_structure_graph(step, plan, index, follow_markers);
   const auto &mods = step.delta.modified_vars;
   const bool mutated = std::find(mods.begin(), mods.end(), name) != mods.end();
   if (is_cell_layout(scene.graph.layout) || scene.graph.layout == Layout::HEAP) {
@@ -141,17 +141,17 @@ VisualScene structure_scene(const StepRecord &step, const RenderPlan &plan, int 
 }  // namespace
 
 VisualScene TraceVisualAdapter::buildVisualScene(const StepRecord &step, const RenderPlan &plan,
-                                                 const std::string &pinned) {
+                                                 const std::string &pinned, bool follow_markers) {
   VisualScene scene;
   if (step.variables.empty() && step.call_stack.size() <= 1) return scene;
 
   std::vector<int> structures = plan.structures();
   int main = pinned.empty() ? (structures.empty() ? -1 : structures[0]) : index_of(step, pinned);
   if (main >= 0 && static_cast<size_t>(main) < plan.vars.size()) {
-    scene = structure_scene(step, plan, main);
+    scene = structure_scene(step, plan, main, follow_markers);
     for (int s : structures) {
       if (s == main || scene.companions.size() == MAX_COMPANIONS) continue;
-      scene.companions.push_back(structure_scene(step, plan, s));
+      scene.companions.push_back(structure_scene(step, plan, s, follow_markers));
     }
   } else if (step.call_stack.size() > 1) {   // nothing to draw as a structure: the recursion itself
     scene.is_empty = false;

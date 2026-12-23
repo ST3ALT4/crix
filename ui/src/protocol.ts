@@ -24,7 +24,13 @@ export interface Scene {
   compare?: [number, number];
   cells: Cell[];
   pointers: Pointer[];
-  nodes?: { id: string; label: string; changed?: boolean; pointers?: string[] }[];
+  null?: boolean; // linked structures: the variable points nowhere
+  rows?: number;
+  cols?: number;
+  focusRow?: number;
+  focusCol?: number;
+  focusNames?: [string, string];
+  nodes?: { id: string; label: string; changed?: boolean; loose?: boolean; pointers?: string[] }[];
   edges?: { from: string; to: string; label: string; changed?: boolean }[];
 }
 
@@ -33,6 +39,7 @@ export interface Value {
   value: string;
   type?: string;
   changed?: boolean;
+  outer?: boolean; // of the caller, not of the function running now
 }
 
 export interface Step {
@@ -40,6 +47,7 @@ export interface Step {
   function: string;
   narration: string;
   stdout?: string;
+  returned?: string; // by the call that ended just before this step
   scenes: Scene[];
   watches: Value[];
   vars: Value[];
@@ -51,6 +59,7 @@ export interface Result {
   function: string;
   language: string;
   code: string;
+  answer?: string;
   warning?: string;
   steps: Step[];
 }

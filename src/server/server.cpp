@@ -23,6 +23,8 @@ namespace {
 
 constexpr size_t MAX_REQUEST = 1 << 20;
 
+volatile sig_atomic_t g_stop = 0;
+
 struct Client {
   int fd = -1;
   std::string in, out;
@@ -73,6 +75,7 @@ public:
 
   int run() {
     signal(SIGPIPE, SIG_IGN);
+    for (int s : {SIGINT, SIGTERM, SIGHUP}) signal(s, [](int) { g_stop = 1; });   // stop the engine first
     m_html = load_page();
     if (m_html.empty()) {
       std::cerr << "Error: the web page is not built. Install bun and rebuild, or run: cd ui && bun install && bun build.ts\n";
@@ -93,7 +96,7 @@ public:
       std::cout << "CRIX is at " << url << "\nPress Ctrl+C to stop.\n" << std::flush;
     }
     if (!m_cfg.first_run.empty()) start(m_cfg.first_run);
-    while (step()) {}
+    while (!g_stop && step()) {}
     stop_engine();
     return EXIT_SUCCESS;
   }
@@ -119,7 +122,9 @@ private:
                                {m_engine.stdout_fd, POLLIN, 0}};
     for (const Client &c : m_clients)
       fds.push_back({c.fd, static_cast<short>(c.out.empty() ? POLLIN : POLLIN | POLLOUT), 0});
-    if (poll(fds.data(), fds.size(), -1) < 0) return errno == EINTR;
+    // The timeout covers a signal that arrives just before poll().
+    const int ready = poll(fds.data(), fds.size(), 1000);
+    if (ready <= 0) return ready == 0 || errno == EINTR;
 
     size_t i = 3;
     for (Client &c : m_clients) {

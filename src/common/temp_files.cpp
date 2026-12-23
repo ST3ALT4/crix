@@ -6,9 +6,9 @@
 namespace crix {
 
 namespace {
-// Fixed storage: a signal handler may not touch the heap. A run has a harness
-// and a binary; a path that finds no free slot is only not cleaned up on cancel.
-char g_paths[8][256];
+// Fixed storage: a signal handler may not touch the heap. A run has a
+// handful; a path that finds no free slot is only not cleaned up on cancel.
+char g_paths[16][256];
 }
 
 void track_temp_file(const std::string &path) {
@@ -29,7 +29,7 @@ void remove_temp_file(const std::string &path) {
 
 void remove_all_temp_files() {
   for (auto &slot : g_paths)
-    if (slot[0]) unlink(slot);
+    if (slot[0] && unlink(slot) != 0) rmdir(slot);   // a folder is tracked after its files
 }
 
 } // namespace crix
