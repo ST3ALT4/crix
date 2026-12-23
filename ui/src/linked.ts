@@ -9,7 +9,7 @@ const PAD = 16;
 const BADGE_H = 20;
 
 // How far the recursion is with a tree node.
-export type State = "" | "new" | "waiting" | "here" | "done";
+type State = "" | "new" | "waiting" | "here" | "done";
 
 interface Node {
   label: string;
@@ -21,7 +21,7 @@ interface Node {
   relinked: boolean;
 }
 
-export interface Drawing {
+interface Drawing {
   round: boolean;
   nodes: { id: string; x: number; y: number; w: number; h: number; label: string; full: string; shown: boolean; changed: boolean; ends: boolean; state: State }[];
   links: { key: string; path: string; shown: boolean; changed: boolean; arrow: boolean; onPath: boolean }[];
@@ -204,7 +204,7 @@ function placeGraph(steps: Step[], title: string, nodes: Map<string, Node>, w: n
 }
 
 // Where the recursion stands with each node, and what each finished call gave.
-export function progress(story: Moment[], at: number): { states: Map<string, State>; gave: Map<string, string> } {
+function progress(story: Moment[], at: number): { states: Map<string, State>; gave: Map<string, string> } {
   const states = new Map<string, State>();
   const gave = new Map<string, string>();
   for (let i = 0; i <= at && i < story.length; ++i) {

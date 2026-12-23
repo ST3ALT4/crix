@@ -1,20 +1,9 @@
 #include "common/compiler_helper.h"
 #include "common/language.h"
 #include "common/temp_files.h"
-#include <cstdlib>
-#include <fstream>
+#include <cstdio>
 #include <sys/stat.h>
 #include <unistd.h>
-
-static bool is_elf_file(const std::string &path) {
-  std::ifstream f(path, std::ios::binary);
-  if (!f.is_open())
-    return false;
-  char magic[4] = {0};
-  f.read(magic, 4);
-  return (magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' &&
-          magic[3] == 'F');
-}
 
 void CompiledTarget::cleanup() {
   if (is_temporary && !binary_path.empty()) {
@@ -23,9 +12,7 @@ void CompiledTarget::cleanup() {
   }
 }
 
-CompiledTarget
-prepare_target(const std::string &input_path,
-               const std::vector<std::string> &extra_compile_flags) {
+CompiledTarget prepare_target(const std::string &input_path) {
   CompiledTarget target;
   target.source_path = input_path;
 
@@ -34,14 +21,6 @@ prepare_target(const std::string &input_path,
   if (stat(input_path.c_str(), &st) != 0) {
     target.success = false;
     target.error_message = "File does not exist: " + input_path;
-    return target;
-  }
-
-  // If already an ELF binary
-  if (is_elf_file(input_path)) {
-    target.binary_path = input_path;
-    target.is_temporary = false;
-    target.success = true;
     return target;
   }
 
@@ -80,9 +59,6 @@ prepare_target(const std::string &input_path,
     default:
       cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\" -lm";
       break;
-  }
-  for (const auto &flag : extra_compile_flags) {
-    cmd += " " + flag;
   }
   cmd += " 2>&1";
 

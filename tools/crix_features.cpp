@@ -5,21 +5,14 @@
 //
 // Usage: crix-features [options] (<source> | --arena=SPEC.json [--harness-out=PATH])
 // One JSON object per sampled step:
-//   {"program", "lang", "step", "function", "depth", "vars": [{"name", ...}]}
+//   {"program", "step", "function", "vars": [{"name", ...}]}
 // --values      adds the step's "line" and, per variable, the debugger's
 //               "type", "value" (raw text), "len" (element count) and "shape"
 //               (kind, array_dim, self_ref_fields, has_cycle), for the offline
 //               labeller (model/data/autolabel.py). Never model inputs.
-// --facts       adds program facts (src/static/fact_extractor.cpp): per variable
-//               "facts": [flags, writes, delta, trend, in_bounds] and per step
-//               "rels": [[relation, from, to], ...] (indices into "vars").
-// --program-graph  adds a first line {"program_graph": {...}} (the live-LSP
-//               graph, src/static/program_graph.cpp) and per variable "gsym",
-//               the symbol it resolves to (-1 = none).
-// --plan-inputs (implies --facts --program-graph) adds the model's exact
-//               inputs (src/model/plan_features.cpp): a {"plan_program": {...}}
-//               line with their version and, after the steps, one
-//               {"plan_function": {...}} line per function.
+// --plan-inputs adds the model's exact inputs (src/model/plan_features.cpp):
+//               a {"plan_program": {...}} line with their version and, after
+//               the steps, one {"plan_function": {...}} line per function.
 // --model=DIR   also runs the model from DIR: a {"plan": {...}} line per
 //               function (per variable: layout, display, target name, primary
 //               score, and the raw logits), for parity checks and evaluation.
@@ -28,7 +21,6 @@
 //               "program" is then the harness, written to --harness-out=PATH
 //               when given (else a /tmp/crix_arena_* file).
 
-#include "common/language.h"
 #include "common/value_utils.h"
 #include "model/plan_features.h"
 #include "model/plan_model.h"
@@ -45,17 +37,6 @@
 namespace {
 
 std::string q(const std::string &s) { return "\"" + crix::json_escape(s) + "\""; }
-
-const char *lang_name(crix::SourceLanguage l) {
-  switch (l) {
-    case crix::SourceLanguage::C:      return "c";
-    case crix::SourceLanguage::CPP:    return "cpp";
-    case crix::SourceLanguage::RUST:   return "rust";
-    case crix::SourceLanguage::GO:     return "go";
-    case crix::SourceLanguage::PYTHON: return "python";
-    default:                           return "other";
-  }
-}
 
 // Labeller-only value shape (never a model input): "kind:K array_dim:D self_ref_fields:N has_cycle:C".
 int self_ref_fields(const std::string &bare, const std::vector<std::pair<std::string, RuntimeValue>> &fields) {
@@ -112,8 +93,8 @@ std::string shape(const StepRecord &step, const RuntimeValue &v) {
 }
 
 int usage() {
-  std::cerr << "usage: crix-features [--max-steps=N] [--every=K] [--values] [--facts] [--program-graph] "
-               "[--plan-inputs] [--model=DIR] (<source> | --arena=SPEC.json [--harness-out=PATH])\n";
+  std::cerr << "usage: crix-features [--max-steps=N] [--values] [--plan-inputs] [--model=DIR] "
+               "(<source> | --arena=SPEC.json [--harness-out=PATH])\n";
   return 2;
 }
 
@@ -122,25 +103,18 @@ int usage() {
 int main(int argc, char **argv) {
   TracePipelineConfig cfg;
   cfg.skip_plan = true;
-  size_t every = 1;
   std::string model_dir, arena_spec, harness_out;
-  bool values = false, with_facts = false, with_graph = false, plan_inputs = false;
+  bool values = false, plan_inputs = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a.rfind("--max-steps=", 0) == 0) {
       cfg.max_steps = static_cast<size_t>(std::max(1, std::atoi(a.c_str() + 12)));
-    } else if (a.rfind("--every=", 0) == 0) {
-      every = static_cast<size_t>(std::max(1, std::atoi(a.c_str() + 8)));
     } else if (a.rfind("--model=", 0) == 0) {
       model_dir = a.substr(8);
     } else if (a == "--values") {
       values = true;
-    } else if (a == "--facts") {
-      with_facts = true;
     } else if (a == "--plan-inputs") {
-      plan_inputs = with_facts = with_graph = true;
-    } else if (a == "--program-graph") {
-      with_graph = true;
+      plan_inputs = true;
     } else if (a.rfind("--arena=", 0) == 0) {
       arena_spec = a.substr(8);
     } else if (a.rfind("--harness-out=", 0) == 0) {
@@ -185,45 +159,27 @@ int main(int argc, char **argv) {
     return 1;
   }
   const ExecutionTrace &trace = res.trace;
-  const ProgramGraph &graph = res.program_graph;
-  const char *lang = lang_name(crix::language_from_path(cfg.source_path));
 
-  if (with_graph) std::cout << "{\"program_graph\": " << graph.to_json() << "}\n";
   if (plan_inputs) std::cout << "{\"plan_program\": {\"version\":" << plan::VERSION << "}}\n";
 
-  for (size_t si = 0; si < trace.steps.size(); si += every) {
+  for (size_t si = 0; si < trace.steps.size(); ++si) {
     const StepRecord &step = trace.steps[si];
     if (step.variables.empty()) continue;
-    const facts::StepFacts *sf = si < res.step_facts.size() ? &res.step_facts[si] : nullptr;
 
-    std::cout << "{\"program\": " << q(cfg.source_path) << ", \"lang\": " << q(lang)
-              << ", \"step\": " << step.step_number << ", \"function\": " << q(step.function_name)
-              << ", \"depth\": " << step.call_stack.size();
+    std::cout << "{\"program\": " << q(cfg.source_path) << ", \"step\": " << step.step_number << ", \"function\": " << q(step.function_name);
     if (values) std::cout << ", \"line\": " << step.line;
     std::cout << ", \"vars\": [";
     for (size_t vi = 0; vi < step.variables.size(); ++vi) {
       const std::string &name = step.variables[vi].first;
       std::cout << (vi ? ", " : "") << "{\"name\": " << q(name);
-      if (with_graph) std::cout << ", \"gsym\": " << graph.resolve(step, name);
       if (values) {
         const RuntimeValue &rv = step.variables[vi].second;
         std::cout << ", \"type\": " << q(rv.type_name) << ", \"value\": " << q(rv.raw_value)
                   << ", \"len\": " << rv.elements.size() << ", \"shape\": " << q(shape(step, rv));
       }
-      if (with_facts && sf && vi < sf->vars.size()) {
-        const facts::StepFacts::Var &f = sf->vars[vi];
-        std::cout << ", \"facts\": [" << f.flags << ", " << f.writes << ", " << f.delta << ", " << f.trend << ", "
-                  << f.in_bounds << "]";
-      }
       std::cout << "}";
     }
     std::cout << "]";
-    if (with_facts && sf) {
-      std::cout << ", \"rels\": [";
-      for (size_t i = 0; i < sf->rels.size(); ++i)
-        std::cout << (i ? ", " : "") << "[" << sf->rels[i][0] << ", " << sf->rels[i][1] << ", " << sf->rels[i][2] << "]";
-      std::cout << "]";
-    }
     std::cout << "}\n";
   }
   if (!plan_inputs && !model.loaded()) return 0;

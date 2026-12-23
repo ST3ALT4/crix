@@ -267,7 +267,6 @@
     </form>
   {/if}
   {#if error}<pre class="error" role="alert">{error}</pre>{/if}
-  {#if result?.warning && !error}<pre class="error">{result.warning}</pre>{/if}
 
   {#if step}
     <main class={{ stale: running || !!error }}>

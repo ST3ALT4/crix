@@ -11,7 +11,6 @@
 #include "model/plan_features.h"
 #include "model/render_plan.h"
 #include "static/fact_extractor.h"
-#include "static/program_graph.h"
 
 #include <memory>
 #include <string>
@@ -40,7 +39,7 @@ public:
   PlanModel(const PlanModel &) = delete;
   PlanModel &operator=(const PlanModel &) = delete;
 
-  // Loads <dir>/plan.json and function.onnx. False with `error` set if
+  // Loads <dir>/plan.json and function.onnx (dir "" = default_dir()). False with `error` set if
   // anything is missing or does not match this build's feature version.
   bool load(const std::string &dir, std::string &error);
   bool loaded() const;
@@ -59,13 +58,5 @@ private:
   struct Impl;
   std::unique_ptr<Impl> m_;
 };
-
-// Runs the whole input side for a trace: program graph (live LSP) + facts.
-struct PlanInputs {
-  ProgramGraph graph;
-  std::vector<facts::StepFacts> step_facts;
-};
-PlanInputs compute_plan_inputs(const ExecutionTrace &trace, const std::string &source_path,
-                               const ProgramGraph *prebuilt_graph = nullptr);
 
 #endif  // CRIX_PLAN_MODEL_H

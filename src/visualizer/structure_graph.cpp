@@ -439,30 +439,3 @@ StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &p
   }
   return b.g;
 }
-
-StructureGraph build_recursion_graph(const StepRecord &step) {
-  StructureGraph g;
-  g.recursion = true;
-  const std::string fn = step.call_stack.empty() ? "fn" : step.call_stack[0].name;
-  g.description = "Call stack (" + fn + "(), depth " + std::to_string(step.call_stack.size()) + ")";
-  for (size_t i = 0; i < step.call_stack.size(); ++i) {
-    const auto &frame = step.call_stack[i];
-    StructureNode node;
-    node.id = std::to_string(i);
-    node.type = "Frame " + std::to_string(i);
-    std::string summary = frame.name + "()";
-    if (!frame.variables.empty()) {
-      summary += " [";
-      for (size_t vi = 0; vi < frame.variables.size() && vi < 3; ++vi) {
-        if (vi > 0) summary += ", ";
-        summary += frame.variables[vi].first + "=" + frame.variables[vi].second.to_string();
-      }
-      summary += "]";
-    }
-    node.label = std::move(summary);
-    node.is_mutated = (i == 0);
-    g.nodes.push_back(std::move(node));
-    if (i + 1 < step.call_stack.size()) g.edges.push_back({std::to_string(i + 1), std::to_string(i), "calls", false});
-  }
-  return g;
-}

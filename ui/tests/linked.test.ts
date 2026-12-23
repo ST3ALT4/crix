@@ -5,7 +5,7 @@ import type { Moment } from "../src/story";
 
 type Link = [string, string, string];
 const step = (layout: string, ids: string[], edges: Link[], more: Partial<Scene> = {}): Step => ({
-  line: 1, function: "f", narration: "", watches: [], vars: [], stack: ["f"],
+  line: 1, function: "f", watches: [], vars: [], stack: ["f"],
   scenes: [{
     title: "head", type: "", layout, cells: [], pointers: [],
     nodes: ids.map((id) => ({ id, label: id.slice(2) })),

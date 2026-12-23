@@ -2,7 +2,6 @@
 #define COMPILER_HELPER_H
 
 #include <string>
-#include <vector>
 
 struct CompiledTarget {
   std::string binary_path;
@@ -41,9 +40,7 @@ struct CompiledTarget {
   ~CompiledTarget() { cleanup(); }
 };
 
-CompiledTarget
-prepare_target(const std::string &input_path,
-               const std::vector<std::string> &extra_compile_flags = {});
+CompiledTarget prepare_target(const std::string &input_path);
 
 std::string detect_dap_adapter(const std::string &source_path);
 

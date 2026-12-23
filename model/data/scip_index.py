@@ -20,7 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 EXTRA_PATHS = [os.path.expanduser(p) for p in ("~/go/bin", "~/.local/bin", "~/.cargo/bin")]
 VENV_BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".venv", "bin")

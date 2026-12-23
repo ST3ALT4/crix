@@ -8,7 +8,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
-#include <unordered_set>
+#include <unordered_map>
 #include <cstdio>
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -150,7 +150,7 @@ static TraceHeadline analyze_headline(const ExecutionTrace& trace, const std::ve
     h.primary_var = h.plan.vars[static_cast<size_t>(h.plan.primary)].name;
     h.graph       = build_structure_graph(peak_step, h.plan, h.plan.primary);
   }
-  h.complexity  = ComplexityEstimator::estimate(trace, h.primary_var);
+  h.complexity  = estimate_complexity(trace, h.primary_var);
   return h;
 }
 

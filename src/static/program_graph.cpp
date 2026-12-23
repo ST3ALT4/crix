@@ -1,7 +1,9 @@
 #include "static/program_graph.h"
 
 #include "common/language.h"
+#include "common/subprocess.h"
 #include "common/trace_model.h"
+#include "common/value_utils.h"
 #include "static/lsp_client.h"
 
 #include <json/json.h>
@@ -20,18 +22,6 @@
 
 namespace fs = std::filesystem;
 
-namespace {
-// The command's program: a path, or a name found on $PATH.
-bool program_exists(const std::string &cmd) {
-  const std::string prog = cmd.substr(0, cmd.find(' '));
-  if (prog.find('/') != std::string::npos) return access(prog.c_str(), X_OK) == 0;
-  const char *path = std::getenv("PATH");
-  std::stringstream dirs(path ? path : "");
-  for (std::string dir; std::getline(dirs, dir, ':');)
-    if (!dir.empty() && access((dir + "/" + prog).c_str(), X_OK) == 0) return true;
-  return false;
-}
-}  // namespace
 using crix::SourceLanguage;
 
 namespace {
@@ -61,24 +51,6 @@ int utf16_to_byte(const std::string &line, int units) {
     i += len;
   }
   return static_cast<int>(std::min(i, line.size()));
-}
-
-std::string hover_text(const Json::Value &c) {
-  std::string raw;
-  if (c.isString()) raw = c.asString();
-  else if (c.isObject()) raw = c["value"].asString();
-  else if (c.isArray()) {
-    for (const auto &x : c) raw += (raw.empty() ? "" : "\n") + (x.isString() ? x.asString() : x["value"].asString());
-  }
-  std::string out;
-  std::istringstream ss(raw);
-  for (std::string line; std::getline(ss, line);) {
-    while (!line.empty() && (line.back() == ' ' || line.back() == '\r')) line.pop_back();
-    if (line.rfind("```", 0) == 0 || line == "---" || line.empty()) continue;
-    out += (out.empty() ? "" : "\n") + line;
-  }
-  if (out.size() > 400) out.resize(400);
-  return out;
 }
 
 // A throwaway project for servers that analyse nothing outside one. Removed on destruction.
@@ -147,8 +119,6 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
   char buf[PATH_MAX];
   const std::string abs_path = realpath(path.c_str(), buf) ? std::string(buf) : path;
   const SourceLanguage lang = crix::language_from_path(path);
-  g.path = path;
-  g.language = crix::lsp_language_id(lang);
   if (!crix::read_text_file(abs_path, g.source)) return fail("cannot read " + abs_path);
   const std::vector<std::string> lines = split_lines(g.source);
 
@@ -161,7 +131,7 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
   // killed; one session per traced program fills /tmp. Keep preambles in memory instead.
   if (cmd.rfind("clangd", 0) == 0 && cmd.find("--pch-storage") == std::string::npos) cmd += " --pch-storage=memory";
   crix::LspClient lsp;
-  if (!program_exists(cmd)) return fail("language server not found on PATH: " + cmd);
+  if (!crix::program_exists(cmd)) return fail("language server not found on PATH: " + cmd);
   if (!lsp.start(cmd, ws.root)) return fail("cannot start " + cmd);
 
   // ── initialize ────────────────────────────────────────────────────────────
@@ -171,8 +141,6 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
   init["rootUri"] = crix::path_to_uri(ws.root);
   Json::Value &td = init["capabilities"]["textDocument"];
   td["documentSymbol"]["hierarchicalDocumentSymbolSupport"] = true;
-  td["hover"]["contentFormat"].append("plaintext");
-  td["hover"]["contentFormat"].append("markdown");
   td["semanticTokens"]["requests"]["full"] = true;
   td["semanticTokens"]["formats"].append("relative");
   for (const char *t : TOKEN_TYPES) td["semanticTokens"]["tokenTypes"].append(t);
@@ -194,7 +162,7 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
 
   Json::Value open;
   open["textDocument"]["uri"] = uri;
-  open["textDocument"]["languageId"] = g.language;
+  open["textDocument"]["languageId"] = crix::lsp_language_id(lang);
   open["textDocument"]["version"] = 1;
   open["textDocument"]["text"] = g.source;
   lsp.notify("textDocument/didOpen", open);
@@ -226,8 +194,8 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
     return by_def[key] = static_cast<int>(g.symbols.size()) - 1;
   };
 
-  // Hierarchical DocumentSymbol, or flat SymbolInformation (owner/function by containment below).
-  std::function<void(const Json::Value &, int, int)> walk = [&](const Json::Value &n, int owner, int fn) {
+  // Hierarchical DocumentSymbol, or flat SymbolInformation (function by containment below).
+  std::function<void(const Json::Value &, int)> walk = [&](const Json::Value &n, int fn) {
     const bool flat = n.isMember("location");
     const Json::Value &range = flat ? n["location"]["range"] : n["range"];
     const Json::Value &sel = flat ? range : n["selectionRange"];
@@ -238,13 +206,12 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
     s.def_col = col(s.def_line, sel["start"]["character"].asInt());
     s.full_start = range["start"]["line"].asInt();
     s.full_end = range["end"]["line"].asInt();
-    s.owner = owner;
     s.function = fn;
     const int idx = add_symbol(std::move(s));
     const int child_fn = is_function_kind(g.symbols[static_cast<size_t>(idx)].kind) ? idx : fn;
-    for (const auto &c : n["children"]) walk(c, idx, child_fn);
+    for (const auto &c : n["children"]) walk(c, child_fn);
   };
-  for (const auto &n : ds["result"]) walk(n, -1, -1);
+  for (const auto &n : ds["result"]) walk(n, -1);
 
   // Variable / parameter declarations from semantic tokens.
   std::vector<DeclToken> decls;
@@ -316,7 +283,6 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
             ps.def_line = line;
             ps.def_col = static_cast<int>(pos);
             ps.function = static_cast<int>(f);
-            ps.owner = static_cast<int>(f);
             g.symbols[static_cast<size_t>(add_symbol(std::move(ps)))].param = true;   // also when documentSymbol had it
             at_param_start = false;
             pos = e;
@@ -339,7 +305,7 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
     if (c >= 0 && l[static_cast<size_t>(c)] == '.') sym.kind = 8;   // Field
   }
 
-  // Enclosing function (and owner) by containment for symbols the hierarchy did not place.
+  // Enclosing function by containment for symbols the hierarchy did not place.
   for (size_t i = 0; i < g.symbols.size(); ++i) {
     auto &s = g.symbols[i];
     if (s.function >= 0) continue;
@@ -351,84 +317,10 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
       if (fs_.full_end - fs_.full_start < span) { span = fs_.full_end - fs_.full_start; best = static_cast<int>(f); }
     }
     s.function = best;
-    if (s.owner < 0) s.owner = best;
   }
-
-  // ── documentHighlight + hover per symbol (pipelined) ────────────────────────
-  std::vector<std::pair<int, int>> ids(g.symbols.size(), {-1, -1});
-  auto provides = [&](const char *k) {
-    const Json::Value &v = caps[k];
-    return !v.isNull() && !(v.isBool() && !v.asBool());
-  };
-  const bool has_highlight = provides("documentHighlightProvider");
-  const bool has_hover = provides("hoverProvider");
-  auto position = [&](const ProgramGraph::Symbol &s) {
-    Json::Value p;
-    p["textDocument"]["uri"] = uri;
-    int units = s.def_col;
-    if (!utf8 && s.def_line < static_cast<int>(lines.size())) {   // byte -> UTF-16 units
-      units = 0;
-      const std::string &l = lines[static_cast<size_t>(s.def_line)];
-      for (size_t i = 0; i < l.size() && static_cast<int>(i) < s.def_col;) {
-        const unsigned char ch = static_cast<unsigned char>(l[i]);
-        const size_t len = ch < 0x80 ? 1 : (ch >> 5) == 0x6 ? 2 : (ch >> 4) == 0xE ? 3 : 4;
-        units += len == 4 ? 2 : 1;
-        i += len;
-      }
-    }
-    p["position"]["line"] = s.def_line;
-    p["position"]["character"] = units;
-    return p;
-  };
-  for (size_t i = 0; i < g.symbols.size(); ++i) {
-    const Json::Value p = position(g.symbols[i]);
-    if (has_highlight) ids[i].first = lsp.send("textDocument/documentHighlight", p);
-    if (has_hover) ids[i].second = lsp.send("textDocument/hover", p);
-  }
-
-  std::map<std::pair<int, int>, size_t> occ_at;   // (line, start) -> occurrence
-  auto add_occ = [&](int line, int start, int end, int sym) {
-    const auto &s = g.symbols[static_cast<size_t>(sym)];
-    const bool is_def = line == s.def_line && start == s.def_col;
-    auto it = occ_at.find({line, start});
-    if (it != occ_at.end()) {
-      auto &o = g.occurrences[it->second];
-      if (is_def && !o.is_def) o = {line, start, end, sym, true};   // a symbol owns its own definition
-      return;
-    }
-    occ_at[{line, start}] = g.occurrences.size();
-    g.occurrences.push_back({line, start, end, sym, is_def});
-  };
-  bool timed_out = false;
-  for (size_t i = 0; i < g.symbols.size() && !timed_out; ++i) {
-    Json::Value r;
-    if (ids[i].first >= 0) {
-      if (!lsp.wait(ids[i].first, r, cfg.timeout_ms)) { timed_out = true; break; }
-      for (const auto &h : r["result"]) {
-        const int l = h["range"]["start"]["line"].asInt();
-        if (h["range"]["end"]["line"].asInt() != l) continue;
-        add_occ(l, col(l, h["range"]["start"]["character"].asInt()), col(l, h["range"]["end"]["character"].asInt()),
-                static_cast<int>(i));
-      }
-    }
-    if (ids[i].second >= 0) {
-      if (!lsp.wait(ids[i].second, r, cfg.timeout_ms)) { timed_out = true; break; }
-      if (r["result"].isObject()) g.symbols[i].hover = hover_text(r["result"]["contents"]);
-    }
-  }
-  if (timed_out && cfg.verbose) std::cerr << "[graph] highlight/hover timed out; graph is partial\n";
-  for (size_t i = 0; i < g.symbols.size(); ++i) {   // every definition is an occurrence
-    const auto &s = g.symbols[i];
-    if (s.def_line >= 0 && s.def_line < static_cast<int>(lines.size()))
-      add_occ(s.def_line, s.def_col, s.def_col + static_cast<int>(s.name.size()), static_cast<int>(i));
-  }
-  std::sort(g.occurrences.begin(), g.occurrences.end(), [](const auto &a, const auto &b) {
-    return a.line != b.line ? a.line < b.line : a.start < b.start;
-  });
 
   if (cfg.verbose) {
-    std::cerr << "[graph] " << g.symbols.size() << " symbols, " << g.occurrences.size() << " occurrences ("
-              << cmd << ")\n";
+    std::cerr << "[graph] " << g.symbols.size() << " symbols (" << cmd << ")\n";
   }
   return g;
 }
@@ -495,39 +387,4 @@ int ProgramGraph::resolve(const StepRecord &step, const std::string &var_name) c
   for (size_t i = 1; r < 0 && i < step.call_stack.size(); ++i)
     r = find_variable(*this, step.call_stack[i].name, var_name, step.call_stack[i].line, false);
   return r >= 0 ? r : find_variable(*this, step.function_name, var_name, step.line, true);
-}
-
-std::string ProgramGraph::to_json() const {
-  Json::Value j;
-  j["path"] = path;
-  j["language"] = language;
-  j["source"] = source;
-  j["symbols"] = Json::arrayValue;
-  for (const auto &s : symbols) {
-    Json::Value o;
-    o["name"] = s.name;
-    o["kind"] = s.kind;
-    o["param"] = s.param;
-    o["def"].append(s.def_line);
-    o["def"].append(s.def_col);
-    o["full"].append(s.full_start);
-    o["full"].append(s.full_end);
-    o["hover"] = s.hover;
-    o["owner"] = s.owner;
-    o["function"] = s.function;
-    j["symbols"].append(o);
-  }
-  j["occurrences"] = Json::arrayValue;
-  for (const auto &oc : occurrences) {
-    Json::Value o;
-    o.append(oc.line);
-    o.append(oc.start);
-    o.append(oc.end);
-    o.append(oc.sym);
-    o.append(oc.is_def ? 1 : 0);
-    j["occurrences"].append(o);
-  }
-  Json::StreamWriterBuilder w;
-  w["indentation"] = "";
-  return Json::writeString(w, j);
 }

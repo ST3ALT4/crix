@@ -25,8 +25,6 @@ from real_eval import base_name, short_function  # noqa: E402
 
 VERSION = 2
 LEX_VOCAB = 4096
-MAX_VARS = 64
-MAX_SNAPSHOTS = 64
 RUN_SNAPSHOTS = 16
 TYPE_LEN = 8
 NUM_FLAGS = 19

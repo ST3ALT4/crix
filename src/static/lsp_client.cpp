@@ -4,7 +4,6 @@
 #include <unistd.h>
 
 #include <chrono>
-#include <fstream>
 #include <memory>
 #include <sstream>
 
@@ -20,15 +19,6 @@ std::string path_to_uri(const std::string &path) {
     else               out += static_cast<char>(c);
   }
   return out;
-}
-
-bool read_text_file(const std::string &path, std::string &out) {
-  std::ifstream f(path, std::ios::in);
-  if (!f.is_open()) return false;
-  std::ostringstream ss;
-  ss << f.rdbuf();
-  out = ss.str();
-  return true;
 }
 
 namespace {

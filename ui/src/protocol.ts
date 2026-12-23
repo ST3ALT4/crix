@@ -9,7 +9,7 @@ export interface Cell {
   fields?: { name: string; value: string }[];
 }
 
-export interface Pointer {
+interface Pointer {
   label: string;
   at: number;
 }
@@ -18,8 +18,6 @@ export interface Scene {
   title: string;
   type: string;
   layout: string;
-  compareText?: string;
-  scope?: string;
   window?: [number, number];
   focus?: number;
   compare?: [number, number];
@@ -47,7 +45,6 @@ export interface Value {
 export interface Step {
   line: number; // in the answer, from 1; 0 = outside it
   function: string;
-  narration: string;
   stdout?: string;
   returned?: string; // by the call that ended just before this step
   scenes: Scene[];
@@ -75,7 +72,6 @@ export interface Result {
   input?: string;
   first?: number;
   edits?: Edit[];
-  warning?: string;
   steps: Step[];
 }
 

@@ -16,9 +16,6 @@
 
 enum class HarnessLanguage { C, CPP, PYTHON, RUST, GO };
 
-// Auto-detect language from source text heuristics
-HarnessLanguage detect_harness_language(const std::string& src);
-
 struct TestInput {
   std::string name;    // e.g. "nums"
   std::string type;    // optional: used only when the signature has no type (unannotated Python)

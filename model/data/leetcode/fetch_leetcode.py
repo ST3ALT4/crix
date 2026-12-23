@@ -7,10 +7,8 @@ done by a `python3 -I` child script (_read_parquet.py) that lives outside it.
   python3 fetch_leetcode.py [--inspect]
 """
 import argparse
-import json
 import os
 import subprocess
-import sys
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))

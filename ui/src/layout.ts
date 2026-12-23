@@ -9,18 +9,18 @@ const INDEX_H = 20;
 const ARC_H = 26;
 const PAD = 8;
 
-export interface Box {
+interface Box {
   x: number;
   y: number;
   w: number;
 }
 
-export interface Pill extends Box {
+interface Pill extends Box {
   key: string;
   label: string;
 }
 
-export interface CellsLayout {
+interface CellsLayout {
   cells: Box[];
   pills: Pill[];
   windows: { x: number; y: number; w: number; h: number }[];

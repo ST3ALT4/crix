@@ -1,44 +1,43 @@
-#include <algorithm>
-#include <cstdlib>
 #include "runtime/runtime_analyze.h"
 #include "common/compiler_helper.h"
-#include "common/temp_files.h"
-#include "runtime/harness_generator.h"
 #include "common/language.h"
 #include "common/subprocess.h"
+#include "common/temp_files.h"
 #include "common/trace_model.h"
 #include "common/value_utils.h"
+#include "runtime/dap_types.h"
+#include "runtime/harness_generator.h"
 #include "static/fact_extractor.h"
 
 #include <dap/dap.h>
 #include <dap/io.h>
-#include <dap/protocol.h>
 #include <dap/network.h>
 #include <dap/session.h>
-#include <dap/typeof.h>
 
-#include <unistd.h>
+#include <sys/select.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iostream>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <regex>
 #include <set>
 #include <sstream>
-#include <iostream>
-#include <memory>
-#include <atomic>
-#include <mutex>
-#include <regex>
-#include <condition_variable>
-#include <unordered_map>
-#include <unordered_set>
-#include <chrono>
 #include <thread>
-#include <sys/select.h>
+#include <unordered_set>
 
 namespace {
 // Set while runtime_analyze_dap runs on this thread: true once the debug adapter
@@ -67,30 +66,6 @@ dap::ResponseOrError<T> await_response(dap::future<dap::ResponseOrError<T>> f) {
   return f.get();
 }
 }  // namespace
-
-namespace dap {
-struct CrixLaunchRequest : public LaunchRequest {
-  string program;
-  string cwd;
-  boolean stopOnEntry = false;
-  optional<boolean> showReturnValue;     // debugpy
-  optional<string> mode;  // dlv: "exec" to debug a prebuilt binary
-  optional<array<string>> initCommands;  // lldb-dap: run before the target is created
-};
-
-DAP_DECLARE_STRUCT_TYPEINFO(CrixLaunchRequest);
-DAP_IMPLEMENT_STRUCT_TYPEINFO_EXT(
-    CrixLaunchRequest,
-    LaunchRequest,
-    "launch",
-    DAP_FIELD(program, "program"),
-    DAP_FIELD(cwd, "cwd"),
-    DAP_FIELD(stopOnEntry, "stopOnEntry"),
-    DAP_FIELD(showReturnValue, "showReturnValue"),
-    DAP_FIELD(mode, "mode"),
-    DAP_FIELD(initCommands, "initCommands")
-);
-} // namespace dap
 
 // Grouping entries some adapters (debugpy) add next to real variables.
 static bool is_adapter_pseudo_variable(const std::string &name) {
@@ -860,11 +835,9 @@ static void capture_frames(dap::Session *session,
   for (size_t frame_idx = 0; frame_idx < frames.size(); ++frame_idx) {
     const auto &sf = frames[frame_idx];
     StackFrameInfo sfi;
-    sfi.id = sf.id;
     sfi.name = sf.name;
     sfi.file = sf.source.value({}).name.value("");
     sfi.line = static_cast<int>(sf.line);
-    sfi.col = static_cast<int>(sf.column);
 
     std::string sf_path = sf.source.value({}).path.value("");
     if (sfi.file.empty() && !sf_path.empty()) {
@@ -1103,10 +1076,8 @@ static void wait_or_kill(pid_t pid, std::chrono::milliseconds grace) {
 }
 
 static bool is_harness(const std::string &source_file) {
-  std::ifstream f(source_file);
-  std::stringstream text;
-  text << f.rdbuf();
-  return text.str().find("crix_h_env()") != std::string::npos;
+  std::string text;
+  return crix::read_text_file(source_file, text) && text.find("crix_h_env()") != std::string::npos;
 }
 
 RuntimeResult runtime_analyze_dap(
@@ -1117,6 +1088,7 @@ RuntimeResult runtime_analyze_dap(
   result.trace.source_file = source_file.empty() ? binary_path : source_file;
 
   dap::initialize();
+  load_dap_types();
 
   std::string adapter = config.adapter_path.empty()
                             ? detect_dap_adapter(source_file)
@@ -1153,21 +1125,17 @@ RuntimeResult runtime_analyze_dap(
     close(child.stdin_fd);  // dlv doesn't read stdin
     child.stdin_fd = -1;
   } else {
-  FILE *in_fp = fdopen(child.stdout_fd, "r");
-  FILE *out_fp = fdopen(child.stdin_fd, "w");
-  if (!in_fp || !out_fp) {
-    result.error_message = "Failed to open stream file descriptors for DAP.";
-    if (in_fp) fclose(in_fp); else close(child.stdout_fd);
-    if (out_fp) fclose(out_fp); else close(child.stdin_fd);
-    child.stdin_fd = child.stdout_fd = -1;
-    crix::kill_and_reap(child);
-    return result;
-  }
-
-  rw = dap::ReaderWriter::create(
-      dap::file(in_fp, true),
-      dap::file(out_fp, true)
-  );
+    FILE *in_fp = fdopen(child.stdout_fd, "r");
+    FILE *out_fp = fdopen(child.stdin_fd, "w");
+    if (!in_fp || !out_fp) {
+      result.error_message = "Failed to open stream file descriptors for DAP.";
+      if (in_fp) fclose(in_fp); else close(child.stdout_fd);
+      if (out_fp) fclose(out_fp); else close(child.stdin_fd);
+      child.stdin_fd = child.stdout_fd = -1;
+      crix::kill_and_reap(child);
+      return result;
+    }
+    rw = dap::ReaderWriter::create(dap::file(in_fp, true), dap::file(out_fp, true));
   }
 
   auto session = dap::Session::create();
@@ -1238,10 +1206,8 @@ RuntimeResult runtime_analyze_dap(
   std::map<std::string, std::string> return_types;
   if (HarnessLanguage hl; !is_python && !is_go &&
                           harness_language_from_name(source_file.substr(source_file.rfind('.') + 1), hl)) {
-    std::ifstream f(source_file);
-    std::ostringstream text;
-    text << f.rdbuf();
-    return_types = function_return_types(text.str(), hl);
+    std::string text;
+    if (crix::read_text_file(source_file, text)) return_types = function_return_types(text, hl);
   }
 
   while (step_count < config.max_steps) {
@@ -1352,15 +1318,9 @@ RuntimeResult runtime_analyze_dap(
     direct = true;
 
     // Advance execution
-    if (config.step_into_user_functions) {
-      dap::StepInRequest step_in;
-      step_in.threadId = tid;
-      session->send(step_in);
-    } else {
-      dap::NextRequest step_next;
-      step_next.threadId = tid;
-      session->send(step_next);
-    }
+    dap::StepInRequest step_in;
+    step_in.threadId = tid;
+    session->send(step_in);
   }
 
   const bool watchdog_died = watchdog.dead() && !ev.is_terminated;

@@ -20,7 +20,7 @@ flowchart LR
     Feat --> Model["PlanModel (ONNX: function.onnx)"]
     Model --> Plan["RenderPlan per step"]
     Plan --> Graph["structure_graph (StructureGraph)"]
-    Graph --> Adapter["TraceVisualAdapter (VisualScene)"]
+    Graph --> Adapter["trace_visual_adapter (VisualScene)"]
     Adapter --> Json["engine (JSON result)"]
     Json --> Page["ui/ (sentences, SVG)"]
     Json --> Editor["editors/nvim, editors/vscode"]
@@ -45,36 +45,36 @@ flowchart LR
 |------|------------------------------|
 | `trace_model.h`, `trace_model.cpp` | `ExecutionTrace`, `StepRecord`, `StepDelta`, `ArrayMutation`, `StackFrameInfo`, `RuntimeValue`, `compute_delta()`. |
 | `compiler_helper.h`, `compiler_helper.cpp` | `prepare_target()`, `detect_dap_adapter()` — compiles C/C++/Rust/Go with debug info. |
-| `value_utils.h`, `value_utils.cpp` | String/number helpers: `parse_strict_int64`, `json_escape`, `to_lower`, `path_basename`, `compare_relation`, `has_dap_error`; `exe_dir()`, from which the model and the Python environment are found. |
+| `value_utils.h`, `value_utils.cpp` | String/number helpers: `parse_strict_int64`, `json_escape`, `to_lower`, `path_basename`, `has_dap_error`, `read_text_file`; `exe_dir()`, from which the model and the Python environment are found. |
 | `temp_files.h`, `temp_files.cpp` | The run's temporary files, removed also when CRIX is interrupted. |
 | `language.h`, `language.cpp` | `SourceLanguage`, `language_from_path()`, `lsp_language_id()`, `default_lsp_server()`, `default_dap_adapter()` — single source of per-language defaults. |
-| `subprocess.h`, `subprocess.cpp` | `spawn_piped()` / `kill_and_reap()` — fork/exec with stdin/stdout pipes (used for DAP adapters and LSP servers). |
+| `subprocess.h`, `subprocess.cpp` | `spawn_piped()` / `kill_and_reap()` — fork/exec with stdin/stdout pipes (used for DAP adapters and LSP servers); `program_exists()`. |
 
 ### 3. Static Analysis (`include/static/`, `src/static/`)
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
 | `lsp_client.h`, `lsp_client.cpp` | `LspClient` — JSON-RPC over a language server's stdio (requests, notifications, server-to-client requests). |
-| `program_graph.h`, `program_graph.cpp` | `ProgramGraph`, `build_program_graph()`, `detect_lsp_server()` — one language-server session per program: symbols (kind, parameter flag, hover type, owner, enclosing function) and every occurrence, from `documentSymbol`, semantic tokens, `documentHighlight` and `hover`. Temp Cargo / Go module workspaces for rust-analyzer and gopls. `resolve(step, var)` maps a traced variable to its symbol by walking the call stack. |
+| `program_graph.h`, `program_graph.cpp` | `ProgramGraph`, `build_program_graph()`, `detect_lsp_server()` — one language-server session per program: symbols (kind, parameter flag, position, enclosing function), from `documentSymbol` and semantic tokens. Temp Cargo / Go module workspaces for rust-analyzer and gopls. `resolve(step, var)` maps a traced variable to its symbol by walking the call stack. |
 | `fact_extractor.h`, `fact_extractor.cpp` | `facts::extract_static()`, `compute_step_facts()` — name-free per-variable flags (subscripted, compared, pushed, ...) and relations between a step's variables (indexes, compared-with, field-step-of, ...), plus dynamic delta / trend / in-bounds facts. |
 
 ### 4. Runtime Tracing & the Render-Plan Model (`include/runtime/`, `src/runtime/`, `include/model/`, `src/model/`)
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
 | `runtime_analyze.h`, `runtime_analyze.cpp` | `runtime_analyze_dap()`, `RuntimeConfig`, `MidRunOverride` — drives the debug adapter step by step, applies mid-run edits (`setVariable`, or an assignment behind a plain C pointer) and reads them back (`MidRunEdit`), and records `StepRecord`s (caller frames' locals merged in). Skips harness helper frames (`crix_h_*`), Python code values and dunders, and pages container children (max 256; garbage sizes of uninitialized containers are not fetched). |
-| `trace_pipeline.h`, `trace_pipeline.cpp` | `run_answer()` — harness, then `run_trace_pipeline()`, then keeps only the answer's own steps (`keep_answer_steps()`, after planning, so the model sees the whole trace). `run_trace_pipeline()` — program graph → compile → DAP trace → facts → `PlanModel::plan_functions()`. Fails with `Failure::MODEL` when no model is loaded. `run_answer()` serves headless mode; `crix-features` uses `run_trace_pipeline()`. |
+| `dap_types.h`, `dap_types.cpp` | `CrixLaunchRequest`; `load_dap_types()` — describes every DAP message type before a session starts, because cppdap does that lazily and without a lock (it corrupted the heap about once in 40 runs). |
+| `trace_pipeline.h`, `trace_pipeline.cpp` | `run_answer()` — harness, then `run_trace_pipeline()`, then keeps only the answer's own steps (`keep_answer_steps()`, after planning, so the model sees the whole trace). `run_trace_pipeline()` — program graph → compile → DAP trace → facts → `PlanModel::plan_functions()`. Fails with `Failure::MODEL` when no model is loaded. `crix` uses `run_answer()`, `crix-features` uses `run_trace_pipeline()`. |
 | `plan_features.h`, `plan_features.cpp` | `plan::function_inputs()` — the model's exact integer inputs (see "Render-plan model"). The only feature code: training reads these numbers from `crix-features --plan-inputs`. |
 | `render_plan.h` | `Layout`, `Display`, `VarPlan`, `FunctionPlan` (the model's decisions for one function), `RenderPlan` (one step's view of them). |
 | `plan_model.h`, `plan_model.cpp` | `PlanModel` — loads `plan.json` and `function.onnx`; `plan_functions()` decides once per function, `step_plans()` looks each step's variables up in those decisions. `default_dir()`: `$CRIX_MODEL_DIR`, `<exe>/../models/plan`, `./models/plan`. |
-| `complexity_estimator.h`, `complexity_estimator.cpp` | `ComplexityEstimator::estimate()` — heuristic Big-O estimation. |
+| `complexity_estimator.h`, `complexity_estimator.cpp` | `estimate_complexity()` — heuristic Big-O estimation. |
 | `harness_generator.h`, `harness_generator.cpp` | `load_answer()`, `generate_harness()`, `parse_example_inputs()` — read an answer file and wrap a pasted LeetCode answer (C, C++, Python, Rust, Go) with the problem's example input line: entry function chosen by parameter names, literals emitted from the signature's types, `ListNode` / `TreeNode` builders, LeetCode's C size / return-size conventions. |
 
 ### 5. Scenes (`include/visualizer/`, `src/visualizer/`)
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
 | `visual_model.h` | `VisualScene` (main structure, `companions`, `watches`), `VisualNode`, `VisualProperty`, `VisualPointer` — what to draw, without saying how. |
-| `structure_graph.h`, `structure_graph.cpp` | `build_structure_graph()` — the drawable graph of one STRUCTURE variable in its planned layout (cells, a string's characters, linked nodes, a heap's implicit tree, adjacency lists / matrices, map entries); the plan's markers become pointer badges, cursors, range windows and grid focus cells. `build_recursion_graph()` for steps with no structure. |
-| `trace_visual_adapter.h`, `trace_visual_adapter.cpp` | `TraceVisualAdapter::buildVisualScene()` — `StepRecord` + `RenderPlan` → `VisualScene`: primary structure, up to 3 companion structures, WATCH values; HIDE variables are left out. No name lists. |
-| `visualizer_config.h` | The options of a run. |
+| `structure_graph.h`, `structure_graph.cpp` | `build_structure_graph()` — the drawable graph of one STRUCTURE variable in its planned layout (cells, a string's characters, linked nodes, a heap's implicit tree, adjacency lists / matrices, map entries); the plan's markers become pointer badges, cursors, range windows and grid focus cells. |
+| `trace_visual_adapter.h`, `trace_visual_adapter.cpp` | `build_visual_scene()` — `StepRecord` + `RenderPlan` → `VisualScene`: primary structure, up to 3 companion structures, WATCH values; HIDE variables are left out. No name lists. |
 
 ### 6. Examples, Tests & Model Scripts (`examples/`, `tests/`, `tools/`, `model/`)
 | Path | Responsibility |
@@ -84,7 +84,7 @@ flowchart LR
 | `tests/test_runner.cpp` | Test runner entrypoint for `crix-test` (`--filter=NAME`). |
 | `tests/test_harness_gen.cpp` | Generates, compiles and runs LeetCode-style answers in C, C++, Python, Go and Rust (skips missing toolchains). |
 | `tests/test_compiler_and_trace.cpp` | Compilation and trace delta tests. |
-| `tests/test_visual_scene.cpp` | Swaps, comparisons and windows from a plan, caller-frame scope, companion structures. |
+| `tests/test_visual_scene.cpp` | Changed cells and windows from a plan, caller-frame variables, companion and empty structures. |
 | `tests/test_server.cpp`, `ui/tests/` | Messages, HTTP parsing, edits; the page's sentences, expressions and layouts. |
 | `tests/test_fact_extractor.cpp`, `tests/test_program_graph.cpp` | Facts; program graphs from clangd, gopls, pyright and rust-analyzer (skips missing servers). |
 | `tests/test_plan_model.cpp` | Refusal without a model, plan helpers, structure graphs per layout, name-free model inputs. |

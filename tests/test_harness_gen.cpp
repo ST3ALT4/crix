@@ -1,6 +1,7 @@
 // Harnesses (src/runtime/harness_generator.cpp): real LeetCode-style
 // answers in every language are wrapped, compiled and run. A toolchain that is
 // not installed skips its cases.
+#include "common/subprocess.h"
 #include "runtime/harness_generator.h"
 #include "common/compiler_helper.h"
 
@@ -23,14 +24,6 @@
 
 namespace {
 
-bool on_path(const std::string &exe) {
-  const char *path = std::getenv("PATH");
-  std::stringstream ss(path ? path : "");
-  for (std::string dir; std::getline(ss, dir, ':');)
-    if (!dir.empty() && access((dir + "/" + exe).c_str(), X_OK) == 0) return true;
-  return false;
-}
-
 std::string run(const std::string &cmd, int &status) {
   std::string out;
   FILE *p = popen((cmd + " 2>&1").c_str(), "r");
@@ -51,7 +44,7 @@ struct Case {
 };
 
 int check_case(const Case &c) {
-  if (!on_path(c.tool)) {
+  if (!crix::program_exists(c.tool)) {
     std::cout << "  skip " << c.expect_fn << ": " << c.tool << " not on PATH\n";
     return 0;
   }

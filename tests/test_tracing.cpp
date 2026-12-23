@@ -1,8 +1,8 @@
 // Traces real programs through the debug adapters: values the tracer has to
 // read carefully or rebuild. Cases whose tools are not installed are skipped.
 #include "common/compiler_helper.h"
+#include "common/subprocess.h"
 #include "common/value_utils.h"
-#include "model/plan_model.h"
 #include "runtime/runtime_analyze.h"
 
 #include <cstdlib>
@@ -23,10 +23,6 @@
 
 namespace {
 
-bool installed(const std::string &tool) {
-  return std::system(("command -v " + tool + " >/dev/null 2>&1").c_str()) == 0;
-}
-
 RuntimeResult trace(const std::string &src) {
   CompiledTarget target = prepare_target(src);
   RuntimeResult r;
@@ -34,7 +30,7 @@ RuntimeResult trace(const std::string &src) {
     r.error_message = target.error_message;
     return r;
   }
-  const ProgramGraph graph = compute_plan_inputs(ExecutionTrace{}, src).graph;
+  const ProgramGraph graph = build_program_graph(src);
   RuntimeConfig cfg;
   cfg.adapter_path = detect_dap_adapter(src);
   cfg.max_steps = 200;
@@ -63,7 +59,7 @@ const RuntimeValue *field(const RuntimeValue *v, const std::string &name) {
 
 int run_tracing_tests() {
   const std::string dir = CRIX_TEST_FIXTURE_DIR;
-  if (!installed("lldb-dap") || !installed("clangd")) {
+  if (!crix::program_exists("lldb-dap") || !crix::program_exists("clangd")) {
     std::cout << "  skipped: lldb-dap or clangd is not installed\n";
     return 0;
   }
@@ -98,7 +94,7 @@ int run_tracing_tests() {
   }
 
   // Rust: containers have elements, smart pointers are node pointers.
-  if (!installed("rustc") || !installed("rust-analyzer")) {
+  if (!crix::program_exists("rustc") || !crix::program_exists("rust-analyzer")) {
     std::cout << "  skipped Rust: rustc or rust-analyzer is not installed\n";
     return 0;
   }

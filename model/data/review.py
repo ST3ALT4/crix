@@ -19,7 +19,6 @@ the labeller. Pre-filled labels can sway a reviewer; report that with scores.
 
 import argparse
 import collections
-import html
 import json
 import os
 import random

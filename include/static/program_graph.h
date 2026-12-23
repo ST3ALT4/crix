@@ -6,8 +6,7 @@
 // too). The tracer uses it to know which locals are declared yet:
 //
 //   symbols      name, LSP SymbolKind, definition position, full line range,
-//                hover text, owner (documentSymbol parent), enclosing function
-//   occurrences  every highlighted range of every symbol, in document order
+//                enclosing function
 //
 // Sources per server:
 //   documentSymbol         functions, types, fields (and locals for pyright)
@@ -15,8 +14,6 @@
 //                          documentSymbol leaves out (clangd, gopls, rust-analyzer)
 //   function signatures    parameters, for servers without semantic tokens
 //                          (pyright); assumes name-first parameters as in Python
-//   documentHighlight      occurrences of each symbol (gives symbol identity)
-//   hover                  type text at each definition
 // rust-analyzer and gopls get a throwaway Cargo project / go module holding a
 // copy of the file, since they analyse nothing outside a project.
 //
@@ -36,23 +33,10 @@ struct ProgramGraph {
     int def_col = -1;
     int full_start = -1;   // line range of the definition's full extent (-1: unknown)
     int full_end = -1;
-    std::string hover;     // plain text, code fences removed
-    int owner = -1;        // documentSymbol parent, else the enclosing function
     int function = -1;     // innermost enclosing function symbol
   };
-  struct Occurrence {
-    int line = 0;
-    int start = 0;
-    int end = 0;
-    int sym = -1;
-    bool is_def = false;
-  };
-
-  std::string path;
-  std::string language;    // LSP languageId; reporting only, never a model feature
   std::string source;
   std::vector<Symbol> symbols;
-  std::vector<Occurrence> occurrences;
 
   bool empty() const { return symbols.empty(); }
 
@@ -66,9 +50,6 @@ struct ProgramGraph {
   // frame's locals into a step's variables, so the step's call stack is tried
   // innermost first (frame lines for callers).
   int resolve(const StepRecord &step, const std::string &var_name) const;
-
-  // {"path", "language", "source", "symbols": [...], "occurrences": [[line, start, end, sym, is_def]]}
-  std::string to_json() const;
 };
 
 struct ProgramGraphConfig {

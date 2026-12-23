@@ -62,7 +62,7 @@ Tests, in a real VS Code: `code --extensionDevelopmentPath=$PWD/editors/vscode -
 ## How It Works
 
 1. **Harness:** Wraps the answer in a small program that builds the example input (arrays, linked lists, trees) and calls the function whose parameters match it.
-2. **Program graph (LSP):** Auto-detects the language server (`clangd`, `rust-analyzer`, `pyright`, `gopls`) and records every symbol, its declared type and all its occurrences; the tracer uses it for scopes and for variables that have no value yet.
+2. **Program graph (LSP):** Auto-detects the language server (`clangd`, `rust-analyzer`, `pyright`, `gopls`) and records every function and variable; the tracer uses it for scopes and for variables that have no value yet.
 3. **Execution Tracing (DAP):** Steps through execution via `cppdap` + `lldb-dap`, capturing call stacks, scopes, stdout, pointer/value mutations, and optional `MidRunOverride` edits. Only the answer's own steps are shown, not the harness's.
 4. **Render plan:** A small graph neural network (ONNX) reads each step's values, types and facts — never the code or a name — and decides what to draw: which variables are structures and in which layout (array, grid, list, tree, heap, graph, stack, queue, map), which are cursors, range bounds or node pointers into them, which are watched, and which are hidden. No model, no run: there is no rule-based fallback.
 5. **Page:** `ui/` (Svelte, SVG) turns the steps into sentences and drawings.
@@ -78,7 +78,7 @@ Tests, in a real VS Code: `code --extensionDevelopmentPath=$PWD/editors/vscode -
 - **Python answers:** `pyright` and `debugpy`; `debugpy` may be in a `.venv` where you start CRIX or in this folder (`python3 -m venv .venv && .venv/bin/pip install debugpy`)
 - **Web page:** `bun` (builds `ui/` as part of the normal build; without it only `--headless` and `--stdio` work)
 - **Render-plan model runtime (required):** `onnxruntime` (C/C++ library); the model (`plan.json`, `function.onnx`) is looked up in `$CRIX_MODEL_DIR`, `<exe>/../models/plan`, then `./models/plan`
-- **Model scripts (optional):** Python 3 with the deps in `pyproject.toml` (`torch`, `numpy`, `onnx`/`onnxscript`, `onnxruntime`), only needed to train or export models
+- **Model scripts (optional):** Python 3 with the deps in `pyproject.toml` (`torch`, `numpy`, `onnx`, `onnxruntime`, `pyarrow`), only needed to train or export models
 
 ### Compile
 

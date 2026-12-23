@@ -6,7 +6,7 @@ const NUMBER = /^-?\d+(\.\d+)?$/;
 const QUOTED = /^'(\\.|[^'\\])*'$|^"(\\.|[^"\\])*"$/;
 const TRUTH = /^(true|false)$/i;
 
-export const isPlain = (value: string) => NUMBER.test(value) || QUOTED.test(value) || TRUTH.test(value);
+const isPlain = (value: string) => NUMBER.test(value) || QUOTED.test(value) || TRUTH.test(value);
 
 // Values of variables. Only Python lets the debugger replace a whole string.
 export const canEdit = (value: string, language: string) =>

@@ -39,7 +39,8 @@ struct TracePipelineResult {
 
   Failure failure = Failure::NONE;
   std::string error_message;
-  std::string source_path;     // the traced program (the harness)
+  std::string source_path;     // the traced program
+  std::string harness;         // its text, when run_answer() made it
   std::string entry_function;  // the function the harness calls
   size_t first_step = 0;       // steps cut before it: MidRunOverride counts from the whole trace
   std::vector<MidRunEdit> edits;   // mid_run_overrides whose step was reached
@@ -53,16 +54,13 @@ struct TracePipelineResult {
   bool success() const { return failure == Failure::NONE; }
   // What went wrong, in words for the user ("" on success).
   std::string describe_failure() const;
-  // Short human-readable language-server status, e.g. "12 symbols" / "no symbols".
-  std::string lsp_status() const;
 };
 
 TracePipelineResult run_trace_pipeline(
     const TracePipelineConfig &cfg,
     const std::function<void(TracePipelineStage)> &on_stage = {});
 
-// Wraps the answer in a harness (a new temporary file, result.source_path; the
-// caller deletes it) and traces that.
+// Wraps the answer in a harness (a temporary file, deleted again) and traces that.
 TracePipelineResult run_answer(
     const HarnessSpec &answer, TracePipelineConfig cfg,
     const std::function<void(TracePipelineStage)> &on_stage = {});

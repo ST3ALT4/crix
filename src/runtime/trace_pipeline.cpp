@@ -1,12 +1,11 @@
 #include "runtime/trace_pipeline.h"
 #include "common/compiler_helper.h"
+#include "common/language.h"
+#include "common/temp_files.h"
+#include "common/value_utils.h"
 
 #include <algorithm>
 #include <iostream>
-
-std::string TracePipelineResult::lsp_status() const {
-  return program_graph.empty() ? "no symbols" : (std::to_string(program_graph.symbols.size()) + " symbols");
-}
 
 std::string TracePipelineResult::describe_failure() const {
   switch (failure) {
@@ -87,7 +86,7 @@ TracePipelineResult run_trace_pipeline(
   gcfg.server_cmd = cfg.lsp_server_cmd;
   gcfg.verbose = cfg.verbose;
   out.program_graph = build_program_graph(cfg.source_path, gcfg);
-  if (cfg.verbose) std::cerr << "[lsp] " << out.lsp_status() << "\n";
+  if (cfg.verbose) std::cerr << "[lsp] " << out.program_graph.symbols.size() << " symbols\n";
 
   // ── 2. Compile ────────────────────────────────────────────────────────────
   stage(TracePipelineStage::COMPILE);
@@ -119,8 +118,10 @@ TracePipelineResult run_trace_pipeline(
 
   // ── 4. Facts + render plan ───────────────────────────────────────────────
   stage(TracePipelineStage::PLAN);
-  PlanInputs in = compute_plan_inputs(out.trace, cfg.source_path, &out.program_graph);
-  out.step_facts = std::move(in.step_facts);
+  std::string source;
+  crix::read_text_file(cfg.source_path, source);
+  out.step_facts = facts::compute_step_facts(
+      facts::extract_static(source, crix::language_from_path(cfg.source_path), out.trace), out.trace);
   if (!cfg.skip_plan) {
     out.function_plans = cfg.model->plan_functions(out.trace, out.step_facts);
     out.plans = step_plans(out.trace, out.function_plans);
@@ -141,7 +142,11 @@ TracePipelineResult run_answer(
     out.error_message = h.error;
     return out;
   }
+  crix::track_temp_file(h.source_path);
   cfg.source_path = h.source_path;
   cfg.entry_function = h.function_name;
-  return run_trace_pipeline(cfg, on_stage);
+  TracePipelineResult out = run_trace_pipeline(cfg, on_stage);
+  crix::read_text_file(h.source_path, out.harness);
+  crix::remove_temp_file(h.source_path);
+  return out;
 }

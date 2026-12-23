@@ -41,13 +41,13 @@ With `--serve`, a `run` replaces one that is under way. With `--stdio` alone it 
 
 ## `result`
 
-`function`, `language`, `code`, optional `answer` (what the function gave back) and `warning`, `input`, `first`, `edits` (as asked, with `applied`, and the value `before` and `after` where the trace shows it), and `steps`. A step shows the state before its `line` runs. Each step has:
+`function`, `language`, `code`, optional `answer` (what the function gave back), `input`, `first`, `edits` (as asked, with `applied`, and the value `before` and `after` where the trace shows it), and `steps`. A step shows the state before its `line` runs. Each step has:
 
 - `line` in the answer, from 1; 0 when it is outside the answer
-- `function`, `narration`, `stack` (innermost first, only functions of the answer), optional `stdout`
+- `function`, `stack` (innermost first, only functions of the answer), optional `stdout`
 - `returned`: what the call that ended just before this step gave back, where the debugger tells
 - `vars`: `name`, `type`, `value`, `changed`, and `outer` when it belongs to the caller
 - `watches`: the values the model wants shown next to the drawing
 - `scenes`: the structures to draw, main one first
 
-A scene has `title`, `type`, `layout` (`ARRAY`, `GRID`, `LINKED_LIST`, ...), `cells` (`label`, `value`, `prev`, `changed`, `fields`), `pointers` (`label`, `at`), and optional `window`, `focus`, `compare`. Linked structures and heaps also have `nodes` and `edges`, and `null` when the variable points nowhere; a node's `id` is its address where the debugger gives one. Grids have `nodes`, `rows`, `cols`, `focusRow`, `focusCol` and `focusNames` (the row and the column variable; only the row when the code does not index a cell). A node is `loose` when only a marker leads to it, not the variable itself. The layout `RECURSION` lists the calls under way, for steps with no structure. crix says what to draw; the page decides where, and writes the sentences (`narration` is a short line for clients that write none).
+A scene has `title`, `type`, `layout` (`ARRAY`, `GRID`, `LINKED_LIST`, ...), `cells` (`label`, `value`, `prev`, `changed`, `fields`), `pointers` (`label`, `at`), and optional `window`, `focus`, `compare`. Linked structures and heaps also have `nodes` and `edges`, and `null` when the variable points nowhere; a node's `id` is its address where the debugger gives one. Grids have `nodes`, `rows`, `cols`, `focusRow`, `focusCol` and `focusNames` (the row and the column variable; only the row when the code does not index a cell). A node is `loose` when only a marker leads to it, not the variable itself. The layout `RECURSION` lists the calls under way, for steps with no structure. crix says what to draw; the page decides where, and writes the sentences.

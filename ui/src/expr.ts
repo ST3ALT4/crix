@@ -4,7 +4,7 @@
 // than a wrong one.
 
 export type Value = number | string | boolean | null | Value[] | { [field: string]: Value };
-export interface Worked {
+interface Worked {
   text: string; // with values in place of names
   value: Value;
   // Of several conditions joined by "and" / "or": how many, and the one that decided it.

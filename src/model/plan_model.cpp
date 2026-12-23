@@ -1,9 +1,6 @@
 #include "model/plan_model.h"
 #include "common/value_utils.h"
 
-#include "common/language.h"
-#include "model/plan_features.h"
-
 #include <json/json.h>
 #include <onnxruntime_cxx_api.h>
 
@@ -13,7 +10,6 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
-#include <sstream>
 #include <unistd.h>
 
 // ── RenderPlan ───────────────────────────────────────────────────────────────
@@ -89,7 +85,8 @@ std::string PlanModel::default_dir() {
   return "models/plan";
 }
 
-bool PlanModel::load(const std::string &dir, std::string &error) {
+bool PlanModel::load(const std::string &model_dir, std::string &error) {
+  const std::string dir = model_dir.empty() ? default_dir() : model_dir;
   std::ifstream meta_in(dir + "/plan.json");
   if (!meta_in) {
     error = "no render-plan model in '" + dir + "' (plan.json missing; train one with model/plan/train.py, "
@@ -287,17 +284,4 @@ std::vector<FunctionPlan> PlanModel::plan_functions(const ExecutionTrace &trace,
   std::vector<PlanLogits> logits;
   for (const auto &f : inputs) logits.push_back(run_function(f));
   return decode_functions(inputs, logits);
-}
-
-PlanInputs compute_plan_inputs(const ExecutionTrace &trace, const std::string &source_path,
-                               const ProgramGraph *prebuilt_graph) {
-  PlanInputs in;
-  if (prebuilt_graph) in.graph = *prebuilt_graph;
-  else in.graph = build_program_graph(source_path, ProgramGraphConfig{});
-  std::ifstream f(source_path);
-  std::stringstream text;
-  text << f.rdbuf();
-  const facts::ProgramFacts pf = facts::extract_static(text.str(), crix::language_from_path(source_path), trace);
-  in.step_facts = facts::compute_step_facts(pf, trace);
-  return in;
 }

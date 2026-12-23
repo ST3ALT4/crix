@@ -4,7 +4,7 @@ import type { Edit, Result, Scene, Step } from "../src/protocol";
 import { tell } from "../src/story";
 
 const step = (line: number, vars: Record<string, string>, scenes: Scene[] = []): Step => ({
-  line, function: "f", narration: "", scenes, watches: [], stack: ["f"], vars: Object.entries(vars).map(([name, value]) => ({ name, value })),
+  line, function: "f", scenes, watches: [], stack: ["f"], vars: Object.entries(vars).map(([name, value]) => ({ name, value })),
 });
 
 test("typed text becomes a literal of the old kind", () => {

@@ -26,6 +26,9 @@ PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr
 // Closes any open pipe ends, SIGKILLs the child and reaps it.
 void kill_and_reap(PipedChild &child);
 
+// Whether a command's program can be run: a path, or a name found on $PATH.
+bool program_exists(const std::string &cmd);
+
 } // namespace crix
 
 #endif // CRIX_SUBPROCESS_H

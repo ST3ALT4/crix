@@ -1,4 +1,5 @@
 #include "runtime/harness_generator.h"
+#include "common/value_utils.h"
 
 #include <json/json.h>
 
@@ -8,24 +9,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <functional>
 #include <memory>
 #include <set>
 #include <sstream>
 #include <unistd.h>
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Language detection
-// ─────────────────────────────────────────────────────────────────────────────
-HarnessLanguage detect_harness_language(const std::string& src) {
-  if (src.find("fn ") != std::string::npos &&
-      (src.find("let ") != std::string::npos || src.find("impl ") != std::string::npos)) return HarnessLanguage::RUST;
-  if (src.find("def ") != std::string::npos) return HarnessLanguage::PYTHON;
-  if (src.find("func ") != std::string::npos) return HarnessLanguage::GO;
-  if (src.find("class ") != std::string::npos || src.find("template") != std::string::npos ||
-      src.find("std::") != std::string::npos || src.find("vector<") != std::string::npos) return HarnessLanguage::CPP;
-  return HarnessLanguage::C;
-}
 
 const char* harness_extension(HarnessLanguage lang) {
   switch (lang) {
@@ -1224,14 +1211,10 @@ bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error)
       error = path + ": not an answer CRIX can run (.c, .cpp, .py, .rs, .go or a testcase .json)";
       return false;
     }
-    std::ifstream f(path);
-    if (!f.is_open()) {
+    if (!crix::read_text_file(path, spec.function_body)) {
       error = "could not open " + path;
       return false;
     }
-    std::ostringstream text;
-    text << f.rdbuf();
-    spec.function_body = text.str();
     const std::string example = example_in_comment(spec.function_body);
     if (!example.empty()) spec.inputs = parse_example_inputs(example);
   }

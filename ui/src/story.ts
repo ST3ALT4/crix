@@ -16,7 +16,7 @@ export interface Moment {
   left?: string; // a call on this graph node just ended
   gave?: { node: string; value: string | null }; // a call on this node just ended; null = value not known
 }
-export interface Call {
+interface Call {
   name: string;
   label: string; // with its short arguments, "dfs(u = 3)"
   node: string | null; // the tree or list node it works on
@@ -35,7 +35,7 @@ interface Frame extends Call {
 }
 
 const LINKED_NODES = ["LINKED_LIST", "BINARY_TREE", "NARY_TREE"];
-export const isTree = (layout: string) => layout === "BINARY_TREE" || layout === "NARY_TREE";
+const isTree = (layout: string) => layout === "BINARY_TREE" || layout === "NARY_TREE";
 const short = (s: string, max = 40) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
 const plain = (s: string) => s.replace(/\b0x0+\b/g, "null").replace(/\bNone\b|\bnullptr\b/g, "null");
 const join = (parts: string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);

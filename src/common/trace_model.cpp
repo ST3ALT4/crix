@@ -251,11 +251,3 @@ std::string ExecutionTrace::to_json() const {
   ss << "}\n";
   return ss.str();
 }
-
-bool is_array_swap(const StepDelta &delta) {
-  const auto &m = delta.array_mutations;
-  return m.size() == 2 &&
-         m[0].variable_name == m[1].variable_name &&
-         m[0].prev_value == m[1].curr_value &&
-         m[0].curr_value == m[1].prev_value;
-}

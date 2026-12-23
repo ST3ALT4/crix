@@ -1,15 +1,11 @@
 #include "runtime/complexity_estimator.h"
 #include "common/value_utils.h"
 #include <algorithm>
-#include <cctype>
-#include <cmath>
 #include <unordered_map>
 #include <unordered_set>
 
-ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
-                                             const std::string &primaryVarName) {
+ComplexityHint estimate_complexity(const ExecutionTrace &trace, const std::string &primaryVarName) {
   ComplexityHint hint;
-  hint.total_steps = static_cast<int>(trace.steps.size());
   if (trace.steps.empty()) {
     hint.big_o = "O(1)";
     hint.reasoning = "empty trace";
@@ -117,17 +113,12 @@ ComplexityHint ComplexityEstimator::estimate(const ExecutionTrace &trace,
     n = static_cast<int>(pointerAddrs.size());
   }
 
-  hint.input_size = n;
-
   int M = 0; // mutations
-  int V = 0; // variable modifications
   for (const auto &step : trace.steps) {
     for (const auto &am : step.delta.array_mutations) {
       if (target.empty() || am.variable_name == target) M++;
     }
-    V += static_cast<int>(step.delta.modified_vars.size());
   }
-  hint.total_ops = M + V;
 
   // ── 3. Classify Based on Algorithmic Fingerprints ─────────────────────────
   std::string cls;

@@ -6,14 +6,13 @@
 
 #include "runtime/harness_generator.h"
 #include "runtime/trace_pipeline.h"
-#include "visualizer/visualizer_config.h"
 
 #include <json/json.h>
 #include <string>
 
 // Reads `run` messages until stdin closes, one run at a time. To cancel a run,
 // send SIGTERM: the engine removes its temporary files and exits.
-int run_engine(const VisualizerConfig &cfg);
+int run_engine(const TracePipelineConfig &defaults, const std::string &model_dir);
 
 // One line of JSON, without the newline.
 std::string json_line(const Json::Value &v);

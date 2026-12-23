@@ -1,4 +1,3 @@
-#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -9,7 +8,6 @@
 #include "runtime/trace_pipeline.h"
 #include "server/engine.h"
 #include "server/server.h"
-#include "visualizer/visualizer_config.h"
 
 namespace {
 
@@ -49,16 +47,18 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
   std::exit(exit_code);
 }
 
-bool parse_positive_int(const std::string& val, int& out) {
+bool parse_positive_int(const std::string& val, size_t& out) {
   int64_t parsed = 0;
   if (!crix::parse_strict_int64(val, parsed) || parsed <= 0 || parsed > 1000000) return false;
-  out = static_cast<int>(parsed);
+  out = static_cast<size_t>(parsed);
   return true;
 }
 
 struct CliOptions {
-  VisualizerConfig cfg;
-  std::string file;       // the answer
+  TracePipelineConfig trace;
+  std::string model_dir;  // "" = PlanModel::default_dir()
+  HarnessSpec answer;     // read from `file`
+  std::string file;
   std::string input;      // --input, replaces the file's
   std::string function;   // --function
   bool headless = false;
@@ -66,12 +66,11 @@ struct CliOptions {
   bool open = false;      // no --serve: open the page too
   bool stdio = false;     // --stdio: messages on stdin/stdout
   std::string format = "table";
+  std::string trace_json; // --out: write the whole trace there
 };
 
 // Parses argv into `opts`. Returns -1 to continue, otherwise the exit code.
 int parse_args(int argc, char** argv, CliOptions& opts) {
-  VisualizerConfig& cfg = opts.cfg;
-
   auto take_value = [&](int& i, const std::string& arg, const std::string& prefix) -> std::string {
     if (arg.size() > prefix.size() && arg[prefix.size()] == '=') {
       return arg.substr(prefix.size() + 1);
@@ -103,9 +102,9 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     } else if (arg == "--function" || arg.rfind("--function=", 0) == 0) {
       opts.function = take_value(i, arg, "--function");
     } else if (arg == "--model" || arg.rfind("--model=", 0) == 0) {
-      cfg.model_dir = take_value(i, arg, "--model");
+      opts.model_dir = take_value(i, arg, "--model");
     } else if (arg == "--verbose" || arg == "-v") {
-      cfg.verbose = true;
+      opts.trace.verbose = true;
     } else if (arg == "--format" || arg.rfind("--format=", 0) == 0) {
       opts.format = take_value(i, arg, "--format");
       if (opts.format != "table" && opts.format != "json") {
@@ -114,17 +113,17 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       }
       if (opts.format == "json") opts.headless = true;
     } else if (arg == "--out" || arg.rfind("--out=", 0) == 0) {
-      cfg.out_json_path = take_value(i, arg, "--out");
+      opts.trace_json = take_value(i, arg, "--out");
     } else if (arg == "--max-steps" || arg.rfind("--max-steps=", 0) == 0) {
       std::string raw = take_value(i, arg, "--max-steps");
-      if (!parse_positive_int(raw, cfg.max_steps)) {
+      if (!parse_positive_int(raw, opts.trace.max_steps)) {
         std::cerr << "Error: invalid --max-steps value '" << raw << "' (expected positive integer).\n";
         return EXIT_FAILURE;
       }
     } else if (arg == "--adapter" || arg.rfind("--adapter=", 0) == 0) {
-      cfg.adapter_path = take_value(i, arg, "--adapter");
+      opts.trace.adapter_path = take_value(i, arg, "--adapter");
     } else if (arg == "--lsp-server" || arg.rfind("--lsp-server=", 0) == 0) {
-      cfg.lsp_server_cmd = take_value(i, arg, "--lsp-server");
+      opts.trace.lsp_server_cmd = take_value(i, arg, "--lsp-server");
     } else if (!arg.empty() && arg[0] != '-') {
       if (!opts.file.empty()) {
         std::cerr << "Error: unexpected extra argument '" << arg << "'.\n";
@@ -147,7 +146,7 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     std::cerr << "Error: no answer file. Run with --help for usage.\n";
     return EXIT_FAILURE;
   }
-  if (!cfg.out_json_path.empty()) opts.headless = true;
+  if (!opts.trace_json.empty()) opts.headless = true;
   if (opts.headless && opts.serve) {
     std::cerr << "Error: --headless, --format=json and --out do not go with --serve.\n";
     return EXIT_FAILURE;
@@ -155,13 +154,13 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
   opts.open = !opts.serve;
   opts.serve = !opts.headless;
   std::string err;
-  if (!load_answer(opts.file, cfg.answer, err)) {
+  if (!load_answer(opts.file, opts.answer, err)) {
     std::cerr << "Error: " << err << "\n";
     return EXIT_FAILURE;
   }
-  if (!opts.input.empty()) cfg.answer.inputs = parse_example_inputs(opts.input);
-  if (!opts.function.empty()) cfg.answer.function_name = opts.function;
-  if (cfg.answer.inputs.empty()) {
+  if (!opts.input.empty()) opts.answer.inputs = parse_example_inputs(opts.input);
+  if (!opts.function.empty()) opts.answer.function_name = opts.function;
+  if (opts.answer.inputs.empty()) {
     std::cerr << "Error: " << opts.file << " has no example input. Add --input=\"nums = [2,7,11,15], target = 9\"\n"
               << "or a line \"// input: ...\" in the file.\n";
     return EXIT_FAILURE;
@@ -171,34 +170,23 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
 
 // Trace the answer and print a summary (table or JSON), without the page.
 int run_headless(const CliOptions& opts) {
-  const VisualizerConfig& cfg = opts.cfg;
-
-  TracePipelineConfig pcfg;
-  pcfg.adapter_path   = cfg.adapter_path;
-  pcfg.lsp_server_cmd = cfg.lsp_server_cmd;
-  pcfg.max_steps      = static_cast<size_t>(cfg.max_steps);
-  pcfg.verbose        = cfg.verbose;
-
   PlanModel model;
   std::string err;
-  if (!model.load(cfg.model_dir.empty() ? PlanModel::default_dir() : cfg.model_dir, err)) {
+  if (!model.load(opts.model_dir, err)) {
     std::cerr << "Error: " << err << "\n";
     return EXIT_FAILURE;
   }
-  pcfg.model = &model;
+  TracePipelineConfig cfg = opts.trace;
+  cfg.model = &model;
 
-  const TracePipelineResult res = run_answer(cfg.answer, pcfg);
-  if (!res.source_path.empty()) std::remove(res.source_path.c_str());
+  const TracePipelineResult res = run_answer(opts.answer, cfg);
   if (!res.success()) {
     std::cerr << "Error: " << res.describe_failure() << "\n";
     return EXIT_FAILURE;
   }
 
-  if (!cfg.out_json_path.empty()) {
-    if (export_trace_json(res.trace, cfg.out_json_path) && cfg.verbose) {
-      std::cerr << "[crix] Exported trace JSON to: " << cfg.out_json_path << "\n";
-    }
-  }
+  if (!opts.trace_json.empty() && export_trace_json(res.trace, opts.trace_json) && cfg.verbose)
+    std::cerr << "[crix] Exported trace JSON to: " << opts.trace_json << "\n";
 
   if (opts.format == "json") {
     report_summary_json(res.trace, res.plans, opts.file);
@@ -210,9 +198,10 @@ int run_headless(const CliOptions& opts) {
 }
 
 // The options a --stdio child needs to trace as this process would.
-std::vector<std::string> engine_args(const VisualizerConfig& cfg) {
+std::vector<std::string> engine_args(const CliOptions& opts) {
+  const TracePipelineConfig& cfg = opts.trace;
   std::vector<std::string> args = {"--stdio", "--max-steps=" + std::to_string(cfg.max_steps)};
-  if (!cfg.model_dir.empty()) args.push_back("--model=" + cfg.model_dir);
+  if (!opts.model_dir.empty()) args.push_back("--model=" + opts.model_dir);
   if (!cfg.adapter_path.empty()) args.push_back("--adapter=" + cfg.adapter_path);
   if (!cfg.lsp_server_cmd.empty()) args.push_back("--lsp-server=" + cfg.lsp_server_cmd);
   if (cfg.verbose) args.push_back("--verbose");
@@ -229,10 +218,10 @@ int main(int argc, char** argv) {
     ServerConfig scfg;
     scfg.editor = opts.stdio;
     scfg.open = opts.open && !opts.stdio;
-    scfg.engine_args = engine_args(opts.cfg);
-    if (!opts.file.empty()) scfg.first_run = run_message(opts.cfg.answer);
+    scfg.engine_args = engine_args(opts);
+    if (!opts.file.empty()) scfg.first_run = run_message(opts.answer);
     return run_server(scfg);
   }
-  if (opts.stdio) return run_engine(opts.cfg);
+  if (opts.stdio) return run_engine(opts.trace, opts.model_dir);
   return run_headless(opts);
 }

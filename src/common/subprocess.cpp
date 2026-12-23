@@ -5,6 +5,8 @@
 #include <sys/prctl.h>
 #endif
 #include <signal.h>
+#include <cstdlib>
+#include <sstream>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -86,6 +88,16 @@ void kill_and_reap(PipedChild &child) {
     waitpid(child.pid, nullptr, 0);
   }
   child.pid = -1;
+}
+
+bool program_exists(const std::string &cmd) {
+  const std::string prog = cmd.substr(0, cmd.find(' '));
+  if (prog.find('/') != std::string::npos) return access(prog.c_str(), X_OK) == 0;
+  const char *path = std::getenv("PATH");
+  std::istringstream dirs(path ? path : "");
+  for (std::string dir; std::getline(dirs, dir, ':');)
+    if (!dir.empty() && access((dir + "/" + prog).c_str(), X_OK) == 0) return true;
+  return false;
 }
 
 } // namespace crix

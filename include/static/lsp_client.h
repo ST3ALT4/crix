@@ -18,7 +18,6 @@
 namespace crix {
 
 std::string path_to_uri(const std::string &path);
-bool read_text_file(const std::string &path, std::string &out);
 
 class LspClient {
 public:

@@ -19,24 +19,11 @@ int run_compiler_and_trace_tests() {
   assert(!bad.success);
   assert(!bad.error_message.empty());
 
-  // TraceModel diagnostics & JSON serialization
+  // JSON export
   ExecutionTrace trace;
   trace.source_file = "lc_two_sum.py";
-  trace.error_kind = TraceErrorKind::WRONG_ANSWER;
-  trace.error_line = 5;
-  trace.error_message = "Expected [0, 1] but got [1, 0]";
-  trace.expected_output = "[0, 1]";
-  trace.actual_output = "[1, 0]";
-  trace.line_hits[3] = 1;
-  trace.line_hits[4] = 4;
-
-  StepRecord s;
-  s.line = 3;
-  trace.steps.push_back(s);
-
-  std::string json = trace.to_json();
-  assert(json.find("lc_two_sum.py") != std::string::npos);
-  assert(trace.line_hits[4] == 4);
+  trace.steps.resize(1);
+  assert(trace.to_json().find("lc_two_sum.py") != std::string::npos);
 
   // C array parameters show the caller's array, and what was written to it
   auto prim = [](const std::string &v) {

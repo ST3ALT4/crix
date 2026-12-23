@@ -7,7 +7,6 @@
 #include <cerrno>
 #include <cctype>
 #include <cstdlib>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <regex>
@@ -163,8 +162,6 @@ Json::Value scene_json(const VisualScene &s, const std::string &code) {
   j["title"] = s.title;
   j["type"] = s.type_name;
   j["layout"] = layout_name(s.graph.layout);
-  if (!s.compare_summary.empty()) j["compareText"] = s.compare_summary;
-  if (!s.scope_source.empty()) j["scope"] = s.scope_source;
   const StructureGraph &g = s.graph;
   if (g.window_start >= 0 && g.window_end >= 0) {
     j["window"].append(Json::Int64(g.window_start));
@@ -247,13 +244,6 @@ Json::Value scene_json(const VisualScene &s, const std::string &code) {
     }
   }
   return j;
-}
-
-std::string read_file(const std::string &path) {
-  std::ifstream f(path);
-  std::ostringstream text;
-  text << f.rdbuf();
-  return text.str();
 }
 
 }  // namespace
@@ -378,30 +368,21 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   m["first"] = Json::UInt64(res.first_step);
   m["edits"] = Json::arrayValue;
   for (const MidRunEdit &e : res.edits) m["edits"].append(edit_json(e));
-  if (res.trace.error_kind != TraceErrorKind::NONE)
-    m["warning"] = in_answer_terms(res.trace.error_message, res.source_path, line_offset, lines);
   if (const std::string text = answer_text(res.answer); !text.empty()) m["answer"] = text;
   const std::string harness_file = crix::path_basename(res.source_path);
   m["steps"] = Json::arrayValue;
   for (size_t i = 0; i < res.trace.steps.size(); ++i) {
     const StepRecord &s = res.trace.steps[i];
-    const VisualScene scene =
-        TraceVisualAdapter::buildVisualScene(s, i < res.plans.size() ? res.plans[i] : RenderPlan{}, true);
+    const VisualScene scene = build_visual_scene(s, i < res.plans.size() ? res.plans[i] : RenderPlan{});
     size_t depth = s.call_stack.size();   // the answer's own calls, not the harness's below them
     while (depth > 0 && s.call_stack[depth - 1].name.find(res.entry_function) == std::string::npos) --depth;
-    const int line = answer_line(s.line, line_offset, lines);
     Json::Value j;
-    j["line"] = line;
+    j["line"] = answer_line(s.line, line_offset, lines);
     j["function"] = short_function(s.function_name);
-    // The adapter's last resort is "f() : line N", with the harness's N.
-    if (scene.narration == s.function_name + "() : line " + std::to_string(s.line))
-      j["narration"] = line > 0 ? short_function(s.function_name) + "() : line " + std::to_string(line) : "";
-    else
-      j["narration"] = readable(scene.narration);
     if (!s.return_value.empty()) j["returned"] = readable(s.return_value);
     if (!s.stdout_chunk.empty()) j["stdout"] = s.stdout_chunk;
     j["scenes"] = Json::arrayValue;   // the main structure first
-    if (scene.graph.recursion) {
+    if (scene.recursion) {
       if (depth > 1) j["scenes"].append(calls_json(s, depth));
     } else if (!scene.is_empty) {
       j["scenes"].append(scene_json(scene, answer.function_body));
@@ -435,7 +416,7 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   return m;
 }
 
-int run_engine(const VisualizerConfig &cfg) {
+int run_engine(const TracePipelineConfig &defaults, const std::string &model_dir) {
   // Messages get their own descriptors: a compiler or language server that
   // reads stdin or prints to stdout must not disturb them.
   const int in_fd = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 3);
@@ -467,7 +448,7 @@ int run_engine(const VisualizerConfig &cfg) {
 
   PlanModel model;
   std::string model_error;
-  model.load(cfg.model_dir.empty() ? PlanModel::default_dir() : cfg.model_dir, model_error);
+  model.load(model_dir, model_error);
 
   auto run = [&](const Json::Value &msg) {
     HarnessSpec answer;
@@ -480,30 +461,18 @@ int run_engine(const VisualizerConfig &cfg) {
       m["stage"] = stage_name(s);
       send(m);
     };
-    on_stage(TracePipelineStage::HARNESS);
-    const GeneratedHarness h = generate_harness(answer);
-    if (!h.success) return fail("harness", h.error);
-    crix::track_temp_file(h.source_path);
-
-    TracePipelineConfig pcfg;
-    pcfg.source_path = h.source_path;
-    pcfg.entry_function = h.function_name;
-    pcfg.adapter_path = cfg.adapter_path;
-    pcfg.lsp_server_cmd = cfg.lsp_server_cmd;
-    pcfg.max_steps = static_cast<size_t>(cfg.max_steps);
-    pcfg.verbose = cfg.verbose;
-    pcfg.model = &model;
-    pcfg.mid_run_overrides = edits_from_message(msg);
-    const TracePipelineResult res = run_trace_pipeline(pcfg, on_stage);
-    const int offset = answer_line_offset(read_file(h.source_path), answer.function_body);
-    crix::remove_temp_file(h.source_path);
+    TracePipelineConfig cfg = defaults;
+    cfg.model = &model;
+    cfg.mid_run_overrides = edits_from_message(msg);
+    const TracePipelineResult res = run_answer(answer, cfg, on_stage);
+    const int offset = answer_line_offset(res.harness, answer.function_body);
     if (!res.success()) {
       const int lines = static_cast<int>(trimmed_lines(answer.function_body).size());
-      return fail(failure_stage(res.failure), in_answer_terms(res.error_message, h.source_path, offset, lines));
+      return fail(failure_stage(res.failure), in_answer_terms(res.error_message, res.source_path, offset, lines));
     }
     Json::Value m = result_message(res, answer, offset);
     // Edits whose step was never reached are reported too.
-    for (const MidRunOverride &ov : pcfg.mid_run_overrides)
+    for (const MidRunOverride &ov : cfg.mid_run_overrides)
       if (std::none_of(res.edits.begin(), res.edits.end(), [&](const MidRunEdit &e) {
             return e.request.step_index == ov.step_index && e.request.var_name == ov.var_name;
           }))

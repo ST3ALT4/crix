@@ -3,14 +3,10 @@
 build/
 compile_commands.json
 .cache/
-model/fine_tuned/
 __pycache__/
 *.pyc
-imgui.ini
-model/data/real_features/
 model/data/autolabel_cache/
 model/data/leetcode/data/
-model/data/lsif_cache/
 
 # render-plan model training runs (checkpoints, logs)
 model/plan/runs/

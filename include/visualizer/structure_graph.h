@@ -31,7 +31,6 @@ struct StructureEdge {
 
 struct StructureGraph {
   Layout layout = Layout::SCALAR;
-  bool recursion = false;    // call-stack view (no structure in the plan)
   std::string description;
   std::vector<StructureNode> nodes;
   std::vector<StructureEdge> edges;
@@ -53,8 +52,5 @@ struct StructureGraph {
 // reach, such as the rest of a list whose head was cut off.
 StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index,
                                      bool follow_markers = false);
-
-// Call-stack view for steps whose plan has no structure.
-StructureGraph build_recursion_graph(const StepRecord &step);
 
 #endif  // CRIX_STRUCTURE_GRAPH_H

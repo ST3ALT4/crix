@@ -1,5 +1,6 @@
 #include "common/value_utils.h"
 #include <cctype>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <unistd.h>
@@ -108,19 +109,13 @@ std::string json_escape(const std::string &s) {
   return o.str();
 }
 
-std::string compare_relation(const std::string &a, const std::string &b) {
-  try {
-    size_t pa = 0, pb = 0;
-    double da = std::stod(a, &pa);
-    double db = std::stod(b, &pb);
-    if (pa == a.size() && pb == b.size()) {
-      if (da < db) return "<";
-      if (da > db) return ">";
-      return "==";
-    }
-  } catch (...) {
-  }
-  return (a == b) ? "==" : "!=";
+bool read_text_file(const std::string &path, std::string &out) {
+  std::ifstream f(path);
+  if (!f.is_open()) return false;
+  std::ostringstream text;
+  text << f.rdbuf();
+  out = text.str();
+  return true;
 }
 
 } // namespace crix

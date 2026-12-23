@@ -34,7 +34,6 @@ Every label records its source: "lsp" (SCIP sites) or "trace".
 
 import argparse
 import collections
-import hashlib
 import json
 import os
 import re
@@ -51,7 +50,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, MODEL)
 
 import scip_index as cs  # noqa: E402
-from labels import DISPLAYS, LAYOUTS, MARKERS, lookup, validate  # noqa: E402
+from labels import MARKERS, lookup  # noqa: E402
 from real_eval import base_name, language_of, short_function, tool_env  # noqa: E402
 
 CACHE = os.path.join(HERE, "autolabel_cache")

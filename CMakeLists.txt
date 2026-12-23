@@ -63,6 +63,7 @@ add_library(crix_core STATIC
     src/static/fact_extractor.cpp
     src/model/plan_features.cpp
     src/model/plan_model.cpp
+    src/runtime/dap_types.cpp
     src/runtime/runtime_analyze.cpp
     src/runtime/complexity_estimator.cpp
     src/runtime/harness_generator.cpp
@@ -129,7 +130,7 @@ add_executable(crix-test
     tests/test_server.cpp
 )
 target_compile_definitions(crix-test PRIVATE CRIX_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
-target_compile_options(crix-test PRIVATE -Wall -Wextra)
+target_compile_options(crix-test PRIVATE -Wall -Wextra -UNDEBUG)   # the tests use assert()
 target_link_libraries(crix-test PRIVATE crix_core)
 
 # Dev tool: dumps traces and the render-plan model's exact inputs for model/ scripts

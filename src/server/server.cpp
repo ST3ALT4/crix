@@ -1,13 +1,12 @@
 #include "server/server.h"
 #include "common/subprocess.h"
+#include "common/value_utils.h"
 #include "server/engine.h"
 
-#include <arpa/inet.h>
 #include <cerrno>
 #include <climits>
 #include <fcntl.h>
 #include <cstdlib>
-#include <fstream>
 #include <iostream>
 #include <list>
 #include <netinet/in.h>
@@ -41,17 +40,12 @@ std::string exe_path() {
 
 // Built by ui/build.ts: one file, script and styles included.
 std::string load_page() {
-  const std::string exe = exe_path();
-  std::vector<std::string> tries = {exe.substr(0, exe.rfind('/') + 1) + "../ui/dist/index.html", "ui/dist/index.html"};
+  std::vector<std::string> tries = {crix::exe_dir() + "/../ui/dist/index.html", "ui/dist/index.html"};
   if (const char *dir = std::getenv("CRIX_UI_DIR"); dir && *dir) tries = {std::string(dir) + "/index.html"};
-  for (const std::string &t : tries) {
-    std::ifstream f(t);
-    if (!f) continue;
-    std::ostringstream text;
-    text << f.rdbuf();
-    return text.str();
-  }
-  return "";
+  std::string page;
+  for (const std::string &t : tries)
+    if (crix::read_text_file(t, page)) break;
+  return page;
 }
 
 std::string random_token() {

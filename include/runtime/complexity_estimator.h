@@ -7,18 +7,9 @@
 struct ComplexityHint {
   std::string big_o;         // e.g. "O(n²)"
   std::string reasoning;     // short human-readable note
-  int input_size    = 0;     // detected n (max element count of primary var)
-  int total_ops     = 0;     // total array mutations + modified_vars entries
-  int total_steps   = 0;
 };
 
-class ComplexityEstimator {
-public:
-  // Analyse the full trace and return a heuristic complexity estimate.
-  // primaryVarName: the main array/collection variable name to measure n from.
-  // If empty the estimator picks the variable with the most mutations.
-  static ComplexityHint estimate(const ExecutionTrace &trace,
-                                 const std::string &primaryVarName = "");
-};
+// `primary_var`: the structure whose size counts as n ("" = the most written one).
+ComplexityHint estimate_complexity(const ExecutionTrace &trace, const std::string &primary_var = "");
 
 #endif // COMPLEXITY_ESTIMATOR_H

@@ -1,14 +1,7 @@
 #include "common/language.h"
-#include <cstdlib>
+#include "common/subprocess.h"
 
 namespace crix {
-
-namespace {
-bool command_exists(const char *cmd) {
-  std::string probe = std::string("command -v ") + cmd + " >/dev/null 2>&1";
-  return std::system(probe.c_str()) == 0;
-}
-} // namespace
 
 SourceLanguage language_from_path(const std::string &path) {
   auto dot = path.rfind('.');
@@ -47,7 +40,7 @@ const char *default_lsp_server(SourceLanguage lang) {
 std::string default_dap_adapter(SourceLanguage lang) {
   switch (lang) {
     case SourceLanguage::PYTHON: return "debugpy";
-    case SourceLanguage::GO:     return command_exists("dlv") ? "dlv-dap" : "lldb-dap";
+    case SourceLanguage::GO:     return program_exists("dlv") ? "dlv-dap" : "lldb-dap";
     default:                     return "lldb-dap";
   }
 }
