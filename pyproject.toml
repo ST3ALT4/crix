@@ -1,7 +1,7 @@
 [project]
 name = "crix"
 version = "0.1.0"
-description = "Training, evaluation and ONNX export scripts for CRIX topology and role classifiers"
+description = "Training, evaluation and ONNX export scripts for the CRIX render-plan model"
 readme = "README.md"
 authors = [
     { name = "ST3ALT4", email = "anikait749@gmail.com" }

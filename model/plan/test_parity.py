@@ -36,14 +36,14 @@ def check(model, model_dir: str, src: str) -> bool:
         f.write(r.stdout)
         f.flush()
         ex = program_example(f.name)
-    if ex is None or ex["program"]["T"] == 0:
-        print(f"  {src}: no program graph")
+    if ex is None:
+        print(f"  {src}: no function with variables")
         return False
     # one function at a time, as C++ runs it
     logits = []
     with torch.no_grad():
         for fn in ex["functions"]:
-            logits.append([x[0] for x in model(collate([dict(ex, functions=[fn])], "cpu"))])
+            logits.append([x[0] for x in model(collate([{"functions": [fn]}], "cpu"))])
     V = max(f["V"] for f in ex["functions"])
     F = len(logits)
     lay, dis = torch.zeros(F, V, len(LAYOUTS)), torch.zeros(F, V, len(DISPLAYS))

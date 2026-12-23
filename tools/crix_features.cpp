@@ -18,8 +18,8 @@
 //               the symbol it resolves to (-1 = none).
 // --plan-inputs (implies --facts --program-graph) adds the model's exact
 //               inputs (src/model/plan_features.cpp): a {"plan_program": {...}}
-//               line and, after the steps, one {"plan_function": {...}} line
-//               per function.
+//               line with their version and, after the steps, one
+//               {"plan_function": {...}} line per function.
 // --model=DIR   also runs the model from DIR: a {"plan": {...}} line per
 //               function (per variable: layout, display, target name, primary
 //               score, and the raw logits), for parity checks and evaluation.
@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
   const char *lang = lang_name(crix::language_from_path(cfg.source_path));
 
   if (with_graph) std::cout << "{\"program_graph\": " << graph.to_json() << "}\n";
-  if (plan_inputs) std::cout << "{\"plan_program\": " << plan::to_json(plan::program_input(graph)) << "}\n";
+  if (plan_inputs) std::cout << "{\"plan_program\": {\"version\":" << plan::VERSION << "}}\n";
 
   for (size_t si = 0; si < trace.steps.size(); si += every) {
     const StepRecord &step = trace.steps[si];
@@ -228,15 +228,13 @@ int main(int argc, char **argv) {
   }
   if (!plan_inputs && !model.loaded()) return 0;
 
-  const std::vector<plan::FunctionInput> inputs = plan::function_inputs(trace, graph, res.step_facts);
+  const std::vector<plan::FunctionInput> inputs = plan::function_inputs(trace, res.step_facts);
   if (plan_inputs)
     for (const auto &f : inputs) std::cout << "{\"plan_function\": " << plan::to_json(f) << "}\n";
   if (!model.loaded()) return 0;
-  int num_nodes = 0;
-  const std::vector<float> emb = model.encode_program(graph, num_nodes);
   for (size_t k = 0; k < inputs.size() && k < res.function_plans.size(); ++k) {
     const FunctionPlan &fp = res.function_plans[k];
-    const PlanLogits l = model.run_function(inputs[k], emb, num_nodes);
+    const PlanLogits l = model.run_function(inputs[k]);
     std::cout << std::setprecision(9) << "{\"plan\": {\"function\": " << q(fp.function) << ", \"primary\": "
               << (fp.primary >= 0 ? q(fp.vars[static_cast<size_t>(fp.primary)].name) : "null") << ", \"vars\": [";
     for (size_t i = 0; i < fp.vars.size(); ++i) {

@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Train the render-plan model on labelled traces.
 
-  python3 train.py --data DIR [DIR...] --size gcn --out runs/gcn
-  python3 train.py --data DIR [DIR...] --init runs/pretrain/pretrained.pt --out runs/plan
+  python3 train.py --data DIR [DIR...] --out runs/gcn
       (DIRs hold labels/ and features/: leetcode/build_arena.py + autolabel.py)
 
---size picks the model: small / full (Trace-BERT, model.py) or gcn (the staged
-relational GCN, gcn.py). Validation: 10% of the LeetCode problems, in every
-language, the same for every seed (features.split).
+Validation: 10% of the LeetCode problems, in every language, the same for every
+seed (features.split).
 """
 import argparse
 import json
@@ -20,10 +18,10 @@ import torch.nn.functional as F
 
 from evaluate import overall, predict, score
 from features import DISPLAYS, IGNORE, LAYOUTS, batches, build, class_weights, prefetch, split
-from model import CONFIGS, load, make_model, save
+from model import Config, GCNModel, save
 
 CONTEXT_WEIGHT = 0.2    # a caller's variable is decided by its own function; here it is context
-FIRST_PASS = 0.5        # gcn: weight of the first pass and of stages 1-2, against the final pass
+FIRST_PASS = 0.5        # weight of the first pass and of stages 1-2, against the final pass
 
 
 def losses(out, b, w_layout, w_display, uncertain_weight=1.0):
@@ -56,9 +54,7 @@ def losses(out, b, w_layout, w_display, uncertain_weight=1.0):
 
 
 def model_losses(model, b, *w):
-    """Trace-BERT: the four outputs. GCN: every stage and pass, the final pass weighted most."""
-    if not hasattr(model, "stages"):
-        return losses(model(b), b, *w)
+    """Every stage and pass, the final pass weighted most."""
     layout1, primary1, passes = model.stages(b)
     parts = [(FIRST_PASS, (layout1, None, None, primary1))]
     parts += [(FIRST_PASS, p) for p in passes[:-1]] + [(1.0, passes[-1])]
@@ -72,9 +68,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", nargs="+", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--size", default="full", choices=list(CONFIGS))
-    ap.add_argument("--init", default="", help="pretrained.pt of pretrain.py (its size is used)")
-    ap.add_argument("--init-lr", type=float, default=0.3, help="learning-rate factor of the pretrained layers")
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--programs", type=int, default=8)
     ap.add_argument("--lr", type=float, default=4e-4)
@@ -91,16 +84,10 @@ def main():
     groups = {"leetcode": val}
     print(f"{len(train)} train / {' + '.join(f'{len(v)} {k}' for k, v in groups.items())} val programs", flush=True)
 
-    model = load(args.init, device) if args.init else make_model(CONFIGS[args.size]).to(device)
-    if args.init:      # the classifiers start fresh
-        torch.manual_seed(args.seed)
-        model.heads = type(model.heads)(model.c).to(device)
-    enc = [p for n, p in model.named_parameters() if not n.startswith("heads.")]
-    lrs = [args.lr * (args.init_lr if args.init else 1.0), args.lr]
-    opt = torch.optim.AdamW([{"params": enc, "lr": lrs[0]}, {"params": model.heads.parameters(), "lr": lrs[1]}],
-                            weight_decay=0.01)
+    model = GCNModel(Config()).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     per_epoch = -(-len(train) // args.programs)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, lrs, total_steps=args.epochs * per_epoch, pct_start=0.1)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, args.lr, total_steps=args.epochs * per_epoch, pct_start=0.1)
     w = [class_weights(train, k, n).to(device) for k, n in (("layout", len(LAYOUTS)), ("display", len(DISPLAYS)))]
     w.append(args.uncertain_weight)
     os.makedirs(args.out, exist_ok=True)

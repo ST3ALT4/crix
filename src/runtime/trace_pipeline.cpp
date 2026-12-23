@@ -122,7 +122,7 @@ TracePipelineResult run_trace_pipeline(
   PlanInputs in = compute_plan_inputs(out.trace, cfg.source_path, &out.program_graph);
   out.step_facts = std::move(in.step_facts);
   if (!cfg.skip_plan) {
-    out.function_plans = cfg.model->plan_functions(out.trace, out.program_graph, out.step_facts);
+    out.function_plans = cfg.model->plan_functions(out.trace, out.step_facts);
     out.plans = step_plans(out.trace, out.function_plans);
     prepare_for_display(out.trace);
   }

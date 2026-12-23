@@ -1,121 +1,51 @@
 """Render-plan model: which variables to draw, how, and what each marker points at.
 
-Inputs are computed in C++ (src/model/plan_features.cpp) and dumped by
-`crix-features --plan-inputs`; nothing here derives a feature from text.
+A staged relational GCN. Inputs are computed in C++ (src/model/plan_features.cpp) and
+dumped by `crix-features --plan-inputs`; it never sees the code or a name. Once per
+function, over the function's variables, it decides in stages:
 
-Two parts, exported as two ONNX graphs (export_onnx.py):
-  program   lexemes of the source (symbol occurrences anonymous: a slot id + role)
-            -> transformer -> one vector per program-graph symbol, pooled over its
-            occurrences, plus kind / parameter / declared type. Once per program.
-  function  per variable: up to 16 snapshots of its runtime state, pooled over
-            time, with its symbol's vector, fact flags and debugger type
-            -> transformer whose attention is biased by the relations between
-            the variables -> layout, display, target (pointer over the
-            variables + "none"), primary. Once per function.
-pretrain.py trains both without labels, train.py on labels.
+  0  variable features    snapshots pooled over time, debugger type, fact flags
+  1  classifier           layout of each variable
+  2  first guess at main  primary score, from the features and the layout
+  3  relational GCN       layers over the 9 relations between the function's variables,
+                          both directions, plus the targets of the previous pass; every
+                          relation has its own weights, built from a few shared bases
+                          (R-GCN, Schlichtkrull et al. 2018) -> layout, display, target, primary
+  4  second pass          stage 3 again with the same weights, fed its own first answers
+                          and their targets as edges, so that it can correct them
 
-gcn.py holds the other candidate, a staged relational GCN with no program
-encoder; make_model() and load() handle both (Config.kind).
+Stages pass probabilities, never hard choices, and are trained together
+(train.py: stages() gives every stage's outputs).
 """
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
-from features import (CAT_SIZES, DISPLAYS, LAYOUTS, LEX_VOCAB, MAX_NODES, MAX_TOKENS, NUM_FLAGS,
-                      NUM_RELATIONS, RUN_SNAPSHOTS, TOKEN_ROLES)
+from features import CAT_SIZES, DISPLAYS, LAYOUTS, LEX_VOCAB, NUM_FLAGS, NUM_RELATIONS, RUN_SNAPSHOTS
 
-LEX_MASK, ROLE_MASK = LEX_VOCAB, TOKEN_ROLES   # extra rows, used by pretraining only
-SLOT_NONE, SLOT_MASK = MAX_NODES, MAX_NODES + 1
+EDGES = 2 * NUM_RELATIONS + 2     # every relation both ways, then target edges both ways
+PASSES = 2
 
 
 @dataclass
 class Config:
-    kind: str = "bert"      # "bert" (PlanModel) or "gcn" (gcn.GCNModel)
-    d: int = 192
-    heads: int = 6
-    program_layers: int = 4
+    d: int = 128
+    heads: int = 4          # of the pooling over snapshots
     function_layers: int = 3
-    ff: int = 768
+    ff: int = 256
     dropout: float = 0.1
-    bases: int = 6          # gcn: shared weight matrices the relation weights are built from
-
-
-CONFIGS = {"small": Config(d=128, heads=4, program_layers=2, function_layers=3, ff=256), "full": Config(),
-           "gcn": Config(kind="gcn", d=128, heads=4, program_layers=0, function_layers=3, ff=256)}
-
-
-class Layer(nn.Module):
-    """Pre-norm transformer layer; `relations`: attention gets a learned bias per (relation, head)."""
-
-    def __init__(self, c: Config, relations: int = 0):
-        super().__init__()
-        self.h, self.dk = c.heads, c.d // c.heads
-        self.n1, self.n2 = nn.LayerNorm(c.d), nn.LayerNorm(c.d)
-        self.qkv = nn.Linear(c.d, 3 * c.d)
-        self.out = nn.Linear(c.d, c.d)
-        self.ff = nn.Sequential(nn.Linear(c.d, c.ff), nn.GELU(), nn.Linear(c.ff, c.d))
-        self.drop = nn.Dropout(c.dropout)
-        self.rel = nn.Parameter(torch.zeros(relations, c.heads)) if relations else None
-
-    def forward(self, x, mask, rel=None):
-        # x [B, L, d]; mask [B, L] (1 = real); rel [B, R, L, L]
-        B, L, _ = x.shape
-        q, k, v = self.qkv(self.n1(x)).view(B, L, 3, self.h, self.dk).permute(2, 0, 3, 1, 4).unbind(0)
-        bias = (mask[:, None, None, :] - 1.0) * 1e4
-        if rel is not None:
-            bias = bias + torch.einsum("brij,rh->bhij", rel, self.rel)
-        y = F.scaled_dot_product_attention(q, k, v, attn_mask=bias.to(q.dtype))
-        x = x + self.drop(self.out(y.transpose(1, 2).reshape(B, L, -1)))
-        return x + self.drop(self.ff(self.n2(x)))
-
-
-class ProgramEncoder(nn.Module):
-    def __init__(self, c: Config):
-        super().__init__()
-        self.lex = nn.Embedding(LEX_VOCAB + 1, c.d)
-        self.role = nn.Embedding(TOKEN_ROLES + 1, c.d)
-        self.slot = nn.Embedding(MAX_NODES + 2, c.d)
-        self.pos = nn.Embedding(MAX_TOKENS, c.d)
-        self.layers = nn.ModuleList(Layer(c) for _ in range(c.program_layers))
-        self.norm = nn.LayerNorm(c.d)
-        self.kind = nn.Embedding(5, c.d)
-        self.param = nn.Embedding(2, c.d)
-        self.node = nn.Sequential(nn.Linear(3 * c.d, c.d), nn.GELU(), nn.Linear(c.d, c.d), nn.LayerNorm(c.d))
-
-    def forward(self, tok_lex, tok_sym, tok_role, tok_mask, node_kind, node_param, node_hover, slot_perm,
-                sym_masked=None):
-        """(node vectors [B, N, d], token vectors [B, T, d]). sym_masked [B, T]: occurrences whose symbol is hidden."""
-        T, N = tok_lex.shape[1], node_kind.shape[1]
-        slot = torch.where(tok_sym >= 0, torch.gather(slot_perm, 1, tok_sym.clamp(min=0)),
-                           torch.full_like(tok_sym, SLOT_NONE))
-        seen = tok_mask
-        if sym_masked is not None:
-            slot = torch.where(sym_masked, SLOT_MASK, slot)
-            seen = tok_mask * (~sym_masked).float()
-        x = self.lex(tok_lex) + self.role(tok_role) + self.slot(slot) \
-            + self.pos(torch.arange(T, device=tok_lex.device)[None, :])
-        for layer in self.layers:
-            x = layer(x, tok_mask)
-        x = self.norm(x)
-        # M[b, n, t] = token t is an occurrence of symbol n
-        M = (tok_sym[:, None, :] == torch.arange(N, device=x.device)[None, :, None]).to(x.dtype) * seen[:, None, :]
-        pooled = (M @ x) / M.sum(-1, keepdim=True).clamp(min=1.0)
-        hm = (node_hover > 0).to(x.dtype)
-        hover = (self.lex(node_hover) * hm[..., None]).sum(2) / hm.sum(2, keepdim=True).clamp(min=1.0)
-        meta = self.kind(node_kind) + self.param(node_param)
-        return self.node(torch.cat([pooled, hover, meta], -1)), x
+    bases: int = 6          # shared weight matrices the relation weights are built from
 
 
 class VariableFeatures(nn.Module):
     """What a variable is without its code: its runtime states pooled over time, its debugger type,
-    its fact flags and whether this function declares it. Shared by both models."""
+    its fact flags and whether this function declares it."""
 
     def __init__(self, c: Config):
         super().__init__()
         self.h, self.dk = c.heads, c.d // c.heads
-        self.cats = nn.ModuleList(nn.Embedding(n + 1, c.d) for n in CAT_SIZES)   # last row: masked
+        self.cats = nn.ModuleList(nn.Embedding(n + 1, c.d) for n in CAT_SIZES)   # + a spare row
         self.order = nn.Embedding(RUN_SNAPSHOTS, c.d)
         self.snap = nn.Sequential(nn.LayerNorm(c.d), nn.Linear(c.d, c.d), nn.GELU(), nn.Linear(c.d, c.d + c.heads))
         self.flags = nn.Linear(NUM_FLAGS, c.d)
@@ -137,26 +67,6 @@ class VariableFeatures(nn.Module):
         return torch.cat([state, typ, self.flags(bits.to(state.dtype)) + self.own(var_own)], -1)
 
 
-class FunctionEncoder(nn.Module):
-    def __init__(self, c: Config):
-        super().__init__()
-        self.feats = VariableFeatures(c)
-        self.no_node = nn.Parameter(torch.zeros(c.d))
-        self.inp = nn.Sequential(nn.Linear(4 * c.d, c.d), nn.GELU(), nn.LayerNorm(c.d))
-        self.layers = nn.ModuleList(Layer(c, NUM_RELATIONS) for _ in range(c.function_layers))
-        self.norm = nn.LayerNorm(c.d)
-
-    def forward(self, node_emb, var_node, var_own, var_flags, var_type, snap_cat, snap_seen, var_mask, rel):
-        # node_emb [B, N, d]; var_* [B, V]; var_type [B, V, TYPE_LEN]; snap_cat [B, S, V, C]; snap_seen [B, S, V]
-        has = (var_node >= 0).to(node_emb.dtype)[..., None]
-        sym = torch.gather(node_emb, 1, var_node.clamp(min=0)[..., None].expand(-1, -1, node_emb.shape[-1]))
-        sym = sym * has + self.no_node * (1 - has)
-        x = self.inp(torch.cat([sym, self.feats(var_own, var_flags, var_type, snap_cat, snap_seen)], -1))
-        for layer in self.layers:
-            x = layer(x, var_mask, rel)
-        return self.norm(x)
-
-
 class Heads(nn.Module):
     """The four decisions."""
 
@@ -175,32 +85,87 @@ class Heads(nn.Module):
         return self.layout(x), self.display(x), torch.cat([t, self.t_none(x)], -1), self.primary(x)[..., 0]
 
 
-class PlanModel(nn.Module):
+def mlp(d: int, n: int, dropout: float, inp: int = 0) -> nn.Sequential:
+    return nn.Sequential(nn.Linear(inp or d, d), nn.GELU(), nn.Dropout(dropout), nn.Linear(d, n))
+
+
+def masked_softmax(score, mask):
+    """Softmax over a function's real variables. score, mask [F, V]."""
+    return score.float().masked_fill(mask < 0.5, -1e4).softmax(-1)
+
+
+class RelGraphLayer(nn.Module):
+    """h_i += W0 h_i + sum over edge types e and neighbours j of A_e[i, j] W_e h_j + a summary of all variables."""
+
+    def __init__(self, c: Config):
+        super().__init__()
+        self.norm = nn.LayerNorm(c.d)
+        self.self_lin = nn.Linear(c.d, c.d)
+        self.ctx = nn.Linear(c.d, c.d)        # variables with no relation still see the function's others
+        self.bases = nn.Parameter(torch.randn(c.bases, c.d, c.d) * c.d ** -0.5)
+        self.coef = nn.Parameter(torch.randn(EDGES, c.bases) * c.bases ** -0.5)
+        self.out = nn.Sequential(nn.GELU(), nn.Linear(c.d, c.d))
+        self.ff = nn.Sequential(nn.LayerNorm(c.d), nn.Linear(c.d, c.ff), nn.GELU(), nn.Linear(c.ff, c.d))
+        self.drop = nn.Dropout(c.dropout)
+
+    def forward(self, h, A, mask):
+        # h [F, V, d]; A [F, EDGES, V, V], rows normalised; mask [F, V]
+        u = self.norm(h)
+        agg = torch.einsum("feij,fjd->feid", A.to(u.dtype), u)
+        agg = torch.einsum("feid,eb->fbid", agg, self.coef.to(u.dtype))
+        msg = torch.einsum("fbid,bdk->fik", agg, self.bases.to(u.dtype))
+        m = mask[..., None].to(u.dtype)
+        ctx = (u * m).sum(1, keepdim=True) / m.sum(1, keepdim=True).clamp(min=1.0)
+        h = h + self.drop(self.out(self.self_lin(u) + msg + self.ctx(ctx)))
+        return (h + self.drop(self.ff(h))) * m
+
+
+class GCNModel(nn.Module):
     def __init__(self, c: Config):
         super().__init__()
         self.c = c
-        self.program = ProgramEncoder(c)
-        self.function = FunctionEncoder(c)
+        L, D = len(LAYOUTS), len(DISPLAYS)
+        self.feats = VariableFeatures(c)
+        self.inp = nn.Sequential(nn.Linear(3 * c.d, c.d), nn.GELU(), nn.LayerNorm(c.d))
+        self.layout1 = mlp(c.d, L, c.dropout)
+        self.primary1 = mlp(c.d, 1, c.dropout, inp=c.d + L)
+        self.answers = nn.Linear(L + D + 2, c.d)   # layout, display, primary and "no target" probabilities
+        self.passes = nn.Embedding(PASSES, c.d)
+        self.layers = nn.ModuleList(RelGraphLayer(c) for _ in range(c.function_layers))
+        self.norm = nn.LayerNorm(c.d)
         self.heads = Heads(c)
 
-    def nodes(self, b):
-        return self.program(b["tok_lex"], b["tok_sym"], b["tok_role"], b["tok_mask"], b["node_kind"], b["node_param"],
-                            b["node_hover"], b["slot_perm"], b.get("sym_masked"))
-
-    def variables(self, b, node_emb):
-        return self.function(node_emb[b["prog_of"]], b["var_node"], b["var_own"], b["var_flags"], b["var_type"],
-                             b["snap_cat"], b["snap_seen"], b["var_mask"], b["rel"])
+    def stages(self, b):
+        """(stage-1 layout [F, V, L], stage-2 primary [F, V], one (layout, display, target, primary) per pass)."""
+        mask, rel = b["var_mask"], b["rel"]
+        F, V = mask.shape
+        x = self.inp(self.feats(b["var_own"], b["var_flags"], b["var_type"], b["snap_cat"], b["snap_seen"]))
+        layout1 = self.layout1(x)
+        p_layout = layout1.float().softmax(-1)
+        primary1 = self.primary1(torch.cat([x, p_layout.to(x.dtype)], -1))[..., 0]
+        zeros = mask.new_zeros(F, V, 1)
+        answers = torch.cat([p_layout, zeros.expand(-1, -1, len(DISPLAYS)), masked_softmax(primary1, mask)[..., None],
+                             zeros], -1)
+        target = mask.new_zeros(F, V, V)
+        both = mask[:, :, None] * mask[:, None, :]
+        passes = []
+        for k in range(PASSES):
+            A = torch.cat([rel, rel.transpose(-1, -2), target[:, None], target.transpose(-1, -2)[:, None]], 1)
+            A = A / A.sum(-1, keepdim=True).clamp(min=1.0)
+            h = x + self.answers(answers.to(x.dtype)) + self.passes.weight[k]
+            for layer in self.layers:
+                h = layer(h, A, mask)
+            out = self.heads(self.norm(h), mask, rel)
+            passes.append(out)
+            layout, display, t, primary = out
+            p_target = t.float().softmax(-1)
+            target = p_target[..., :V] * both
+            answers = torch.cat([layout.float().softmax(-1), display.float().softmax(-1),
+                                 masked_softmax(primary, mask)[..., None], p_target[..., V:]], -1)
+        return layout1, primary1, passes
 
     def forward(self, b):
-        x = self.variables(b, self.nodes(b)[0])
-        return self.heads(x, b["var_mask"], b["rel"])
-
-
-def make_model(c: Config) -> nn.Module:
-    if c.kind == "gcn":
-        from gcn import GCNModel
-        return GCNModel(c)
-    return PlanModel(c)
+        return self.stages(b)[2][-1]
 
 
 def save(model: nn.Module, path: str, **extra):
@@ -209,6 +174,7 @@ def save(model: nn.Module, path: str, **extra):
 
 def load(path: str, device: str = "cpu") -> nn.Module:
     ck = torch.load(path, map_location=device)
-    m = make_model(Config(**ck["config"])).to(device)
+    known = {f.name for f in fields(Config)}     # older checkpoints also name the kind of model
+    m = GCNModel(Config(**{k: v for k, v in ck["config"].items() if k in known})).to(device)
     m.load_state_dict(ck["state"])
     return m.eval()

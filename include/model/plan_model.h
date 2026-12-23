@@ -4,9 +4,8 @@
 // The render-plan model (model/plan/), run with ONNX Runtime. There is no
 // rule-based fallback: without a model, CRIX refuses to visualize.
 //
-// A model directory holds plan.json, function.onnx and, for a model that
-// reads the code ("kind": "bert"), program.onnx (model/plan/export_onnx.py).
-// A "gcn" model reads only the trace and the fact flags / relations.
+// A model directory holds plan.json and function.onnx (model/plan/export_onnx.py).
+// The model reads the trace and the facts, never the code or a name.
 
 #include "common/trace_model.h"
 #include "model/plan_features.h"
@@ -41,7 +40,7 @@ public:
   PlanModel(const PlanModel &) = delete;
   PlanModel &operator=(const PlanModel &) = delete;
 
-  // Loads <dir>/plan.json, function.onnx and, if needed, program.onnx. False with `error` set if
+  // Loads <dir>/plan.json and function.onnx. False with `error` set if
   // anything is missing or does not match this build's feature version.
   bool load(const std::string &dir, std::string &error);
   bool loaded() const;
@@ -51,11 +50,10 @@ public:
   static std::string default_dir();
 
   // One plan per function that runs in the trace.
-  std::vector<FunctionPlan> plan_functions(const ExecutionTrace &trace, const ProgramGraph &graph,
+  std::vector<FunctionPlan> plan_functions(const ExecutionTrace &trace,
                                            const std::vector<facts::StepFacts> &step_facts) const;
 
-  std::vector<float> encode_program(const ProgramGraph &graph, int &num_nodes) const;
-  PlanLogits run_function(const plan::FunctionInput &f, const std::vector<float> &node_emb, int num_nodes) const;
+  PlanLogits run_function(const plan::FunctionInput &f) const;
 
 private:
   struct Impl;

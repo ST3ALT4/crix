@@ -166,22 +166,20 @@ int run_plan_model_tests() {
 
   // ── Model inputs: names never reach the model ────────────────────────────
   {
-    ProgramGraph g;
-    g.language = "python";
-    g.source = "def f(nums):\n    total = 0\n    for x in nums:\n        total += x\n    return total\n";
-    g.symbols.push_back({"f", 12, false, 0, 4, 0, 0, "def f(nums)", -1, -1});
-    g.symbols.push_back({"nums", 13, true, 0, 6, 0, 0, "(parameter) nums: list[int]", 0, 0});
-    g.symbols.push_back({"total", 13, false, 1, 4, 0, 0, "(variable) total: int", 0, 0});
-    g.occurrences = {{0, 4, 5, 0, true}, {0, 6, 10, 1, true}, {1, 4, 9, 2, true}, {2, 13, 17, 1, false},
-                     {3, 8, 13, 2, false}, {4, 11, 16, 2, false}};
-    plan::ProgramInput p = plan::program_input(g);
-    CHECK(p.N == 3);
-    const int32_t nums_hash = plan::hash_lexeme("nums"), total_hash = plan::hash_lexeme("total");
-    CHECK(std::count(p.tok_lex.begin(), p.tok_lex.end(), nums_hash) == 0);
-    CHECK(std::count(p.tok_lex.begin(), p.tok_lex.end(), total_hash) == 0);
-    CHECK(std::count(p.node_hover.begin(), p.node_hover.end(), nums_hash) == 0);   // own name kept out of hover
-    CHECK(std::count(p.tok_sym.begin(), p.tok_sym.end(), 2) == 3);                 // total: def + 2 uses
-    CHECK(std::count(p.node_hover.begin(), p.node_hover.end(), plan::hash_lexeme("int")) >= 2);
+    auto inputs = [&](const std::string &list, const std::string &at) {
+      ExecutionTrace t;
+      StepRecord s;
+      s.function_name = "f";
+      s.variables = {{list, array({4, 5})}, {at, prim("1")}};
+      s.variables[0].second.type_name = "std::vector<int>";
+      t.steps = {s, s};
+      t.steps[1].variables[1].second = prim("0");
+      return plan::function_inputs(t, std::vector<facts::StepFacts>(2));
+    };
+    const auto a = inputs("nums", "i"), b = inputs("root", "stack");
+    CHECK(a.size() == 1 && b.size() == 1 && a[0].V == 2 && a[0].S == 2);
+    CHECK(a[0].var_type == b[0].var_type && a[0].snap_cat == b[0].snap_cat && a[0].var_flags == b[0].var_flags);
+    CHECK(a[0].var_type[0] != plan::LEX_PAD);   // the type is read
   }
 
   // ── Decoding: one plan per function, valid combinations only ─────────────
@@ -264,8 +262,7 @@ int run_plan_model_tests() {
       s.function_name = "f";
       s.variables = {{"x", std::move(v)}};
       t.steps = {s};
-      ProgramGraph g;
-      const auto f = plan::function_inputs(t, g, std::vector<facts::StepFacts>(1));
+      const auto f = plan::function_inputs(t, std::vector<facts::StepFacts>(1));
       return f.empty() ? std::vector<int32_t>(plan::NUM_CAT, -1) : f[0].snap_cat;
     };
     RuntimeValue adj, grid;

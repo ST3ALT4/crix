@@ -1,13 +1,15 @@
 """Loading of `crix-features --plan-inputs` dumps and their labels, as tensors.
 
 The numbers are computed in C++ (src/model/plan_features.cpp); this file only
-mirrors the sizes of include/model/plan_features.h. One program holds its
-program input and one record per function that ran (its variables, then its
-callers'), because the model decides once per function.
+mirrors the sizes of include/model/plan_features.h. One program holds one record
+per function that ran (its variables, then its callers'), because the model
+decides once per function.
 """
+import hashlib
 import json
 import os
 import random
+import re
 import sys
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -23,10 +25,6 @@ from real_eval import base_name, short_function  # noqa: E402
 
 VERSION = 2
 LEX_VOCAB = 4096
-MAX_TOKENS = 2048
-MAX_NODES = 256
-HOVER_LEN = 16
-TOKEN_ROLES = 21
 MAX_VARS = 64
 MAX_SNAPSHOTS = 64
 RUN_SNAPSHOTS = 16
@@ -42,17 +40,18 @@ IGNORE = -100
 
 
 def read_dump(path: str):
-    """(plan_program, [plan_function]) of one dump."""
-    prog, fns = None, []
+    """The functions of one dump."""
+    known, fns = False, []
     with open(path) as f:
         for line in f:
             if line.startswith('{"plan_program"'):
-                prog = json.loads(line)["plan_program"]
-                if prog.get("version") != VERSION:
-                    raise ValueError(f"{path}: plan inputs version {prog.get('version')} != {VERSION}")
+                version = json.loads(line)["plan_program"].get("version")
+                if version != VERSION:
+                    raise ValueError(f"{path}: plan inputs version {version} != {VERSION}")
+                known = True
             elif line.startswith('{"plan_function"'):
                 fns.append(json.loads(line)["plan_function"])
-    return prog, fns
+    return fns if known else []
 
 
 def function_gold(fn: dict, lab: dict) -> dict:
@@ -74,18 +73,11 @@ def function_gold(fn: dict, lab: dict) -> dict:
     return gold
 
 
-def program_tensors(prog: dict) -> dict:
-    t = lambda x: torch.tensor(x, dtype=torch.int16)  # noqa: E731
-    return {"T": prog["T"], "N": prog["N"], "tok_lex": t(prog["tok_lex"]), "tok_sym": t(prog["tok_sym"]),
-            "tok_role": t(prog["tok_role"]), "node_kind": t(prog["node_kind"]), "node_param": t(prog["node_param"]),
-            "node_hover": t(prog["node_hover"]).view(prog["N"], HOVER_LEN)}
-
-
 def function_tensors(f: dict) -> dict:
     V, S = f["V"], f["S"]
     return {"function": short_function(f["function"]), "names": f["names"],
             "decl": [short_function(d) for d in f["decl"]], "V": V, "S": S,
-            "node": torch.tensor(f["node"], dtype=torch.int16), "own": torch.tensor(f["own"], dtype=torch.int8),
+            "own": torch.tensor(f["own"], dtype=torch.int8),
             "flags": torch.tensor(f["flags"], dtype=torch.int32),
             "type": torch.tensor(f["type"], dtype=torch.int16).view(V, TYPE_LEN),
             "cat": torch.tensor(f["cat"], dtype=torch.int8).view(S, V, NUM_CAT),
@@ -94,15 +86,24 @@ def function_tensors(f: dict) -> dict:
 
 
 def program_example(path: str, lab: Optional[dict] = None) -> Optional[dict]:
-    prog, fns = read_dump(path)
-    fns = [f for f in fns if f["V"] > 0 and f["S"] > 0]
-    if prog is None or not fns:
+    fns = [f for f in read_dump(path) if f["V"] > 0 and f["S"] > 0]
+    if not fns:
         return None
-    out = {"program": program_tensors(prog), "functions": [function_tensors(f) for f in fns]}
+    out = {"functions": [function_tensors(f) for f in fns]}
     if lab is not None:
         for t, f in zip(out["functions"], fns):
             t["gold"] = {k: torch.tensor(v, dtype=torch.int16) for k, v in function_gold(f, lab).items()}
     return out
+
+
+def nameless(source: str) -> str:
+    """The code without its names, texts and spaces: LeetCode has some problems twice, under other names."""
+    with open(os.path.join(HERE, "..", "..", source)) as f:      # an absolute path stays as it is
+        words = re.findall(r""""[^"\n]*"|'[^'\n]*'|[A-Za-z_]\w*|\S""", f.read())
+    ids = {}
+    same = lambda w: "text" if w[0] in "\"'" and len(w) > 1 else (  # noqa: E731
+        str(ids.setdefault(w, len(ids))) if w[0].isalpha() or w[0] == "_" else w)
+    return hashlib.sha1(" ".join(map(same, words)).encode()).hexdigest()
 
 
 def _load(job):
@@ -112,6 +113,7 @@ def _load(job):
         return None
     ex["name"] = name
     ex["problem"] = str(lab.get("problem", name))   # every answer to one problem stays on one side of the split
+    ex["code"] = nameless(lab["source"])
     return ex
 
 
@@ -140,15 +142,14 @@ def build(data_dir: str, label_dir: str = "") -> List[dict]:
 
 
 def split(data: List[dict], frac: float = 0.1):
-    """(train, validation): 10% of the problems, whatever the run's seed. Some problems share an answer
-    word for word; validation leaves out the programs that training also holds."""
+    """(train, validation): 10% of the problems, whatever the run's seed. Some problems share an
+    answer but for its names; validation leaves out the programs that training also holds."""
     probs = sorted({d["problem"] for d in data})
     random.Random(0).shuffle(probs)
     held = set(probs[:int(len(probs) * frac)])
-    text = lambda d: d["program"]["tok_lex"].numpy().tobytes() + d["program"]["tok_sym"].numpy().tobytes()  # noqa: E731
     fit = [d for d in data if d["problem"] not in held]
-    seen = {text(d) for d in fit}
-    return fit, [d for d in data if d["problem"] in held and text(d) not in seen]
+    seen = {d["code"] for d in fit}
+    return fit, [d for d in data if d["problem"] in held and d["code"] not in seen]
 
 
 def run_snapshots(S: int) -> List[int]:
@@ -158,41 +159,26 @@ def run_snapshots(S: int) -> List[int]:
 
 
 def collate(programs: List[dict], device, train: bool = False, max_functions: int = 0) -> dict:
-    """Programs padded to [P, T] / [P, N], their functions to [F, S, V]; `prog_of` maps function -> program.
-    Training shuffles symbol slots and samples functions and snapshots; otherwise exactly what C++ feeds."""
-    P = len(programs)
-    T = max(1, max(p["program"]["T"] for p in programs))
-    N = max(1, max(p["program"]["N"] for p in programs))
+    """The programs' functions, padded to [F, S, V]. Training samples functions and snapshots;
+    otherwise exactly what C++ feeds."""
     z = lambda *s: torch.zeros(*s, dtype=torch.long)  # noqa: E731
-    b = {"tok_lex": z(P, T), "tok_sym": z(P, T) - 1, "tok_role": z(P, T), "tok_mask": torch.zeros(P, T),
-         "node_kind": z(P, N), "node_param": z(P, N), "node_hover": z(P, N, HOVER_LEN), "node_mask": torch.zeros(P, N)}
-    b["slot_perm"] = torch.stack([torch.randperm(MAX_NODES) if train else torch.arange(MAX_NODES) for _ in range(P)])
-    fns, prog_of = [], []
-    for i, p in enumerate(programs):
-        g = p["program"]
-        for k in ("tok_lex", "tok_sym", "tok_role"):
-            b[k][i, :g["T"]] = g[k]
-        b["tok_mask"][i, :g["T"]] = 1
-        for k in ("node_kind", "node_param", "node_hover"):
-            b[k][i, :g["N"]] = g[k]
-        b["node_mask"][i, :g["N"]] = 1
+    fns = []
+    for p in programs:
         chosen = p["functions"]
         if max_functions and len(chosen) > max_functions:
             chosen = random.sample(chosen, max_functions)
         fns += chosen
-        prog_of += [i] * len(chosen)
     F, V = len(fns), max(f["V"] for f in fns)
     snaps = [sorted(random.sample(range(f["S"]), RUN_SNAPSHOTS)) if train and f["S"] > RUN_SNAPSHOTS
              else run_snapshots(f["S"]) for f in fns]
     S = max(map(len, snaps))
-    b.update(var_node=z(F, V) - 1, var_own=z(F, V), var_flags=z(F, V), var_type=z(F, V, TYPE_LEN),
-             snap_cat=z(F, S, V, NUM_CAT), snap_seen=z(F, S, V), var_mask=torch.zeros(F, V),
-             rel=torch.zeros(F, NUM_RELATIONS, V, V), prog_of=torch.tensor(prog_of))
+    b = {"var_own": z(F, V), "var_flags": z(F, V), "var_type": z(F, V, TYPE_LEN), "snap_cat": z(F, S, V, NUM_CAT),
+         "snap_seen": z(F, S, V), "var_mask": torch.zeros(F, V), "rel": torch.zeros(F, NUM_RELATIONS, V, V)}
     gold = {k: torch.full((F, V), IGNORE, dtype=torch.long) for k in ("layout", "display", "target", "primary")}
     gold["uncertain"] = torch.zeros(F, V, dtype=torch.long)
     for j, (f, sn) in enumerate(zip(fns, snaps)):
         v = f["V"]
-        b["var_node"][j, :v], b["var_own"][j, :v] = f["node"].long(), f["own"].long()
+        b["var_own"][j, :v] = f["own"].long()
         b["var_flags"][j, :v], b["var_type"][j, :v] = f["flags"].long(), f["type"].long()
         b["snap_cat"][j, :len(sn), :v] = f["cat"][sn].long()
         b["snap_seen"][j, :len(sn), :v] = f["seen"][sn].long()
@@ -212,15 +198,16 @@ def collate(programs: List[dict], device, train: bool = False, max_functions: in
 
 
 def batches(data: List[dict], size: int, shuffle: bool) -> List[List[dict]]:
-    """Batches of similar source length, so short programs are not padded to long ones."""
+    """Batches of similar size, so small functions are not padded to large ones."""
+    size_of = lambda p: max(f["V"] for f in p["functions"])  # noqa: E731
     order = list(data)
     if not shuffle:
-        order.sort(key=lambda p: p["program"]["T"])
+        order.sort(key=size_of)
         return [order[i:i + size] for i in range(0, len(order), size)]
     random.shuffle(order)
     out = []
     for i in range(0, len(order), size * 32):
-        chunk = sorted(order[i:i + size * 32], key=lambda p: p["program"]["T"])
+        chunk = sorted(order[i:i + size * 32], key=size_of)
         out += [chunk[j:j + size] for j in range(0, len(chunk), size)]
     random.shuffle(out)
     return out

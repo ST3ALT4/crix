@@ -35,17 +35,6 @@ const int CAT_SIZES[NUM_CAT] = {
     5,  // DEPTH
 };
 
-constexpr int32_t LEX_SYM = 7;  // a symbol occurrence: identity comes from tok_sym
-
-int32_t hash_lexeme(const std::string &lexeme) {
-  uint32_t h = 2166136261u;
-  for (unsigned char c : lexeme) {
-    h ^= c;
-    h *= 16777619u;
-  }
-  return static_cast<int32_t>(LEX_SPECIAL + h % static_cast<uint32_t>(LEX_VOCAB - LEX_SPECIAL));
-}
-
 namespace {
 
 bool ident_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '$'; }
@@ -54,14 +43,6 @@ bool ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || 
 const char *OPERATORS[] = {"<<=", ">>=", "...", "**=", "//=", "->", "::", "==", "!=", "<=", ">=", "&&", "||", "++",
                            "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**", "//", ":=",
                            "=>", ".."};
-
-int kind_class(int k) {   // 1 function, 2 type, 3 field, 4 variable, 0 other
-  if (k == 6 || k == 9 || k == 12) return 1;
-  if (k == 5 || k == 10 || k == 11 || k == 23) return 2;
-  if (k == 7 || k == 8) return 3;
-  if (k == 13 || k == 14 || k == 18) return 4;
-  return 0;
-}
 
 int bucket(long long n, std::initializer_list<long long> upper) {   // index of the first upper bound >= n
   int i = 0;
@@ -136,93 +117,55 @@ int reach(const RuntimeValue &v, const std::string &base, std::unordered_set<con
   return n;
 }
 
-}  // namespace
-
-// ─────────────────────────────────────────────────────────────────────────────
-
-std::vector<Lexeme> lex(const std::string &s, const std::string &language) {
-  const bool py = language == "python";
-  const bool rust = language == "rust";
-  std::vector<Lexeme> out;
-  int line = 0;
-  size_t line_start = 0;
+// The lexemes of a debugger's type name, in any language: identifiers, numbers, quoted
+// text (a Rust lifetime counts as that) and operators.
+std::vector<std::string> lex_type(const std::string &s) {
+  std::vector<std::string> out;
   size_t i = 0;
-  auto newline_at = [&](size_t k) { ++line; line_start = k + 1; };
   while (i < s.size()) {
     const char c = s[i];
-    if (c == '\n') { newline_at(i); ++i; continue; }
     if (std::isspace(static_cast<unsigned char>(c))) { ++i; continue; }
-    const int col = static_cast<int>(i - line_start);
-    // comments
-    if ((py && c == '#') || (!py && c == '/' && i + 1 < s.size() && s[i + 1] == '/')) {
-      while (i < s.size() && s[i] != '\n') ++i;
-      continue;
-    }
-    if (!py && c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-      i += 2;
-      while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-        if (s[i] == '\n') newline_at(i);
-        ++i;
-      }
-      i += 2;
-      continue;
-    }
-    // strings (Python triple quotes; Rust lifetimes are not char literals)
     if (c == '"' || c == '\'' || c == '`') {
-      if (rust && c == '\'' && i + 2 < s.size() && ident_start(s[i + 1]) && s[i + 2] != '\'') {
-        size_t e = i + 1;
-        while (e < s.size() && ident_char(s[e])) ++e;
-        out.push_back({line, col, "'lifetime"});
-        i = e;
-        continue;
-      }
-      const bool triple = py && i + 2 < s.size() && s[i + 1] == c && s[i + 2] == c;
-      size_t e = i + (triple ? 3 : 1);
-      size_t len = 0;
-      while (e < s.size()) {
-        if (s[e] == '\\') { e += 2; ++len; continue; }
-        if (triple ? (e + 2 < s.size() && s[e] == c && s[e + 1] == c && s[e + 2] == c) : s[e] == c) break;
-        if (s[e] == '\n') {
-          if (!triple && c != '`') break;
-          newline_at(e);
-        }
-        ++e;
+      size_t e = i + 1, len = 0;
+      while (e < s.size() && s[e] != c) {
+        e += s[e] == '\\' ? 2 : 1;
         ++len;
       }
-      e += triple ? 3 : 1;
-      out.push_back({line, col, (c == '\'' && len <= 1 && !py) ? "\x01char" : "\x01str"});
-      i = std::min(e, s.size());
+      out.push_back(c == '\'' && len <= 1 ? "\x01char" : "\x01str");
+      i = std::min(e + 1, s.size());
       continue;
     }
     if (std::isdigit(static_cast<unsigned char>(c)) || (c == '.' && i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1])))) {
       size_t e = i;
-      while (e < s.size() && (std::isalnum(static_cast<unsigned char>(s[e])) || s[e] == '.' || s[e] == '_')) {
-        if (s[e] == '.' && e + 1 < s.size() && s[e + 1] == '.') break;   // Rust ranges 0..n
-        ++e;
-      }
-      out.push_back({line, col, "\x01num:" + s.substr(i, e - i)});
+      while (e < s.size() && (std::isalnum(static_cast<unsigned char>(s[e])) || s[e] == '.' || s[e] == '_')) ++e;
+      out.push_back("\x01num:" + s.substr(i, e - i));
       i = e;
       continue;
     }
     if (ident_start(c)) {
       size_t e = i;
       while (e < s.size() && ident_char(s[e])) ++e;
-      out.push_back({line, col, s.substr(i, e - i)});
+      out.push_back(s.substr(i, e - i));
       i = e;
       continue;
     }
     std::string op(1, c);
-    for (const char *o : OPERATORS) {
-      const size_t n = std::char_traits<char>::length(o);
-      if (s.compare(i, n, o) == 0 && !(py && std::string(o) == "//" && false)) { op = o; break; }
-    }
-    out.push_back({line, col, op});
+    for (const char *o : OPERATORS)
+      if (s.compare(i, std::char_traits<char>::length(o), o) == 0) { op = o; break; }
+    out.push_back(op);
     i += op.size();
   }
   return out;
 }
 
-namespace {
+int32_t hash_lexeme(const std::string &lexeme) {
+  uint32_t h = 2166136261u;
+  for (unsigned char c : lexeme) {
+    h ^= c;
+    h *= 16777619u;
+  }
+  return static_cast<int32_t>(LEX_SPECIAL + h % static_cast<uint32_t>(LEX_VOCAB - LEX_SPECIAL));
+}
 
 int32_t lexeme_id(const std::string &t) {
   if (t == "\x01str") return LEX_STR;
@@ -237,60 +180,6 @@ int32_t lexeme_id(const std::string &t) {
   }
   return hash_lexeme(t);
 }
-
-}  // namespace
-
-ProgramInput program_input(const ProgramGraph &g) {
-  ProgramInput p;
-  const std::vector<Lexeme> lexemes = lex(g.source, g.language);
-  std::map<std::pair<int, int>, const ProgramGraph::Occurrence *> occ_at;
-  for (const auto &o : g.occurrences) occ_at[{o.line, o.start}] = &o;
-
-  // Keep the end of long files: the answer and the driver come after the harness prelude.
-  const size_t first = lexemes.size() > static_cast<size_t>(MAX_TOKENS) ? lexemes.size() - MAX_TOKENS : 0;
-  for (size_t k = first; k < lexemes.size(); ++k) {
-    const Lexeme &l = lexemes[k];
-    auto it = occ_at.find({l.line, l.col});
-    if (it != occ_at.end() && it->second->sym >= 0) {
-      const ProgramGraph::Occurrence &o = *it->second;
-      const ProgramGraph::Symbol &s = g.symbols[static_cast<size_t>(o.sym)];
-      p.tok_lex.push_back(LEX_SYM);
-      p.tok_sym.push_back(o.sym < MAX_NODES ? o.sym : -1);
-      p.tok_role.push_back(1 + kind_class(s.kind) * 4 + (o.is_def ? 2 : 0) + (s.param ? 1 : 0));
-    } else {
-      p.tok_lex.push_back(lexeme_id(l.text));
-      p.tok_sym.push_back(-1);
-      p.tok_role.push_back(0);
-    }
-  }
-  p.T = static_cast<int>(p.tok_lex.size());
-
-  // Names that must not reach the model through hover text: every non-type symbol.
-  std::unordered_set<std::string> hidden;
-  for (const auto &s : g.symbols)
-    if (kind_class(s.kind) != 2) hidden.insert(s.name);
-  p.N = static_cast<int>(std::min<size_t>(g.symbols.size(), MAX_NODES));
-  for (int i = 0; i < p.N; ++i) {
-    const auto &s = g.symbols[static_cast<size_t>(i)];
-    p.node_kind.push_back(kind_class(s.kind));
-    p.node_param.push_back(s.param ? 1 : 0);
-    std::string hover = s.hover;
-    size_t nl = hover.find('\n');   // the first two lines: declaration and type
-    if (nl != std::string::npos) nl = hover.find('\n', nl + 1);
-    if (nl != std::string::npos) hover = hover.substr(0, nl);
-    int n = 0;
-    for (const Lexeme &l : lex(hover, "")) {
-      if (n == HOVER_LEN) break;
-      if (hidden.count(l.text)) continue;
-      p.node_hover.push_back(lexeme_id(l.text));
-      ++n;
-    }
-    for (; n < HOVER_LEN; ++n) p.node_hover.push_back(LEX_PAD);
-  }
-  return p;
-}
-
-namespace {
 
 // List of int lists: could the inner values be indices of the outer list, as in
 // an adjacency list? 0 = other shape, 1 = no, 2 = yes, 3 = yes and symmetric.
@@ -402,7 +291,7 @@ std::vector<int> run_snapshots(int S) {
   return out;
 }
 
-std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace, const ProgramGraph &g,
+std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace,
                                            const std::vector<facts::StepFacts> &step_facts) {
   std::vector<std::string> order;
   std::map<std::string, std::vector<size_t>> steps_of;
@@ -449,7 +338,6 @@ std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace, const Pr
       in.var_own.push_back(vars[i].second == fn ? 1 : 0);
       index[vars[i].first] = static_cast<int>(i);
     }
-    in.var_node.assign(V, -1);
     in.var_flags.assign(V, 0);
     std::vector<std::string> types(V);
 
@@ -480,10 +368,6 @@ std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace, const Pr
         vis[i] = 1;
         if (f) in.var_flags[i] |= static_cast<int32_t>(f->flags);
         if (types[i].empty() || types[i] == "NoneType") types[i] = rv.type_name;
-        if (in.var_node[i] < 0 && !g.empty()) {
-          const int node = g.resolve(step, name);
-          if (node >= 0 && node < MAX_NODES) in.var_node[i] = node;
-        }
       }
       std::vector<int32_t> key = cat;
       key.insert(key.end(), vis.begin(), vis.end());
@@ -536,9 +420,9 @@ std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace, const Pr
 
     for (const std::string &t : types) {
       int n = 0;
-      for (const Lexeme &l : lex(t, "")) {
+      for (const std::string &l : lex_type(t)) {
         if (n == TYPE_LEN) break;
-        in.var_type.push_back(lexeme_id(l.text));
+        in.var_type.push_back(lexeme_id(l));
         ++n;
       }
       for (; n < TYPE_LEN; ++n) in.var_type.push_back(LEX_PAD);
@@ -567,24 +451,6 @@ void json_array(std::ostringstream &o, const std::vector<T> &v) {
 }
 }  // namespace
 
-std::string to_json(const ProgramInput &p) {
-  std::ostringstream o;
-  o << "{\"version\":" << VERSION << ",\"T\":" << p.T << ",\"N\":" << p.N << ",\"tok_lex\":";
-  json_array(o, p.tok_lex);
-  o << ",\"tok_sym\":";
-  json_array(o, p.tok_sym);
-  o << ",\"tok_role\":";
-  json_array(o, p.tok_role);
-  o << ",\"node_kind\":";
-  json_array(o, p.node_kind);
-  o << ",\"node_param\":";
-  json_array(o, p.node_param);
-  o << ",\"node_hover\":";
-  json_array(o, p.node_hover);
-  o << "}";
-  return o.str();
-}
-
 std::string to_json(const FunctionInput &f) {
   std::ostringstream o;
   o << "{\"function\":\"" << crix::json_escape(f.function) << "\",\"names\":[";
@@ -592,9 +458,7 @@ std::string to_json(const FunctionInput &f) {
   o << "],\"decl\":[";
   for (size_t i = 0; i < f.var_function.size(); ++i)
     o << (i ? "," : "") << "\"" << crix::json_escape(f.var_function[i]) << "\"";
-  o << "],\"V\":" << f.V << ",\"S\":" << f.S << ",\"node\":";
-  json_array(o, f.var_node);
-  o << ",\"own\":";
+  o << "],\"V\":" << f.V << ",\"S\":" << f.S << ",\"own\":";
   json_array(o, f.var_own);
   o << ",\"flags\":";
   json_array(o, f.var_flags);

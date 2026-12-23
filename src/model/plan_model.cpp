@@ -55,13 +55,8 @@ std::vector<int> RenderPlan::markers_of(int index) const {
 
 namespace {
 
-const char *const PROGRAM_IN[] = {"tok_lex", "tok_sym", "tok_role", "node_kind", "node_param", "node_hover"};
-const char *const PROGRAM_OUT[] = {"node_emb"};
-const char *const FUNCTION_IN[] = {"node_emb", "var_node", "var_own", "var_flags", "var_type", "snap_cat", "snap_seen",
-                                   "rel"};
+const char *const FUNCTION_IN[] = {"var_own", "var_flags", "var_type", "snap_cat", "snap_seen", "rel"};
 const char *const FUNCTION_OUT[] = {"layout", "display", "target", "primary"};
-const char *const *const GCN_IN = FUNCTION_IN + 2;   // no node_emb, var_node
-constexpr size_t GCN_INPUTS = 6;
 
 std::vector<int64_t> widen(const std::vector<int32_t> &v) { return {v.begin(), v.end()}; }
 
@@ -79,15 +74,13 @@ bool exists(const std::string &p) { return access(p.c_str(), R_OK) == 0; }
 
 struct PlanModel::Impl {
   std::unique_ptr<Ort::Env> env;
-  std::unique_ptr<Ort::Session> program, function;
-  bool reads_code = true;   // "bert": program.onnx + node embeddings; "gcn": trace only
-  int d = 0;
+  std::unique_ptr<Ort::Session> function;
 };
 
 PlanModel::PlanModel() : m_(std::make_unique<Impl>()) {}
 PlanModel::~PlanModel() = default;
 
-bool PlanModel::loaded() const { return m_->function && (m_->program || !m_->reads_code); }
+bool PlanModel::loaded() const { return m_->function != nullptr; }
 
 std::string PlanModel::default_dir() {
   if (const char *env = std::getenv("CRIX_MODEL_DIR"); env && *env) return env;
@@ -119,23 +112,17 @@ bool PlanModel::load(const std::string &dir, std::string &error) {
     error = dir + ": label sets differ from this build";
     return false;
   }
-  const std::string kind = meta.get("kind", "bert").asString();
-  if (kind != "bert" && kind != "gcn") {
-    error = dir + ": unknown model kind '" + kind + "'";
+  if (meta["kind"].asString() != "gcn") {
+    error = dir + ": not a model this build can run (plan.json: kind is not \"gcn\")";
     return false;
   }
-  m_->reads_code = kind == "bert";
-  m_->d = meta["d"].asInt();
   try {
     if (!m_->env) m_->env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_ERROR, "crix");
     Ort::SessionOptions opts;
     opts.SetIntraOpNumThreads(4);   // 2x faster than 2, 8 gains little
     opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    m_->program.reset();
-    if (m_->reads_code) m_->program = std::make_unique<Ort::Session>(*m_->env, (dir + "/program.onnx").c_str(), opts);
     m_->function = std::make_unique<Ort::Session>(*m_->env, (dir + "/function.onnx").c_str(), opts);
   } catch (const Ort::Exception &e) {
-    m_->program.reset();
     m_->function.reset();
     error = dir + ": " + e.what();
     return false;
@@ -143,41 +130,8 @@ bool PlanModel::load(const std::string &dir, std::string &error) {
   return true;
 }
 
-std::vector<float> PlanModel::encode_program(const ProgramGraph &graph, int &num_nodes) const {
-  num_nodes = 0;
-  if (!m_->reads_code) return {};
-  plan::ProgramInput p = plan::program_input(graph);
-  num_nodes = p.N;
-  if (p.N == 0 || p.T == 0) return {};
-  auto mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-  std::vector<int64_t> lex = widen(p.tok_lex), sym = widen(p.tok_sym), role = widen(p.tok_role),
-                       kind = widen(p.node_kind), param = widen(p.node_param), hover = widen(p.node_hover);
-  const int64_t st[] = {1, p.T}, sn[] = {1, p.N}, sh[] = {1, p.N, plan::HOVER_LEN};
-  std::array<Ort::Value, 6> in = {
-      Ort::Value::CreateTensor<int64_t>(mem, lex.data(), lex.size(), st, 2),
-      Ort::Value::CreateTensor<int64_t>(mem, sym.data(), sym.size(), st, 2),
-      Ort::Value::CreateTensor<int64_t>(mem, role.data(), role.size(), st, 2),
-      Ort::Value::CreateTensor<int64_t>(mem, kind.data(), kind.size(), sn, 2),
-      Ort::Value::CreateTensor<int64_t>(mem, param.data(), param.size(), sn, 2),
-      Ort::Value::CreateTensor<int64_t>(mem, hover.data(), hover.size(), sh, 3),
-  };
-  auto out = m_->program->Run(Ort::RunOptions{nullptr}, PROGRAM_IN, in.data(), in.size(), PROGRAM_OUT, 1);
-  const float *e = out[0].GetTensorData<float>();
-  return std::vector<float>(e, e + static_cast<size_t>(p.N) * m_->d);
-}
-
-PlanLogits PlanModel::run_function(const plan::FunctionInput &f, const std::vector<float> &node_emb,
-                                   int num_nodes) const {
+PlanLogits PlanModel::run_function(const plan::FunctionInput &f) const {
   const int V = f.V;
-  // A program the language server gave nothing for still runs: one dummy node, no variable points at it.
-  std::vector<float> emb = node_emb;
-  std::vector<int64_t> node = widen(f.var_node);
-  int N = num_nodes;
-  if (N == 0 || emb.empty()) {
-    N = 1;
-    emb.assign(static_cast<size_t>(m_->d), 0.0f);
-    std::fill(node.begin(), node.end(), -1);
-  }
   const std::vector<int> chosen = plan::run_snapshots(f.S);
   const int S = static_cast<int>(chosen.size());
   std::vector<int64_t> cat, seen;
@@ -192,11 +146,9 @@ PlanLogits PlanModel::run_function(const plan::FunctionInput &f, const std::vect
   for (const auto &r : f.rels) rel[(static_cast<size_t>(r.rel) * V + r.from) * V + r.to] = r.weight;
 
   auto mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-  const int64_t se[] = {1, N, m_->d}, sv[] = {1, V}, st[] = {1, V, plan::TYPE_LEN}, sc[] = {1, S, V, plan::NUM_CAT},
+  const int64_t sv[] = {1, V}, st[] = {1, V, plan::TYPE_LEN}, sc[] = {1, S, V, plan::NUM_CAT},
                 ss[] = {1, S, V}, sr[] = {1, plan::NUM_RELATIONS, V, V};
-  std::array<Ort::Value, 8> in = {
-      Ort::Value::CreateTensor<float>(mem, emb.data(), emb.size(), se, 3),
-      Ort::Value::CreateTensor<int64_t>(mem, node.data(), node.size(), sv, 2),
+  std::array<Ort::Value, 6> in = {
       Ort::Value::CreateTensor<int64_t>(mem, own.data(), own.size(), sv, 2),
       Ort::Value::CreateTensor<int64_t>(mem, flags.data(), flags.size(), sv, 2),
       Ort::Value::CreateTensor<int64_t>(mem, type.data(), type.size(), st, 3),
@@ -204,9 +156,7 @@ PlanLogits PlanModel::run_function(const plan::FunctionInput &f, const std::vect
       Ort::Value::CreateTensor<int64_t>(mem, seen.data(), seen.size(), ss, 3),
       Ort::Value::CreateTensor<float>(mem, rel.data(), rel.size(), sr, 4),
   };
-  auto out = m_->reads_code
-                 ? m_->function->Run(Ort::RunOptions{nullptr}, FUNCTION_IN, in.data(), in.size(), FUNCTION_OUT, 4)
-                 : m_->function->Run(Ort::RunOptions{nullptr}, GCN_IN, in.data() + 2, GCN_INPUTS, FUNCTION_OUT, 4);
+  auto out = m_->function->Run(Ort::RunOptions{nullptr}, FUNCTION_IN, in.data(), in.size(), FUNCTION_OUT, 4);
   auto copy = [&](size_t i, size_t n) {
     const float *p = out[i].GetTensorData<float>();
     return std::vector<float>(p, p + n);
@@ -330,14 +280,12 @@ std::vector<RenderPlan> step_plans(const ExecutionTrace &trace, const std::vecto
   return out;
 }
 
-std::vector<FunctionPlan> PlanModel::plan_functions(const ExecutionTrace &trace, const ProgramGraph &graph,
+std::vector<FunctionPlan> PlanModel::plan_functions(const ExecutionTrace &trace,
                                                     const std::vector<facts::StepFacts> &step_facts) const {
   if (!loaded()) return {};
-  int N = 0;
-  const std::vector<float> emb = encode_program(graph, N);
-  const std::vector<plan::FunctionInput> inputs = plan::function_inputs(trace, graph, step_facts);
+  const std::vector<plan::FunctionInput> inputs = plan::function_inputs(trace, step_facts);
   std::vector<PlanLogits> logits;
-  for (const auto &f : inputs) logits.push_back(run_function(f, emb, N));
+  for (const auto &f : inputs) logits.push_back(run_function(f));
   return decode_functions(inputs, logits);
 }
 

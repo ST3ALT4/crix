@@ -3,8 +3,7 @@
 
 // A program's static symbol graph, built from the live language server that
 // crix already runs (no LSIF dump or indexer needed, so LeetCode answers get one
-// too). Same shape as model/bert/lsif_graph.py's Program, so the model sees the
-// same input in training (via crix-features) and at runtime:
+// too). The tracer uses it to know which locals are declared yet:
 //
 //   symbols      name, LSP SymbolKind, definition position, full line range,
 //                hover text, owner (documentSymbol parent), enclosing function
