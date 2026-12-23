@@ -124,6 +124,7 @@ TracePipelineResult run_trace_pipeline(
   if (!cfg.skip_plan) {
     out.function_plans = cfg.model->plan_functions(out.trace, out.program_graph, out.step_facts);
     out.plans = step_plans(out.trace, out.function_plans);
+    show_caller_arrays(out.trace);
   }
   if (!cfg.entry_function.empty()) keep_answer_steps(out);
   return out;

@@ -88,6 +88,12 @@ struct ExecutionTrace {
 // Compute state mutations between prev_step and curr_step
 StepDelta compute_delta(const StepRecord &prev_step, const StepRecord &curr_step);
 
+// For display: a C array parameter is a pointer, so the trace has only its first
+// element. Where the caller's variable of that name is the array itself, the
+// pointer's value becomes that array and the step's delta follows. The render-plan
+// model reads the trace as recorded: call this after planning.
+void show_caller_arrays(ExecutionTrace &trace);
+
 // True when the delta is exactly two writes to the same array that exchange values.
 bool is_array_swap(const StepDelta &delta);
 

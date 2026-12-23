@@ -118,6 +118,51 @@ StepDelta compute_delta(const StepRecord &prev, const StepRecord &curr) {
   return delta;
 }
 
+namespace {
+
+// "int" of "int *" and "int[4]".
+std::string element_type(const std::string &type) {
+  const size_t end = type.find_first_of("*[");
+  const size_t last = end == 0 ? std::string::npos : type.find_last_not_of(' ', end == std::string::npos ? end : end - 1);
+  return last == std::string::npos ? "" : type.substr(0, last + 1);
+}
+
+const RuntimeValue *caller_array(const StepRecord &step, const std::string &name, const RuntimeValue &v) {
+  if (step.call_stack.size() < 2 || v.fields.size() != 1 || v.fields[0].first != "*" + name) return nullptr;
+  for (const auto &[n, a] : step.call_stack[1].variables)
+    if (n == name && a.kind == ValueKind::ARRAY && !a.elements.empty() &&
+        element_type(a.type_name) == element_type(v.type_name) &&
+        a.elements[0].to_string() == v.fields[0].second.to_string())   // not moved on, as in nums++
+      return &a;
+  return nullptr;
+}
+
+}  // namespace
+
+void show_caller_arrays(ExecutionTrace &trace) {
+  for (size_t i = 0; i < trace.steps.size(); ++i) {
+    StepRecord &step = trace.steps[i];
+    for (auto &[name, val] : step.variables) {
+      const RuntimeValue *array = caller_array(step, name, val);
+      if (!array) continue;
+      val = RuntimeValue(*array);
+      StepRecord before, now;
+      now.variables.push_back({name, val});
+      if (i > 0)
+        for (const auto &v : trace.steps[i - 1].variables)
+          if (v.first == name) before.variables.push_back(v);
+      const StepDelta d = compute_delta(before, now);
+      auto &mods = step.delta.modified_vars;
+      auto &muts = step.delta.array_mutations;
+      mods.erase(std::remove(mods.begin(), mods.end(), name), mods.end());
+      muts.erase(std::remove_if(muts.begin(), muts.end(), [&n = name](const ArrayMutation &m) { return m.variable_name == n; }),
+                 muts.end());
+      mods.insert(mods.end(), d.modified_vars.begin(), d.modified_vars.end());
+      muts.insert(muts.end(), d.array_mutations.begin(), d.array_mutations.end());
+    }
+  }
+}
+
 std::string ExecutionTrace::to_json() const {
   std::ostringstream ss;
   ss << "{\n";

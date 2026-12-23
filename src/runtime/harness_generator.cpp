@@ -104,13 +104,19 @@ size_t match_close(const std::string& s, size_t open) {
   return std::string::npos;
 }
 
-// Splits on `sep` at nesting depth 0 ((), [], {}, and <> except in "->").
+// Splits on `sep` at nesting depth 0 ((), [], {}, and <> except in "->"), outside "strings".
 std::vector<std::string> split_top(const std::string& s, char sep) {
   std::vector<std::string> out;
   int depth = 0;
   std::string cur;
   for (size_t i = 0; i < s.size(); ++i) {
     const char c = s[i];
+    if (c == '"') {
+      const size_t from = i++;
+      while (i < s.size() && s[i] != '"') i += s[i] == '\\' ? 2 : 1;
+      cur += s.substr(from, i + 1 - from);
+      continue;
+    }
     if (c == '(' || c == '[' || c == '{' || c == '<') ++depth;
     else if ((c == ')' || c == ']' || c == '}' || (c == '>' && (i == 0 || s[i - 1] != '-'))) && depth > 0) --depth;
     if (c == sep && depth == 0) {
@@ -1185,8 +1191,7 @@ bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& 
   return true;
 }
 
-// The example input of a "// input: nums = [2,7], target = 9" (or "# input: ...") line, "" if there is none.
-static std::string example_in_comment(const std::string& code) {
+std::string example_in_comment(const std::string& code) {
   std::istringstream lines(code);
   std::string line;
   while (std::getline(lines, line)) {

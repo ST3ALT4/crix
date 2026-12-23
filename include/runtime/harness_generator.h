@@ -65,3 +65,7 @@ bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error)
 
 // "nums = [2,7,11,15], target = 9" -> inputs (LeetCode example input syntax).
 std::vector<TestInput> parse_example_inputs(const std::string& text);
+
+// The example input of a "// input: nums = [2,7], target = 9" (or "# input: ...")
+// comment line in an answer, "" if there is none.
+std::string example_in_comment(const std::string& code);
