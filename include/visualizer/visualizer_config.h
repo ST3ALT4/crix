@@ -4,7 +4,7 @@
 #include <string>
 
 struct VisualizerConfig {
-  HarnessSpec  answer;               // the answer to open (no code = start with the demo)
+  HarnessSpec  answer;               // the answer to open (no code = it comes in a message)
   bool         verbose      = false; // enable diagnostic logs on stderr
   std::string  out_json_path;        // if set, auto-export trace JSON on run
   int          max_steps    = 1000;

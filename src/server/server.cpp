@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 #include <cerrno>
 #include <climits>
+#include <fcntl.h>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -69,6 +70,25 @@ std::string http_response(const char *status, const char *type, const std::strin
   return o.str();
 }
 
+// Opens the address in the default browser, which outlives crix.
+void open_in_browser(const std::string &url) {
+#ifdef __APPLE__
+  const char *opener = "open";
+#else
+  const char *opener = "xdg-open";
+#endif
+  const pid_t child = fork();
+  if (child == 0) {
+    if (fork() != 0) _exit(0);   // the browser's parent is init: nobody has to wait for it
+    setsid();
+    const int null_fd = open("/dev/null", O_RDWR);
+    for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) dup2(null_fd, fd);
+    execlp(opener, opener, url.c_str(), static_cast<char *>(nullptr));
+    _exit(127);
+  }
+  if (child > 0) waitpid(child, nullptr, 0);
+}
+
 class Server {
 public:
   explicit Server(const ServerConfig &cfg) : m_cfg(cfg) {}
@@ -94,6 +114,7 @@ public:
       to_editor(json_line(m));
     } else {
       std::cout << "CRIX is at " << url << "\nPress Ctrl+C to stop.\n" << std::flush;
+      if (m_cfg.open) open_in_browser(url);
     }
     if (!m_cfg.first_run.empty()) {
       parse_message(m_cfg.first_run, m_run);

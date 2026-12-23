@@ -83,14 +83,10 @@ TracePipelineResult run_trace_pipeline(
 
   // ── 1. Program graph (language server; an empty graph is not fatal) ──────
   stage(TracePipelineStage::LSP);
-  if (!cfg.precomputed_graph.empty() && cfg.precomputed_graph.path == cfg.source_path) {
-    out.program_graph = cfg.precomputed_graph;
-  } else {
-    ProgramGraphConfig gcfg;
-    gcfg.server_cmd = cfg.lsp_server_cmd;
-    gcfg.verbose = cfg.verbose;
-    out.program_graph = build_program_graph(cfg.source_path, gcfg);
-  }
+  ProgramGraphConfig gcfg;
+  gcfg.server_cmd = cfg.lsp_server_cmd;
+  gcfg.verbose = cfg.verbose;
+  out.program_graph = build_program_graph(cfg.source_path, gcfg);
   if (cfg.verbose) std::cerr << "[lsp] " << out.lsp_status() << "\n";
 
   // ── 2. Compile ────────────────────────────────────────────────────────────

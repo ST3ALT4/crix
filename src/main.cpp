@@ -9,7 +9,6 @@
 #include "runtime/trace_pipeline.h"
 #include "server/engine.h"
 #include "server/server.h"
-#include "visualizer/visualizer_app.h"
 #include "visualizer/visualizer_config.h"
 
 namespace {
@@ -23,13 +22,13 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "Usage:\n"
      << "  " << p << " [options] [answer]\n\n"
      << "  answer                A LeetCode answer (.c, .cpp, .py, .rs, .go) or a testcase .json.\n"
-     << "                        Opens in the window; runs at once if it has an input.\n\n"
+     << "                        Runs it and opens the step-by-step page in the browser.\n\n"
      << "Options:\n"
      << "  --input=<text>        Example input, as on LeetCode: \"nums = [2,7,11,15], target = 9\"\n"
      << "                        (default: the answer's \"// input: ...\" comment line)\n"
      << "  --function=<name>     Function to call (default: the one whose parameters match the input)\n"
-     << "  --headless            Trace and print a summary without opening the window\n"
-     << "  --serve               Show the answer in the browser: prints a localhost address\n"
+     << "  --headless            Trace and print a summary, without the page\n"
+     << "  --serve               Print the page's localhost address instead of opening it\n"
      << "  --stdio               For editors: JSON messages on stdin/stdout (docs/PROTOCOL.md);\n"
      << "                        with --serve, the editor drives the page\n"
      << "  --format=<table|json> Headless summary format (default: table)\n"
@@ -63,7 +62,8 @@ struct CliOptions {
   std::string input;      // --input, replaces the file's
   std::string function;   // --function
   bool headless = false;
-  bool serve = false;     // --serve: the web page
+  bool serve = false;     // the web page, unless --headless or --stdio alone
+  bool open = false;      // no --serve: open the page too
   bool stdio = false;     // --stdio: messages on stdin/stdout
   std::string format = "table";
 };
@@ -141,15 +141,19 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     std::cerr << "Error: with --stdio the answer comes in a message, not as a file.\n";
     return EXIT_FAILURE;
   }
+  if (opts.stdio && opts.input.empty() && opts.function.empty()) return -1;
+  if (argc == 1) usage(argv[0]);
   if (opts.file.empty()) {
-    if (opts.serve && !opts.stdio) {
-      std::cerr << "Error: --serve needs an answer file.\n";
-      return EXIT_FAILURE;
-    }
-    if (!opts.headless && opts.input.empty() && opts.function.empty()) return -1;
-    std::cerr << "Error: --headless, --input and --function need an answer file.\n";
+    std::cerr << "Error: no answer file. Run with --help for usage.\n";
     return EXIT_FAILURE;
   }
+  if (!cfg.out_json_path.empty()) opts.headless = true;
+  if (opts.headless && opts.serve) {
+    std::cerr << "Error: --headless, --format=json and --out do not go with --serve.\n";
+    return EXIT_FAILURE;
+  }
+  opts.open = !opts.serve;
+  opts.serve = !opts.headless;
   std::string err;
   if (!load_answer(opts.file, cfg.answer, err)) {
     std::cerr << "Error: " << err << "\n";
@@ -157,7 +161,7 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
   }
   if (!opts.input.empty()) cfg.answer.inputs = parse_example_inputs(opts.input);
   if (!opts.function.empty()) cfg.answer.function_name = opts.function;
-  if ((opts.headless || opts.serve) && cfg.answer.inputs.empty()) {
+  if (cfg.answer.inputs.empty()) {
     std::cerr << "Error: " << opts.file << " has no example input. Add --input=\"nums = [2,7,11,15], target = 9\"\n"
               << "or a line \"// input: ...\" in the file.\n";
     return EXIT_FAILURE;
@@ -165,7 +169,7 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
   return -1;
 }
 
-// Trace the answer and print a summary (table or JSON) without opening the GUI.
+// Trace the answer and print a summary (table or JSON), without the page.
 int run_headless(const CliOptions& opts) {
   const VisualizerConfig& cfg = opts.cfg;
 
@@ -224,13 +228,11 @@ int main(int argc, char** argv) {
   if (opts.serve) {
     ServerConfig scfg;
     scfg.editor = opts.stdio;
+    scfg.open = opts.open && !opts.stdio;
     scfg.engine_args = engine_args(opts.cfg);
     if (!opts.file.empty()) scfg.first_run = run_message(opts.cfg.answer);
     return run_server(scfg);
   }
   if (opts.stdio) return run_engine(opts.cfg);
-  if (opts.headless) return run_headless(opts);
-
-  run_visualizer(opts.cfg);
-  return EXIT_SUCCESS;
+  return run_headless(opts);
 }

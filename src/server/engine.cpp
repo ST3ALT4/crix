@@ -386,7 +386,7 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   for (size_t i = 0; i < res.trace.steps.size(); ++i) {
     const StepRecord &s = res.trace.steps[i];
     const VisualScene scene =
-        TraceVisualAdapter::buildVisualScene(s, i < res.plans.size() ? res.plans[i] : RenderPlan{}, "", true);
+        TraceVisualAdapter::buildVisualScene(s, i < res.plans.size() ? res.plans[i] : RenderPlan{}, true);
     size_t depth = s.call_stack.size();   // the answer's own calls, not the harness's below them
     while (depth > 0 && s.call_stack[depth - 1].name.find(res.entry_function) == std::string::npos) --depth;
     const int line = answer_line(s.line, line_offset, lines);

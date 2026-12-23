@@ -25,8 +25,6 @@ struct TracePipelineConfig {
   // plans from the whole trace.
   std::string entry_function;
   std::vector<MidRunOverride> mid_run_overrides;
-  // Reused instead of running the language server when non-empty and of this source.
-  ProgramGraph precomputed_graph;
   // The render-plan model. Required unless skip_plan.
   const PlanModel *model = nullptr;
   // Trace only (crix-features dumps model inputs; it needs no model).

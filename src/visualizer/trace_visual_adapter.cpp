@@ -2,17 +2,10 @@
 #include "common/value_utils.h"
 #include <algorithm>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace {
 
 constexpr size_t MAX_COMPANIONS = 3;
-
-int index_of(const StepRecord &step, const std::string &name) {
-  for (size_t i = 0; i < step.variables.size(); ++i)
-    if (step.variables[i].first == name) return static_cast<int>(i);
-  return -1;
-}
 
 bool is_cell_layout(Layout l) {
   return l == Layout::ARRAY || l == Layout::STACK || l == Layout::QUEUE || l == Layout::MAP_SET;
@@ -129,10 +122,7 @@ VisualScene structure_scene(const StepRecord &step, const RenderPlan &plan, int 
   if (is_cell_layout(scene.graph.layout) || scene.graph.layout == Layout::HEAP) {
     build_cells(scene, step, name);
     compare_summary(scene, name);
-  } else if (scene.graph.layout == Layout::SCALAR || scene.graph.nodes.empty()) {
-    scene.nodes.push_back(single_node(name, val, mutated));
-  } else {
-    // graph layouts draw scene.graph; one record keeps the scene non-empty for the inspector
+  } else {   // the graph layouts draw scene.graph
     scene.nodes.push_back(single_node(name, val, mutated));
   }
   return scene;
@@ -140,13 +130,12 @@ VisualScene structure_scene(const StepRecord &step, const RenderPlan &plan, int 
 
 }  // namespace
 
-VisualScene TraceVisualAdapter::buildVisualScene(const StepRecord &step, const RenderPlan &plan,
-                                                 const std::string &pinned, bool follow_markers) {
+VisualScene TraceVisualAdapter::buildVisualScene(const StepRecord &step, const RenderPlan &plan, bool follow_markers) {
   VisualScene scene;
   if (step.variables.empty() && step.call_stack.size() <= 1) return scene;
 
   std::vector<int> structures = plan.structures();
-  int main = pinned.empty() ? (structures.empty() ? -1 : structures[0]) : index_of(step, pinned);
+  int main = structures.empty() ? -1 : structures[0];
   if (main >= 0 && static_cast<size_t>(main) < plan.vars.size()) {
     scene = structure_scene(step, plan, main, follow_markers);
     for (int s : structures) {
@@ -193,59 +182,4 @@ VisualScene TraceVisualAdapter::buildVisualScene(const StepRecord &step, const R
   }
   if (scene.narration.empty()) scene.narration = fallback_narration(step);
   return scene;
-}
-
-std::vector<DataStructureCandidate> TraceVisualAdapter::discoverDataStructures(const StepRecord &step,
-                                                                               const RenderPlan &plan,
-                                                                               const ExecutionTrace &trace) {
-  std::vector<DataStructureCandidate> out;
-  std::unordered_set<std::string> seen;
-  auto make = [](const std::string &name, const RuntimeValue &val,
-                 const std::unordered_map<std::string, std::string> &scopes, bool active) {
-    DataStructureCandidate c;
-    c.name = name;
-    c.type = val.type_name;
-    c.is_active_in_step = active;
-    auto it = scopes.find(name);
-    if (it != scopes.end()) c.scope_name = it->second;
-    switch (val.kind) {
-      case ValueKind::ARRAY: c.kind = VisualNodeKind::ARRAY_CELL; c.element_count = val.elements.size(); break;
-      case ValueKind::STRUCT: c.kind = VisualNodeKind::STRUCT_RECORD; c.element_count = val.fields.size(); break;
-      case ValueKind::POINTER: c.kind = VisualNodeKind::POINTER_LINK; break;
-      default: c.kind = VisualNodeKind::SCALAR; break;
-    }
-    return c;
-  };
-  for (size_t i = 0; i < step.variables.size(); ++i) {
-    const auto &[name, val] = step.variables[i];
-    if (!seen.insert(name).second) continue;
-    DataStructureCandidate c = make(name, val, step.var_scope_names, true);
-    if (i < plan.vars.size()) {
-      c.layout = plan.vars[i].layout;
-      c.display = plan.vars[i].display;
-      c.score = plan.vars[i].primary_score;
-    }
-    out.push_back(std::move(c));
-  }
-  for (const auto &s : trace.steps)
-    for (const auto &v : s.variables)
-      if (seen.insert(v.first).second) out.push_back(make(v.first, v.second, s.var_scope_names, false));
-
-  auto rank = [](const DataStructureCandidate &c) {
-    switch (c.display) {
-      case Display::STRUCTURE: return 0;
-      case Display::NODE_MARKER:
-      case Display::INDEX_MARKER:
-      case Display::RANGE_BOUND: return 1;
-      case Display::WATCH: return 2;
-      case Display::HIDE: return 3;
-    }
-    return 3;
-  };
-  std::stable_sort(out.begin(), out.end(), [&](const DataStructureCandidate &a, const DataStructureCandidate &b) {
-    if (a.is_active_in_step != b.is_active_in_step) return a.is_active_in_step;
-    if (rank(a) != rank(b)) return rank(a) < rank(b);
-    return a.score > b.score;
-  });
-  return out;
 }

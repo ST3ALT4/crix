@@ -9,6 +9,7 @@
 
 struct ServerConfig {
   bool editor = false;                    // an editor sends messages on stdin and reads stdout; exit when it leaves
+  bool open = false;                      // open the page in the browser
   std::vector<std::string> engine_args;   // arguments of the child crix
   std::string first_run;                  // `run` message to start with, may be empty
 };

@@ -8,58 +8,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-find_package(Vulkan REQUIRED)
 
 # ── External dependencies (prefer external/ submodules, fall back to system) ──
 
-# 1. ImGui
-if(EXISTS "${CMAKE_SOURCE_DIR}/external/imgui/imgui.h")
-    message(STATUS "Using external/imgui submodule")
-    add_library(imgui STATIC
-        external/imgui/imgui.cpp
-        external/imgui/imgui_draw.cpp
-        external/imgui/imgui_tables.cpp
-        external/imgui/imgui_widgets.cpp
-        external/imgui/imgui_demo.cpp
-        external/imgui/backends/imgui_impl_sdl3.cpp
-        external/imgui/backends/imgui_impl_vulkan.cpp
-    )
-    target_include_directories(imgui PUBLIC
-        external/imgui
-        external/imgui/backends
-    )
-    target_link_libraries(imgui PUBLIC Vulkan::Vulkan)
-else()
-    message(STATUS "Using system imgui + vendored backends")
-    find_library(IMGUI_SYSTEM_LIBRARY NAMES imgui REQUIRED)
-    add_library(imgui STATIC
-        src/visualizer/imgui/imgui_impl_sdl3.cpp
-        src/visualizer/imgui/imgui_impl_vulkan.cpp
-    )
-    target_include_directories(imgui PUBLIC include/visualizer/imgui)
-    target_link_libraries(imgui PUBLIC ${IMGUI_SYSTEM_LIBRARY} Vulkan::Vulkan)
-endif()
-
-# 2. SDL3
-if(EXISTS "${CMAKE_SOURCE_DIR}/external/SDL/CMakeLists.txt")
-    message(STATUS "Using external/SDL submodule")
-    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-    set(SDL_STATIC ON CACHE BOOL "" FORCE)
-    add_subdirectory(external/SDL)
-    set(CRIX_SDL3_TARGET SDL3::SDL3)
-else()
-    find_package(SDL3 QUIET)
-    if(SDL3_FOUND)
-        set(CRIX_SDL3_TARGET SDL3::SDL3)
-    else()
-        pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
-        set(CRIX_SDL3_TARGET PkgConfig::SDL3)
-    endif()
-endif()
-
-target_link_libraries(imgui PUBLIC ${CRIX_SDL3_TARGET})
-
-# 3. cppdap
+# 1. cppdap
 if(EXISTS "${CMAKE_SOURCE_DIR}/external/cppdap/CMakeLists.txt")
     message(STATUS "Using external/cppdap submodule")
     add_subdirectory(external/cppdap)
@@ -75,7 +27,7 @@ else()
     endif()
 endif()
 
-# 4. jsoncpp
+# 2. jsoncpp
 if(EXISTS "${CMAKE_SOURCE_DIR}/external/jsoncpp/CMakeLists.txt")
     message(STATUS "Using external/jsoncpp submodule")
     set(JSONCPP_WITH_TESTS OFF CACHE BOOL "" FORCE)
@@ -95,53 +47,7 @@ else()
     endif()
 endif()
 
-# ── Shader compilation ────────────────────────────────────────────────────────
-
-find_program(SLANGC_EXECUTABLE NAMES slangc HINTS /opt/slang/bin)
-
-set(CRIX_SHADER_NAMES canvas_bg node_sdf edge_sdf)
-set(CRIX_SHADER_OUTPUTS "")
-file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/shaders")
-
-foreach(SHADER_NAME IN LISTS CRIX_SHADER_NAMES)
-    set(SLANG_SRC "${CMAKE_SOURCE_DIR}/shaders/${SHADER_NAME}.slang")
-    foreach(STAGE IN ITEMS vertex fragment)
-        if(STAGE STREQUAL "vertex")
-            set(EXT "vert")
-            set(ENTRY "vertexMain")
-        else()
-            set(EXT "frag")
-            set(ENTRY "fragmentMain")
-        endif()
-
-        set(SPV_OUT "${CMAKE_BINARY_DIR}/shaders/${SHADER_NAME}.${EXT}.spv")
-        set(SPV_PREBUILT "${CMAKE_SOURCE_DIR}/shaders/${SHADER_NAME}.${EXT}.spv")
-
-        if(SLANGC_EXECUTABLE)
-            add_custom_command(
-                OUTPUT "${SPV_OUT}"
-                COMMAND "${SLANGC_EXECUTABLE}" "${SLANG_SRC}" -target spirv -entry "${ENTRY}" -stage "${STAGE}" -o "${SPV_OUT}"
-                DEPENDS "${SLANG_SRC}" "${CMAKE_SOURCE_DIR}/shaders/common.slang"
-                COMMENT "Compiling Slang shader ${SHADER_NAME}.${EXT}.spv"
-                VERBATIM
-            )
-        elseif(EXISTS "${SPV_PREBUILT}")
-            add_custom_command(
-                OUTPUT "${SPV_OUT}"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SPV_PREBUILT}" "${SPV_OUT}"
-                DEPENDS "${SPV_PREBUILT}"
-                COMMENT "Copying precompiled shader ${SHADER_NAME}.${EXT}.spv"
-                VERBATIM
-            )
-        else()
-            message(FATAL_ERROR "slangc not found and no precompiled shader at ${SPV_PREBUILT}")
-        endif()
-
-        list(APPEND CRIX_SHADER_OUTPUTS "${SPV_OUT}")
-    endforeach()
-endforeach()
-
-add_custom_target(crix_shaders ALL DEPENDS ${CRIX_SHADER_OUTPUTS})
+enable_testing()
 
 # ── Core library (shared by crix and crix-test) ───────────────────────────────
 
@@ -162,8 +68,6 @@ add_library(crix_core STATIC
     src/runtime/harness_generator.cpp
     src/runtime/trace_pipeline.cpp
     src/report/report.cpp
-    src/visualizer/anim_engine.cpp
-    src/visualizer/layout_builders.cpp
     src/visualizer/structure_graph.cpp
     src/visualizer/trace_visual_adapter.cpp
     src/server/engine.cpp
@@ -185,35 +89,16 @@ target_compile_options(crix_core PRIVATE -Wall -Wextra)
 target_link_libraries(crix_core PUBLIC
     ${CRIX_CPPDAP_TARGET}
     ${CRIX_JSONCPP_TARGET}
-    imgui
     Threads::Threads
 )
 
 # ── Main executable ───────────────────────────────────────────────────────────
 
-add_executable(crix
-    src/main.cpp
-    src/visualizer/vk_context.cpp
-    src/visualizer/vk_pipeline.cpp
-    src/visualizer/scene_renderer.cpp
-    src/visualizer/visualizer_app.cpp
-    src/visualizer/ui_overlay.cpp
-    src/visualizer/ui_overlay_viewer.cpp
-    src/visualizer/viewer_inspector.cpp
-    src/visualizer/viewer_media_dock.cpp
-    src/visualizer/ui_overlay_file_dialog.cpp
-    src/visualizer/ui_overlay_answer.cpp
-)
-add_dependencies(crix crix_shaders)
+add_executable(crix src/main.cpp)
 target_compile_options(crix PRIVATE -Wall -Wextra)
-target_link_libraries(crix PRIVATE
-    crix_core
-    ${CRIX_SDL3_TARGET}
-    imgui
-    Vulkan::Vulkan
-)
+target_link_libraries(crix PRIVATE crix_core)
 
-# ── Web page (ui/, built with Bun into ui/dist/index.html; crix --serve needs it) ──
+# ── Web page (ui/, built with Bun into ui/dist/index.html; crix needs it to show anything) ──
 
 find_program(BUN_EXECUTABLE bun)
 if(BUN_EXECUTABLE)
@@ -227,18 +112,16 @@ if(BUN_EXECUTABLE)
         COMMENT "Building the web page")
     add_custom_target(crix-ui ALL DEPENDS "${CMAKE_SOURCE_DIR}/ui/dist/index.html")
 else()
-    message(WARNING "bun not found: the web page (crix --serve) is not built")
+    message(WARNING "bun not found: the web page is not built, only --headless and --stdio work")
 endif()
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
-
-enable_testing()
 
 add_executable(crix-test
     tests/test_runner.cpp
     tests/test_harness_gen.cpp
     tests/test_compiler_and_trace.cpp
-    tests/test_anim_engine.cpp
+    tests/test_visual_scene.cpp
     tests/test_fact_extractor.cpp
     tests/test_program_graph.cpp
     tests/test_plan_model.cpp

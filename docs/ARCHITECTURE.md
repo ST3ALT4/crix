@@ -1,6 +1,6 @@
 # CRIX Codebase & Architecture Guide
 
-CRIX shows how a LeetCode answer runs. There is one flow: an answer and its example input → harness → trace → render plan → step-by-step view. This document maps the codebase for navigating between modules, understanding the execution-to-animation pipeline, and making changes.
+CRIX shows how a LeetCode answer runs. There is one flow: an answer and its example input → harness → trace → render plan → step-by-step view. This document maps the codebase for navigating between modules, understanding how a run becomes a page, and making changes.
 
 ---
 
@@ -21,9 +21,9 @@ flowchart LR
     Model --> Plan["RenderPlan per step"]
     Plan --> Graph["structure_graph (StructureGraph)"]
     Graph --> Adapter["TraceVisualAdapter (VisualScene)"]
-    Adapter --> Anim["AnimationEngine + LayoutBuilder (BuiltLayout)"]
-    Anim --> GPU["SceneRenderer (Vulkan SDF Shaders)"]
-    Anim --> UI["UIOverlay (ImGui Overlays & Controls)"]
+    Adapter --> Json["engine (JSON result)"]
+    Json --> Page["ui/ (sentences, SVG)"]
+    Json --> Editor["editors/nvim"]
 ```
 
 ---
@@ -33,7 +33,7 @@ flowchart LR
 ### 1. Entry Point & Reporting
 | File | Responsibility |
 |------|----------------|
-| `src/main.cpp` | `parse_args()` (`--input`, `--function`, `--headless`, `--format`, `--out`, `--max-steps`, `--adapter`, `--lsp-server`, `--model`) and `run_headless()`; otherwise launches the GUI via `run_visualizer()`. Without a render-plan model every run is refused. |
+| `src/main.cpp` | `parse_args()` (`--input`, `--function`, `--headless`, `--format`, `--out`, `--max-steps`, `--adapter`, `--lsp-server`, `--model`) `run_headless()`; otherwise starts the server (`--serve`, or by default, which also opens the browser) or the engine (`--stdio`). Without a render-plan model every run is refused. |
 | `include/server/`, `src/server/` | `engine.cpp`: `crix --stdio`, runs answers and turns each step's `VisualScene` into JSON. `server.cpp`: `crix --serve`, one poll loop for the page (HTTP), the editor (stdin/stdout) and a child `crix --stdio`. Messages: [PROTOCOL.md](PROTOCOL.md). |
 | `ui/` | The web page (Svelte, TypeScript, SVG), built by Bun into one file, `ui/dist/index.html`. `story.ts` turns the steps into sentences and picks the key steps, with `expr.ts` working out the conditions and assignments; `edit.ts` says which values can be changed; `graph.ts` turns neighbour lists and 0/1 matrices into graphs when the code walks them; `linked.ts` places lists, trees and graphs; `layout.ts` places the cells. |
 | `editors/nvim/` | The Neovim plugin (`:Crix`). |
@@ -58,34 +58,21 @@ flowchart LR
 ### 4. Runtime Tracing & the Render-Plan Model (`include/runtime/`, `src/runtime/`, `include/model/`, `src/model/`)
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
-| `runtime_analyze.h`, `runtime_analyze.cpp` | `runtime_analyze_dap()`, `RuntimeConfig`, `MidRunOverride` — drives the debug adapter step by step, applies mid-run variable overrides, and records `StepRecord`s (caller frames' locals merged in). Skips harness helper frames (`crix_h_*`), Python code values and dunders, and pages container children (max 256; garbage sizes of uninitialized containers are not fetched). |
-| `trace_pipeline.h`, `trace_pipeline.cpp` | `run_answer()` — harness, then `run_trace_pipeline()`, then keeps only the answer's own steps (`keep_answer_steps()`, after planning, so the model sees the whole trace). `run_trace_pipeline()` — program graph → compile → DAP trace → facts → `PlanModel::plan_functions()`. Fails with `Failure::MODEL` when no model is loaded. `run_answer()` serves headless mode and the window; `crix-features` uses `run_trace_pipeline()`. |
+| `runtime_analyze.h`, `runtime_analyze.cpp` | `runtime_analyze_dap()`, `RuntimeConfig`, `MidRunOverride` — drives the debug adapter step by step, applies mid-run edits (`setVariable`, or an assignment behind a plain C pointer) and reads them back (`MidRunEdit`), and records `StepRecord`s (caller frames' locals merged in). Skips harness helper frames (`crix_h_*`), Python code values and dunders, and pages container children (max 256; garbage sizes of uninitialized containers are not fetched). |
+| `trace_pipeline.h`, `trace_pipeline.cpp` | `run_answer()` — harness, then `run_trace_pipeline()`, then keeps only the answer's own steps (`keep_answer_steps()`, after planning, so the model sees the whole trace). `run_trace_pipeline()` — program graph → compile → DAP trace → facts → `PlanModel::plan_functions()`. Fails with `Failure::MODEL` when no model is loaded. `run_answer()` serves headless mode; `crix-features` uses `run_trace_pipeline()`. |
 | `plan_features.h`, `plan_features.cpp` | `plan::program_input()`, `plan::function_inputs()` — the model's exact integer inputs (see "Render-plan model"). The only feature code: training reads these numbers from `crix-features --plan-inputs`. |
 | `render_plan.h` | `Layout`, `Display`, `VarPlan`, `FunctionPlan` (the model's decisions for one function), `RenderPlan` (one step's view of them). |
 | `plan_model.h`, `plan_model.cpp` | `PlanModel` — loads `plan.json`, `function.onnx` and, for a model that reads the code (`"kind": "bert"`), `program.onnx`; `plan_functions()` decides once per function, `step_plans()` looks each step's variables up in those decisions. `default_dir()`: `$CRIX_MODEL_DIR`, `<exe>/../models/plan`, `./models/plan`. |
 | `complexity_estimator.h`, `complexity_estimator.cpp` | `ComplexityEstimator::estimate()` — heuristic Big-O estimation. |
 | `harness_generator.h`, `harness_generator.cpp` | `load_answer()`, `generate_harness()`, `parse_example_inputs()` — read an answer file and wrap a pasted LeetCode answer (C, C++, Python, Rust, Go) with the problem's example input line: entry function chosen by parameter names, literals emitted from the signature's types, `ListNode` / `TreeNode` builders, LeetCode's C size / return-size conventions. |
 
-### 5. Visualizer, Animation Engine & Vulkan (`include/visualizer/`, `src/visualizer/`, `shaders/`)
+### 5. Scenes (`include/visualizer/`, `src/visualizer/`)
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
-| `visualizer_app.h`, `visualizer_app.cpp` | `VisualizerApp` — SDL3/Vulkan main loop, the one background runner (`launch()`: `startAnswer()`, `rerunWithEdits()`), `MidRunOverride` re-tracing, adaptive playback pacing (`step_speed_factor`, `transition_duration`). |
-| `visual_model.h` | `VisualScene` (main structure, `companions`, `watches`), `VisualNode`, `VisualProperty`, `VisualPointer` — decoupled UI-agnostic scene representation. |
+| `visual_model.h` | `VisualScene` (main structure, `companions`, `watches`), `VisualNode`, `VisualProperty`, `VisualPointer` — what to draw, without saying how. |
 | `structure_graph.h`, `structure_graph.cpp` | `build_structure_graph()` — the drawable graph of one STRUCTURE variable in its planned layout (cells, a string's characters, linked nodes, a heap's implicit tree, adjacency lists / matrices, map entries); the plan's markers become pointer badges, cursors, range windows and grid focus cells. `build_recursion_graph()` for steps with no structure. |
-| `trace_visual_adapter.h`, `trace_visual_adapter.cpp` | `TraceVisualAdapter::buildVisualScene()` & `discoverDataStructures()` — `StepRecord` + `RenderPlan` → `VisualScene`: primary structure (or the user's pinned one), up to 3 companion structures, WATCH values; HIDE variables are left out. No name lists. |
-| `anim_engine.h`, `anim_engine.cpp` | `AnimationEngine` — `easeSmooth()`, `evaluateEdges()`, `renderTextOverlays()`, `computeFitCamera()`, `hitTest()`, `resetTransitions()`. |
-| `layout_builders.cpp` | `AnimationEngine::buildLayout()` & `LayoutBuilder` — computes world-space geometry per `Layout`: linked lists, binary / n-ary trees, heaps (as trees), graphs, grids, stacks, queues, maps / sets, call stacks and arrays (swap arcs, comparison brackets, active-window frames). Companion structures are stacked below the main one (keys prefixed `s1:`, `s2:`, ...), then a strip of WATCH cards. |
-| `scene_renderer.h`, `scene_renderer.cpp` | `SceneRenderer` — manages Vulkan UBO/SSBO buffers (`NodeInstanceData`, `EdgeInstanceData`) and issues instanced SDF draw calls. |
-| `vk_context.h`, `vk_context.cpp` | `VulkanContext` — SDL3 window, Vulkan instance/device/swapchain, input/scroll/cursor state. |
-| `vk_pipeline.h`, `vk_pipeline.cpp` | `VulkanPipeline` — loads the compiled `.spv` (from `<exe dir>/shaders/` first) and configures graphics pipelines. |
-| `theme.h` | Shared ImGui accent colours and `theme::ToggleButton()`. |
-| `ui_overlay.h`, `ui_overlay.cpp` | `UIOverlay`, `UIPlaybackState`, `SceneCache` — manages `ensureSceneCache()`, trace handoff, and frame rendering. |
-| `ui_overlay_answer.cpp` | Answer tab: code editor, example input, language / function choice, Run and its status. |
-| `ui_overlay_viewer.cpp` | Visualizer tab: top bar, canvas interaction, scope transition banners, **Variables Island** (`VariablesIsland`) with mid-run editing, Inspector drawer, Command Palette. |
-| `viewer_inspector.cpp` | Tabbed Inspector (`Code`, `Vars`, `Stack`, `Stdout`) with syntax-tokenized source view. |
-| `viewer_media_dock.cpp` | Bottom playback bar (`Play/Pause`, step buttons, speed `-/+`, `Adaptive:On/Off` toggle, seek scrubber). |
-| `ui_overlay_file_dialog.cpp` | Native/ImGui file picker modals. |
-| `shaders/*.slang` | Slang SDF shaders (`node_sdf.slang`, `edge_sdf.slang`, `canvas_bg.slang`) sharing `common.slang` (uniforms + world→clip); compiled to `build/shaders/*.spv` by CMake. |
+| `trace_visual_adapter.h`, `trace_visual_adapter.cpp` | `TraceVisualAdapter::buildVisualScene()` — `StepRecord` + `RenderPlan` → `VisualScene`: primary structure, up to 3 companion structures, WATCH values; HIDE variables are left out. No name lists. |
+| `visualizer_config.h` | The options of a run. |
 
 ### 6. Examples, Tests & Model Scripts (`examples/`, `tests/`, `tools/`, `model/`)
 | Path | Responsibility |
@@ -95,7 +82,8 @@ flowchart LR
 | `tests/test_runner.cpp` | Test runner entrypoint for `crix-test` (`--filter=NAME`). |
 | `tests/test_harness_gen.cpp` | Generates, compiles and runs LeetCode-style answers in C, C++, Python, Go and Rust (skips missing toolchains). |
 | `tests/test_compiler_and_trace.cpp` | Compilation and trace delta tests. |
-| `tests/test_anim_engine.cpp` | Layout transitions, swap / comparison / window drawing from a plan, caller-frame scope, companion structures. |
+| `tests/test_visual_scene.cpp` | Swaps, comparisons and windows from a plan, caller-frame scope, companion structures. |
+| `tests/test_server.cpp`, `ui/tests/` | Messages, HTTP parsing, edits; the page's sentences, expressions and layouts. |
 | `tests/test_fact_extractor.cpp`, `tests/test_program_graph.cpp` | Facts; program graphs from clangd, gopls, pyright and rust-analyzer (skips missing servers). |
 | `tests/test_plan_model.cpp` | Refusal without a model, plan helpers, structure graphs per layout, name-free model inputs. |
 | `tools/crix_features.cpp` | `crix-features`: traces a program (or a LeetCode testcase with `--arena=`) and dumps per step the model inputs (`--plan-inputs`), labeller values (`--values`) and, with `--model=DIR`, raw and smoothed predictions. |
@@ -144,15 +132,14 @@ python3 evaluate.py runs/CHOSEN/best.pt --baseline runs/v2_predictions.json
 
 ## Key Code Flows
 
-### How a Step Is Animated
-1. `VisualizerApp::run()` advances `m_playbackState` (`current_step`, `animation_progress`, `step_speed_factor`) and calls `m_renderer->updateFrameState(timeSeconds, animation_progress)`.
-2. `UIOverlay::ensureSceneCache()` takes the step's pre-built `VisualScene` (`prebake_steps()`: one `RenderPlan` → scene per step, computed when the trace loads), or rebuilds it from the step's plan when the user pins another variable.
-3. When the step, hover, selection, or density changes, `AnimationEngine::buildLayout()` computes `BuiltLayout` (`nodes`, `animatedEdges`, `texts`, `pointerOverlays`, `hitboxes`) using `m_prevCenters` / `m_prevSizes` / `m_prevEdges`.
-4. During transitions (`animation_progress < 1.0f`), `UIOverlay::ensureSceneCache()` calls `AnimationEngine::evaluateEdges()` and uploads updated edge endpoints via `SceneRenderer::updateEdges()`.
-5. `SceneRenderer::render()` draws GPU SDF nodes (`node_sdf.slang`) and edges (`edge_sdf.slang`), followed by `AnimationEngine::renderTextOverlays()` for synchronized ImGui text and pointer labels.
+### How a Step Is Shown
+1. `result_message()` in `engine.cpp` builds a `VisualScene` for every step and sends them all as one JSON `result`.
+2. `App.svelte` passes it through `withGraphs()` and `tell()`: one sentence per step, and which steps are worth a stop.
+3. `SceneView.svelte` draws the step's scenes with `Cells`, `Grid` or `Linked`; CSS transitions move what changed place.
+4. The page tells the server where it is (`step`), which passes it on to the editor.
 
-### How Mid-Run Variable Editing Works
-1. In `ui_overlay_viewer.cpp`, clicking a primitive variable in **Variables Island** opens an inline editor; clicking `Apply` populates `m_pendingMidRunEdit` (`step_index`, `var_name`, `new_value`).
-2. `VisualizerApp::run()` consumes it via `consumeRequestedMidRunEdit()`, stores it in `m_activeOverrides`, sets `m_restoreStepAfterLoad = edit.step_index`, and calls `rerunWithEdits()`, which traces the same harness again.
-3. `runtime_analyze_dap()` steps through the program and `apply_mid_run_overrides()`, at the override's `step_index`, sends `dap::EvaluateRequest` (`var = new_value`) before continuing execution.
-4. Once the new trace finishes loading, `VisualizerApp` restores `current_step` to `m_restoreStepAfterLoad`.
+### How Changing a Value Works
+1. A click on a value sends `rerun` with the input and all edits: step of the whole trace, name, literal.
+2. `server.cpp` adds the code of the last `run` and gives it to the engine; a page can never send code.
+3. `runtime_analyze_dap()` writes the value just before that step's line runs, reads the frame again and records a `MidRunEdit` with what the program then holds.
+4. The new `result` lists the edits; the page returns to the step.
