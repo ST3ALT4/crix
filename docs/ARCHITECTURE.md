@@ -23,7 +23,7 @@ flowchart LR
     Graph --> Adapter["TraceVisualAdapter (VisualScene)"]
     Adapter --> Json["engine (JSON result)"]
     Json --> Page["ui/ (sentences, SVG)"]
-    Json --> Editor["editors/nvim"]
+    Json --> Editor["editors/nvim, editors/vscode"]
 ```
 
 ---
@@ -33,10 +33,11 @@ flowchart LR
 ### 1. Entry Point & Reporting
 | File | Responsibility |
 |------|----------------|
-| `src/main.cpp` | `parse_args()` (`--input`, `--function`, `--headless`, `--format`, `--out`, `--max-steps`, `--adapter`, `--lsp-server`, `--model`) `run_headless()`; otherwise starts the server (`--serve`, or by default, which also opens the browser) or the engine (`--stdio`). Without a render-plan model every run is refused. |
+| `src/main.cpp` | `parse_args()` (`--input`, `--function`, `--headless`, `--format`, `--out`, `--max-steps`, `--adapter`, `--lsp-server`, `--model`), `run_headless()`; otherwise starts the server (`--serve`, or by default, which also opens the browser) or the engine (`--stdio`). Without a render-plan model every run is refused. |
 | `include/server/`, `src/server/` | `engine.cpp`: `crix --stdio`, runs answers and turns each step's `VisualScene` into JSON. `server.cpp`: `crix --serve`, one poll loop for the page (HTTP), the editor (stdin/stdout) and a child `crix --stdio`. Messages: [PROTOCOL.md](PROTOCOL.md). |
-| `ui/` | The web page (Svelte, TypeScript, SVG), built by Bun into one file, `ui/dist/index.html`. `story.ts` turns the steps into sentences and picks the key steps, with `expr.ts` working out the conditions and assignments; `edit.ts` says which values can be changed; `graph.ts` turns neighbour lists and 0/1 matrices into graphs when the code walks them; `linked.ts` places lists, trees and graphs; `layout.ts` places the cells. |
+| `ui/` | The web page (Svelte, TypeScript, SVG), built by Bun into one file, `ui/dist/index.html`. `story.ts` turns the steps into sentences and picks the key steps, with `expr.ts` working out the conditions and assignments; `edit.ts` says which values can be changed; `graph.ts` turns neighbour lists and 0/1 matrices into graphs when the code walks them; `linked.ts` places lists, trees and graphs; `layout.ts` places the cells; `link.ts` connects the page to the server, or to the VS Code tab it is in. |
 | `editors/nvim/` | The Neovim plugin (`:Crix`). |
+| `editors/vscode/` | The VS Code extension (plain JavaScript, no build step): runs `crix --serve --stdio`, shows its page in a tab beside the code and marks the running line. `test/index.js` runs inside VS Code. |
 | `include/report/report.h`, `src/report/report.cpp` | Prints headless summary tables and JSON reports (the plan of the trace's richest step). |
 
 ### 2. Common Models & Tooling (`include/common/`, `src/common/`)
@@ -44,7 +45,8 @@ flowchart LR
 |------|------------------------------|
 | `trace_model.h`, `trace_model.cpp` | `ExecutionTrace`, `StepRecord`, `StepDelta`, `ArrayMutation`, `StackFrameInfo`, `RuntimeValue`, `compute_delta()`. |
 | `compiler_helper.h`, `compiler_helper.cpp` | `prepare_target()`, `detect_dap_adapter()` — compiles C/C++/Rust/Go with debug info. |
-| `value_utils.h`, `value_utils.cpp` | String/number helpers: `parse_strict_int64`, `json_escape`, `to_lower`, `path_basename`, `compare_relation`, `has_dap_error`. |
+| `value_utils.h`, `value_utils.cpp` | String/number helpers: `parse_strict_int64`, `json_escape`, `to_lower`, `path_basename`, `compare_relation`, `has_dap_error`; `exe_dir()`, from which the model and the Python environment are found. |
+| `temp_files.h`, `temp_files.cpp` | The run's temporary files, removed also when CRIX is interrupted. |
 | `language.h`, `language.cpp` | `SourceLanguage`, `language_from_path()`, `lsp_language_id()`, `default_lsp_server()`, `default_dap_adapter()` — single source of per-language defaults. |
 | `subprocess.h`, `subprocess.cpp` | `spawn_piped()` / `kill_and_reap()` — fork/exec with stdin/stdout pipes (used for DAP adapters and LSP servers). |
 
@@ -116,7 +118,7 @@ For every variable the model decides, **once per function**, what CRIX draws (`m
 
 **Data:** LeetCode answers in C, C++, Python, Rust and Go (`fetch_leetcode.py`), each wrapped with its problem's first example input by the harness and traced exactly as a user's run (`build_arena.py`), then labelled by the deterministic labeller (`autolabel.py`: SCIP occurrences + trace values, no LLM). Labels it marks uncertain weigh 0.3 in the loss and are left out of validation. Validation holds out 10% of the problems, all their answers together.
 
-**Test sets**, never used for training or selection: `reviewed_labels/` (60 LeetCode test programs, pre-filled by the labeller and corrected by a person with `review.py`), `real_labels/` (27 hand-labelled plain programs in `real_programs/`; the labeller's rules were tuned while looking at them) and the whole LeetCode test split (labeller's labels, so it measures agreement with the labeller).
+**Test sets**, never used for training or selection: `reviewed_labels/` (60 LeetCode test programs, pre-filled by the labeller, corrected by Claude, then checked by a person with `review.py`), `real_labels/` (27 hand-labelled plain programs in `real_programs/`; the labeller's rules were tuned while looking at them) and the whole LeetCode test split (labeller's labels, so it measures agreement with the labeller).
 
 **Reproduce:**
 ```bash

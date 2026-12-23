@@ -25,7 +25,10 @@
     --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  /* In a VS Code tab: its theme, not the system's. */
+  body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
+  body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
   body { background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 </style>
 </head>

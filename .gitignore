@@ -18,3 +18,6 @@ model/plan/runs/
 # web page
 ui/node_modules/
 ui/dist/
+
+# packaged VS Code extension
+*.vsix

@@ -245,13 +245,18 @@ private:
       to_editor(m_last_step);
     } else if (m["type"] == "cancel") {
       cancel();
-    } else if (m["type"] == "rerun" && m_run.isObject()) {
-      // The page chooses the input and the edits, never the code.
-      Json::Value run = m_run;
-      if (m["input"].isString() && !m["input"].asString().empty()) run["input"] = m["input"];
-      run["edits"] = m["edits"].isArray() ? m["edits"] : Json::Value(Json::arrayValue);
-      start(json_line(run));
+    } else if (m["type"] == "rerun") {
+      rerun(m);
     }
+  }
+
+  // The page chooses the input and the edits, never the code.
+  void rerun(const Json::Value &m) {
+    if (!m_run.isObject()) return;
+    Json::Value run = m_run;
+    if (m["input"].isString() && !m["input"].asString().empty()) run["input"] = m["input"];
+    run["edits"] = m["edits"].isArray() ? m["edits"] : Json::Value(Json::arrayValue);
+    start(json_line(run));
   }
 
   void from_editor(const std::string &line) {
@@ -263,6 +268,8 @@ private:
     if (m["type"] == "run") {
       m_run = m;
       start(json_line(m));
+    } else if (m["type"] == "rerun") {   // from a page inside the editor
+      rerun(m);
     } else if (m["type"] == "cancel") {
       cancel();
     } else if (m["type"] == "move") {

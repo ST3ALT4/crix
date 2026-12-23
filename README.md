@@ -2,7 +2,7 @@
 
 **See how your LeetCode answer runs**, step by step.
 
-Paste an answer (C, C++, Python, Rust or Go) and its example input. CRIX combines a **live language-server program graph**, **DAP step-by-step debugging**, and a **learned render-plan model** to explain the run on an offline **web page**, driven from the command line or from your editor, or to output **headless JSON/table** traces.
+Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX combines a **live language-server program graph**, **DAP step-by-step debugging**, and a **learned render-plan model** to explain the run on an offline **web page**, opened from the command line, Neovim or VS Code, or to output **headless JSON/table** traces.
 
 > For a guided map of the codebase and data flow, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -14,13 +14,14 @@ Paste an answer (C, C++, Python, Rust or Go) and its example input. CRIX combine
 |------|---------|-------------|
 | **Browser** | `./build/crix <answer>` | Opens the step-by-step page. It is served on localhost only; `--serve` prints the address instead of opening it. |
 | **Neovim** | `:Crix` | Sends the current buffer to that page and highlights the running line. See [Neovim](#neovim). |
+| **VS Code** | *CRIX: Run This Answer Step by Step* | Shows the page in a tab beside the code and highlights the running line. See [VS Code](#vs-code). |
 | **Headless** *(CLI / CI)* | `./build/crix --headless <answer>` | Traces the answer without the page. Outputs a summary table, summary JSON (`--format=json`), or full step-by-step trace (`--out=<path.json>`). |
 
 ---
 
 ## The Page
 
-The page tells each step in a plain sentence, with the calculation and the line of code behind it. It stops at the steps that matter; "Every line" stops at each line. In a recursive tree answer, every node shows whether it is not visited, waiting, current or done, and the answer it gave. Neighbour lists that the code walks from node to node are drawn as a graph, with a button to see the table. A long condition lists each part with a tick or a cross. Neovim shows the sentence next to the line.
+The page tells each step in a plain sentence, with the calculation and the line of code behind it. It stops at the steps that matter; "Every line" stops at each line. In a recursive tree answer, every node shows whether it is not visited, waiting, current or done, and the answer it gave. Neighbour lists that the code walks from node to node are drawn as a graph, with a button to see the table. A long condition lists each part with a tick or a cross. Neovim and VS Code show the sentence next to the line.
 
 Click an underlined value, or a cell of an array or grid, to change it and run on from that step; "Your changes" lists the edits, with Undo. **Input** tries another example input. Neither touches your file.
 
@@ -42,6 +43,22 @@ Open an answer with an example input in a comment, `// input: nums = [2,7,11,15]
 
 ---
 
+## VS Code
+
+Package the extension and install it (needs `bun`):
+
+```bash
+cd editors/vscode
+bun x @vscode/vsce package --no-dependencies --skip-license --allow-missing-repository -o crix.vsix
+code --install-extension crix.vsix
+```
+
+Set `crix.path` in the settings to `/path/to/crix/build/crix`, unless `crix` is on your PATH. Then open an answer with an example input in a comment and press the CRIX button at the top right of the editor, or run *CRIX: Run This Answer Step by Step* from the command palette. Unsaved changes are included. *CRIX: Next Step*, *Previous Step* and *Stop* are there too; closing the tab also stops CRIX. More options go in `crix.arguments`.
+
+Tests, in a real VS Code: `code --extensionDevelopmentPath=$PWD/editors/vscode --extensionTestsPath=$PWD/editors/vscode/test/index.js`
+
+---
+
 ## How It Works
 
 1. **Harness:** Wraps the answer in a small program that builds the example input (arrays, linked lists, trees) and calls the function whose parameters match it.
@@ -57,7 +74,8 @@ Open an answer with an example input in a comment, `// input: nums = [2,7,11,15]
 ### Dependencies
 
 - **Compiler & Toolchains:** `clang` / `clang++` (C++17), optional `rustc`, `go`, `python3`
-- **LSP & DAP:** `clangd`, `lldb-dap`, `cppdap`, `jsoncpp` (optional: `rust-analyzer`, `pyright`, `gopls`)
+- **LSP & DAP:** `clangd`, `lldb-dap`, `cppdap`, `jsoncpp` (optional: `rust-analyzer` for Rust, `gopls` and `dlv` for Go)
+- **Python answers:** `pyright` and `debugpy`; `debugpy` may be in a `.venv` where you start CRIX or in this folder (`python3 -m venv .venv && .venv/bin/pip install debugpy`)
 - **Web page:** `bun` (builds `ui/` as part of the normal build; without it only `--headless` and `--stdio` work)
 - **Render-plan model runtime (required):** `onnxruntime` (C/C++ library); the model (`plan.json`, `function.onnx` and, for Trace-BERT, `program.onnx`) is looked up in `$CRIX_MODEL_DIR`, `<exe>/../models/plan`, then `./models/plan`
 - **Model scripts (optional):** Python 3 with the deps in `pyproject.toml` (`torch`, `numpy`, `onnx`/`onnxscript`, `onnxruntime`), only needed to train or export models
@@ -130,5 +148,3 @@ Run the unit test binary (`harness_gen`, `compiler_and_trace`, `visual_scene`, `
 ctest --test-dir build --output-on-failure
 ./build/crix-test
 ```
-
----

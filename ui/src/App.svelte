@@ -3,12 +3,12 @@
   import { canEdit, elementName, literal, withEdit, withoutEdit } from "./edit";
   import { walks, withGraphs } from "./graph";
   import { extentOf, type Extent } from "./layout";
+  import { connect, type Link } from "./link";
   import { groupOf, groups as groupsOf, LINKED } from "./linked";
   import { clampStep, stepDuration } from "./playback";
   import { STAGES, type Edit, type Message, type Result, type Scene, type Value } from "./protocol";
   import { stops as stopsOf, tell as tellStory } from "./story";
 
-  const token = new URLSearchParams(location.search).get("token") ?? "";
 
   let received = $state.raw<Result | null>(null);
   // Structures the reader wants as a table, not as a graph.
@@ -107,16 +107,12 @@
     }
   }
 
+  let link: Link | undefined;
+  const post = async (m: object) => link?.send(m);
   $effect(() => {
-    const events = new EventSource(`/events?token=${encodeURIComponent(token)}`);
-    events.onopen = () => (connected = true);
-    events.onerror = () => (connected = false);
-    events.onmessage = (e) => receive(JSON.parse(e.data));
-    return () => events.close();
+    link = connect(receive, (yes) => (connected = yes));
+    return () => link?.close();
   });
-
-  const post = (m: object) =>
-    fetch("/message", { method: "POST", headers: { "X-Crix-Token": token }, body: JSON.stringify(m) }).catch(() => {});
 
   // Tells the editor where we are: one message at a time, always ending on the latest step.
   let told = -1;
@@ -367,7 +363,7 @@
       </select>
     </footer>
   {:else if !error && editor && connected && !running}
-    <p class="empty">Open an answer in your editor and run <code>:Crix</code>.</p>
+    <p class="empty">Open an answer in your editor and run CRIX on it.</p>
   {/if}
 </div>
 
