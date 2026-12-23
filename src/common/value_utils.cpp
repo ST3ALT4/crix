@@ -2,6 +2,7 @@
 #include <cctype>
 #include <iomanip>
 #include <sstream>
+#include <unistd.h>
 
 namespace crix {
 
@@ -70,6 +71,14 @@ bool parse_strict_int64(const std::string &raw, int64_t &out) {
 std::string to_lower(std::string s) {
   for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return s;
+}
+
+std::string exe_dir() {
+  char buf[4096];
+  const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf);
+  if (n <= 0) return "";
+  const std::string p(buf, static_cast<size_t>(n));
+  return p.substr(0, p.rfind('/'));
 }
 
 std::string path_basename(const std::string &path) {

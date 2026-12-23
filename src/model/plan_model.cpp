@@ -1,4 +1,5 @@
 #include "model/plan_model.h"
+#include "common/value_utils.h"
 
 #include "common/language.h"
 #include "model/plan_features.h"
@@ -72,14 +73,6 @@ void softmax(const float *x, int n, float *out) {
   for (int i = 0; i < n; ++i) out[i] /= s;
 }
 
-std::string exe_dir() {
-  char buf[4096];
-  const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-  if (n <= 0) return "";
-  std::string p(buf, static_cast<size_t>(n));
-  return p.substr(0, p.rfind('/'));
-}
-
 bool exists(const std::string &p) { return access(p.c_str(), R_OK) == 0; }
 
 }  // namespace
@@ -98,7 +91,7 @@ bool PlanModel::loaded() const { return m_->function && (m_->program || !m_->rea
 
 std::string PlanModel::default_dir() {
   if (const char *env = std::getenv("CRIX_MODEL_DIR"); env && *env) return env;
-  const std::string beside = exe_dir() + "/../models/plan";
+  const std::string beside = crix::exe_dir() + "/../models/plan";
   if (exists(beside + "/plan.json")) return beside;
   return "models/plan";
 }

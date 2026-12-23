@@ -444,12 +444,21 @@ static void read_vla_grid(dap::Session *session, const dap::Variable &v,
   fill(rv, 0);
 }
 
+// The Python that has debugpy: a .venv where crix was started, or crix's own.
+static std::string debug_python() {
+  for (const std::string &venv : {std::string(".venv"), crix::exe_dir() + "/../.venv"}) {
+    std::error_code ec;
+    for (const auto &lib : std::filesystem::directory_iterator(venv + "/lib", ec))
+      if (std::filesystem::exists(lib.path() / "site-packages" / "debugpy", ec)) return venv + "/bin/python";
+  }
+  return "python3";
+}
+
 // Command line used to launch a DAP adapter by its short name.
 // `py_hook` is the directory of PythonHook ("" = none).
 static std::vector<std::string> adapter_command(const std::string &adapter, const std::string &py_hook) {
   if (adapter == "debugpy") {
-    const char *py = (access(".venv/bin/python", X_OK) == 0) ? ".venv/bin/python" : "python3";
-    std::vector<std::string> cmd = {py, "-m", "debugpy.adapter"};
+    std::vector<std::string> cmd = {debug_python(), "-m", "debugpy.adapter"};
     if (!py_hook.empty()) {
       const char *old = std::getenv("PYTHONPATH");
       cmd.insert(cmd.begin(), {"env", "PYTHONPATH=" + py_hook + (old && *old ? std::string(":") + old : "")});
@@ -1182,7 +1191,9 @@ RuntimeResult runtime_analyze_dap(
   auto init_res = await_response(session->send(init_req));
   if (init_res.error) {
     result.error_message = watchdog.tripped() ? watchdog.message()
-                                              : "DAP Initialize failed (" + adapter + "): " + init_res.error.message;
+                           : adapter == "debugpy"
+                               ? "Python answers need debugpy, and it did not start. To install it: python3 -m pip install debugpy"
+                               : "DAP Initialize failed (" + adapter + "): " + init_res.error.message;
     kill(pid, SIGKILL);
     waitpid(pid, nullptr, 0);
     return result;

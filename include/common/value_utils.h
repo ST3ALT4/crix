@@ -31,6 +31,10 @@ std::string compare_relation(const std::string &a, const std::string &b);
 // ASCII lower-case copy of `s`.
 std::string to_lower(std::string s);
 
+// Folder of the running program ("" if unknown): the model, the page and the
+// Python environment are looked up from it, wherever crix was started.
+std::string exe_dir();
+
 // Final path component (after the last '/' or '\\').
 std::string path_basename(const std::string &path);
 

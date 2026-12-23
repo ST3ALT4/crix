@@ -1,10 +1,12 @@
 // Traces real programs through the debug adapters: values the tracer has to
 // read carefully or rebuild. Cases whose tools are not installed are skipped.
 #include "common/compiler_helper.h"
+#include "common/value_utils.h"
 #include "model/plan_model.h"
 #include "runtime/runtime_analyze.h"
 
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 
 #define CHECK(cond)                                                        \
@@ -79,6 +81,20 @@ int run_tracing_tests() {
     const RuntimeValue *pre = last(r.trace, "table", "pre");
     CHECK(pre && pre->elements.size() == 5 && pre->elements[4].elements.size() == 4);
     CHECK(pre->elements[2].elements[3].raw_value == "9" && pre->elements[2].elements[2].raw_value == "0");
+  }
+
+  // Python: debugpy is found from any folder, as editors start crix elsewhere.
+  if (std::filesystem::exists(crix::exe_dir() + "/../.venv/bin/python")) {
+    const auto before = std::filesystem::current_path();
+    std::filesystem::current_path("/");
+    const RuntimeResult r = trace(dir + "/count.py");
+    std::filesystem::current_path(before);
+    if (!r.success) std::cerr << "  " << r.error_message << "\n";
+    CHECK(r.success);
+    const RuntimeValue *total = last(r.trace, "count", "total");
+    CHECK(total && total->raw_value == "3");
+  } else {
+    std::cout << "  skipped Python: no .venv next to the build\n";
   }
 
   // Rust: containers have elements, smart pointers are node pointers.
