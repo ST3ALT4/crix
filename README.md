@@ -13,6 +13,8 @@ Paste an answer (C, C++, Python, Rust or Go) and its example input. CRIX combine
 | Mode | Command | Description |
 |------|---------|-------------|
 | **Window** | `./build/crix [answer]` | **Answer** tab: paste a function or `class Solution` with its example input and press Run. **Visualizer** tab: the animated diagrams, code/vars inspector, Variables Island and adaptive playback. |
+| **Browser** *(new, arrays first)* | `./build/crix --serve <answer>` | Prints a localhost address with the step-by-step page. Arrays, strings, stacks, queues and maps are drawn; lists, trees and grids only list their values so far. |
+| **Neovim** *(new)* | `:Crix` | Sends the current buffer to that page and highlights the running line. See [Neovim](#neovim). |
 | **Headless** *(CLI / CI)* | `./build/crix --headless <answer>` | Traces the answer without a window. Outputs a summary table, summary JSON (`--format=json`), or full step-by-step trace (`--out=<path.json>`). |
 
 ---
@@ -29,6 +31,22 @@ Paste an answer (C, C++, Python, Rust or Go) and its example input. CRIX combine
 - **Adaptive Pedagogical Pacing (`Adaptive:On`)**: Automatically slows down on critical events (`Slow-Mo: Swap`, `Slow-Mo: Mutation`, `Slow-Mo: Call`) with a settle/hold phase, and speeds through boilerplate steps.
 - **Scope Continuity**: Shows `"-> Entered func()"` / `"<- Returned to func()"` banners on function calls and keeps the primary data structure visible across helper calls via caller-frame lookup.
 - **Variables Island & Mid-Run Editing**: Displays secondary active-scope variables in a floating corner island; click any primitive variable to edit its value mid-run (`Apply`) and re-trace from that step via DAP.
+
+---
+
+## Neovim
+
+Add the plugin to your `init.lua` (it finds `build/crix` by itself):
+
+```lua
+vim.opt.rtp:append("/path/to/crix/editors/nvim")
+```
+
+Open an answer with an example input in a comment, `// input: nums = [2,7,11,15], target = 9` (`#` in Python), and run `:Crix`. Unsaved changes are included. Running it again refreshes the same tab.
+
+`:CrixNext` and `:CrixPrev` step without leaving Neovim; `:CrixStop` closes CRIX. Options: `require("crix").setup({ cmd = "/path/to/crix", args = { "--max-steps=2000" } })`.
+
+In the page: `Space` plays, `L`/`J` or the arrow keys step, `R` restarts, `C` shows the code.
 
 ---
 
@@ -66,6 +84,7 @@ Paste an answer (C, C++, Python, Rust or Go) and its example input. CRIX combine
 - **Compiler & Toolchains:** `clang` / `clang++` (C++17), optional `rustc`, `go`, `python3`
 - **LSP & DAP:** `clangd`, `lldb-dap`, `cppdap`, `jsoncpp` (optional: `rust-analyzer`, `pyright`, `gopls`)
 - **Graphics & UI:** `vulkan` (`vulkan-headers`, `vulkan-icd-loader`), `sdl3`, `imgui`, `slangc` (shaders are compiled into `build/shaders/` at build time)
+- **Web page:** `bun` (builds `ui/` as part of the normal build; without it `--serve` has no page)
 - **Render-plan model runtime (required):** `onnxruntime` (C/C++ library); the model (`plan.json`, `function.onnx` and, for Trace-BERT, `program.onnx`) is looked up in `$CRIX_MODEL_DIR`, `<exe>/../models/plan`, then `./models/plan`
 - **Model scripts (optional):** Python 3 with the deps in `pyproject.toml` (`torch`, `numpy`, `onnx`/`onnxscript`, `onnxruntime`), only needed to train or export models
 
@@ -96,6 +115,8 @@ cmake --build build -j$(nproc)
 |------|---------|-------------|
 | `--input=<text>` | the file's | Example input as on LeetCode: `"nums = [2,7,11,15], target = 9"` |
 | `--function=<name>` | matched | Function to call (default: the one whose parameters match the input) |
+| `--serve` | off | Show the answer in the browser, on localhost |
+| `--stdio` | off | JSON messages on stdin/stdout, for editors ([docs/PROTOCOL.md](docs/PROTOCOL.md)) |
 | `--headless` | off | Run without opening the GUI window |
 | `--format=<table\|json>` | `table` | Headless output format (`json` implies `--headless`) |
 | `--out=<path.json>` | — | Export full step-by-step trace JSON |

@@ -9,6 +9,7 @@ int run_fact_extractor_tests();
 int run_program_graph_tests();
 int run_plan_model_tests();
 int run_tracing_tests();
+int run_server_tests();
 
 struct Suite {
   const char *name;
@@ -33,6 +34,7 @@ int main(int argc, char **argv) {
       {"program_graph", run_program_graph_tests},
       {"plan_model", run_plan_model_tests},
       {"tracing", run_tracing_tests},
+      {"server", run_server_tests},
   };
 
   int passed = 0;

@@ -149,6 +149,7 @@ add_library(crix_core STATIC
     src/common/compiler_helper.cpp
     src/common/language.cpp
     src/common/subprocess.cpp
+    src/common/temp_files.cpp
     src/common/trace_model.cpp
     src/common/value_utils.cpp
     src/static/lsp_client.cpp
@@ -165,6 +166,8 @@ add_library(crix_core STATIC
     src/visualizer/layout_builders.cpp
     src/visualizer/structure_graph.cpp
     src/visualizer/trace_visual_adapter.cpp
+    src/server/engine.cpp
+    src/server/server.cpp
 )
 target_include_directories(crix_core PUBLIC ${CMAKE_SOURCE_DIR}/include)
 
@@ -210,6 +213,23 @@ target_link_libraries(crix PRIVATE
     Vulkan::Vulkan
 )
 
+# ── Web page (ui/, built with Bun into ui/dist/index.html; crix --serve needs it) ──
+
+find_program(BUN_EXECUTABLE bun)
+if(BUN_EXECUTABLE)
+    file(GLOB_RECURSE UI_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/src/*")
+    add_custom_command(
+        OUTPUT "${CMAKE_SOURCE_DIR}/ui/dist/index.html"
+        COMMAND "${BUN_EXECUTABLE}" install --frozen-lockfile --silent
+        COMMAND "${BUN_EXECUTABLE}" build.ts
+        DEPENDS ${UI_SOURCES} ui/build.ts ui/package.json ui/bun.lock
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/ui"
+        COMMENT "Building the web page")
+    add_custom_target(crix-ui ALL DEPENDS "${CMAKE_SOURCE_DIR}/ui/dist/index.html")
+else()
+    message(WARNING "bun not found: the web page (crix --serve) is not built")
+endif()
+
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
 enable_testing()
@@ -223,6 +243,7 @@ add_executable(crix-test
     tests/test_program_graph.cpp
     tests/test_plan_model.cpp
     tests/test_tracing.cpp
+    tests/test_server.cpp
 )
 target_compile_definitions(crix-test PRIVATE CRIX_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_compile_options(crix-test PRIVATE -Wall -Wextra)
@@ -233,3 +254,6 @@ add_executable(crix-features tools/crix_features.cpp)
 target_compile_options(crix-features PRIVATE -Wall -Wextra)
 target_link_libraries(crix-features PRIVATE crix_core)
 add_test(NAME crix-test COMMAND crix-test)
+if(BUN_EXECUTABLE)
+    add_test(NAME ui-test COMMAND "${BUN_EXECUTABLE}" test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/ui")
+endif()

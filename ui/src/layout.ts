@@ -1,0 +1,111 @@
+// Where the cells of an array-like structure go. Sizes are in SVG units (px).
+import type { Scene } from "./protocol";
+
+export const CELL_H = 44;
+export const PILL_H = 20;
+const CHAR_W = 9;
+const GAP = 6;
+const INDEX_H = 20;
+const ARC_H = 26;
+const PAD = 8;
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+}
+
+export interface Pill extends Box {
+  key: string;
+  label: string;
+}
+
+export interface CellsLayout {
+  cells: Box[];
+  pills: Pill[];
+  windows: { x: number; y: number; w: number; h: number }[];
+  arc: { path: string } | null;
+  width: number;
+  height: number;
+}
+
+export const shorten = (s: string, max = 16) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
+
+// Pills above one cell, at most; `pills` and `chars` are taken over the whole
+// run, so that nothing jumps from step to step.
+export interface Extent {
+  chars: number;
+  pills: number;
+}
+
+export function extentOf(scenes: Scene[]): Extent {
+  const e = { chars: 2, pills: 0 };
+  for (const s of scenes) {
+    for (const c of s.cells) e.chars = Math.max(e.chars, shorten(c.value).length);
+    const at = new Map<number, number>();
+    for (const p of s.pointers) {
+      const n = (at.get(p.at) ?? 0) + 1;
+      at.set(p.at, n);
+      e.pills = Math.max(e.pills, n);
+      e.chars = Math.max(e.chars, shorten(p.label).length);
+    }
+  }
+  return e;
+}
+
+export function layoutCells(scene: Scene, extent: Extent, width: number): CellsLayout {
+  const w = Math.max(44, extent.chars * CHAR_W + 16);
+  const perRow = Math.max(1, Math.floor((width - 2 * PAD + GAP) / (w + GAP)));
+  const top = extent.pills * (PILL_H + 2) + 6;
+  const rowH = top + CELL_H + INDEX_H + ARC_H;
+
+  const cells = scene.cells.map((_, i) => ({
+    x: PAD + (i % perRow) * (w + GAP),
+    y: Math.floor(i / perRow) * rowH + top,
+    w,
+  }));
+
+  const stacked = new Map<number, number>();
+  const seen = new Map<string, number>();
+  const pills: Pill[] = [];
+  for (const p of scene.pointers) {
+    const cell = cells[p.at];
+    if (!cell) continue;
+    const level = stacked.get(p.at) ?? 0;
+    stacked.set(p.at, level + 1);
+    const twin = seen.get(p.label) ?? 0;
+    seen.set(p.label, twin + 1);
+    pills.push({
+      key: `${p.label}#${twin}`,
+      label: shorten(p.label),
+      x: cell.x,
+      y: cell.y - 6 - (level + 1) * (PILL_H + 2) + 2,
+      w,
+    });
+  }
+
+  // The [low..high] range, one piece per row it covers.
+  const windows: CellsLayout["windows"] = [];
+  if (scene.window) {
+    const lo = Math.max(0, scene.window[0]);
+    const hi = Math.min(cells.length - 1, scene.window[1]);
+    for (let i = lo; i <= hi; ) {
+      const last = Math.min(hi, (Math.floor(i / perRow) + 1) * perRow - 1);
+      const a = cells[i], b = cells[last];
+      windows.push({ x: a.x - 3, y: a.y - 3, w: b.x + b.w - a.x + 6, h: CELL_H + 6 });
+      i = last + 1;
+    }
+  }
+
+  let arc: CellsLayout["arc"] = null;
+  if (scene.compare) {
+    const a = cells[scene.compare[0]], b = cells[scene.compare[1]];
+    if (a && b && a !== b && a.y === b.y) {
+      const y = a.y + CELL_H + INDEX_H, x1 = a.x + w / 2, x2 = b.x + w / 2;
+      arc = { path: `M${x1},${y} C${x1},${y + ARC_H - 4} ${x2},${y + ARC_H - 4} ${x2},${y}` };
+    }
+  }
+
+  const rows = Math.max(1, Math.ceil(cells.length / perRow));
+  return { cells, pills, windows, arc, width: Math.max(width, w + 2 * PAD), height: rows * rowH };
+}

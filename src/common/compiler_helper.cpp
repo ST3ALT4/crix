@@ -1,5 +1,6 @@
 #include "common/compiler_helper.h"
 #include "common/language.h"
+#include "common/temp_files.h"
 #include <cstdlib>
 #include <fstream>
 #include <sys/stat.h>
@@ -17,7 +18,7 @@ static bool is_elf_file(const std::string &path) {
 
 void CompiledTarget::cleanup() {
   if (is_temporary && !binary_path.empty()) {
-    unlink(binary_path.c_str());
+    crix::remove_temp_file(binary_path);
     binary_path.clear();
   }
 }
@@ -64,6 +65,7 @@ prepare_target(const std::string &input_path,
   close(fd);
 
   std::string out_bin = temp_template;
+  crix::track_temp_file(out_bin);
   std::string cmd;
   switch (lang) {
     case crix::SourceLanguage::CPP:
@@ -88,7 +90,7 @@ prepare_target(const std::string &input_path,
   if (!pipe) {
     target.success = false;
     target.error_message = "Failed to run compiler: " + cmd;
-    unlink(out_bin.c_str());
+    crix::remove_temp_file(out_bin);
     return target;
   }
 
@@ -102,7 +104,7 @@ prepare_target(const std::string &input_path,
   if (code != 0) {
     target.success = false;
     target.error_message = "Compilation failed:\n" + output;
-    unlink(out_bin.c_str());
+    crix::remove_temp_file(out_bin);
     return target;
   }
 

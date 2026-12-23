@@ -15,3 +15,7 @@ model/data/lsif_cache/
 
 # render-plan model training runs (checkpoints, logs)
 model/plan/runs/
+
+# web page
+ui/node_modules/
+ui/dist/

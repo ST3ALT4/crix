@@ -7,6 +7,8 @@
 #include "common/value_utils.h"
 #include "report/report.h"
 #include "runtime/trace_pipeline.h"
+#include "server/engine.h"
+#include "server/server.h"
 #include "visualizer/visualizer_app.h"
 #include "visualizer/visualizer_config.h"
 
@@ -27,6 +29,9 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "                        (default: the answer's \"// input: ...\" comment line)\n"
      << "  --function=<name>     Function to call (default: the one whose parameters match the input)\n"
      << "  --headless            Trace and print a summary without opening the window\n"
+     << "  --serve               Show the answer in the browser: prints a localhost address\n"
+     << "  --stdio               For editors: JSON messages on stdin/stdout (docs/PROTOCOL.md);\n"
+     << "                        with --serve, the editor drives the page\n"
      << "  --format=<table|json> Headless summary format (default: table)\n"
      << "  --out=<path.json>     Export full step-by-step trace JSON\n"
      << "  --max-steps=<N>       Maximum DAP steps to record (default: 1000)\n"
@@ -58,6 +63,8 @@ struct CliOptions {
   std::string input;      // --input, replaces the file's
   std::string function;   // --function
   bool headless = false;
+  bool serve = false;     // --serve: the web page
+  bool stdio = false;     // --stdio: messages on stdin/stdout
   std::string format = "table";
 };
 
@@ -87,6 +94,10 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       return EXIT_SUCCESS;
     } else if (arg == "--headless") {
       opts.headless = true;
+    } else if (arg == "--serve") {
+      opts.serve = true;
+    } else if (arg == "--stdio") {
+      opts.stdio = true;
     } else if (arg == "--input" || arg.rfind("--input=", 0) == 0) {
       opts.input = take_value(i, arg, "--input");
     } else if (arg == "--function" || arg.rfind("--function=", 0) == 0) {
@@ -126,7 +137,15 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     }
   }
 
+  if (opts.stdio && !opts.file.empty()) {
+    std::cerr << "Error: with --stdio the answer comes in a message, not as a file.\n";
+    return EXIT_FAILURE;
+  }
   if (opts.file.empty()) {
+    if (opts.serve && !opts.stdio) {
+      std::cerr << "Error: --serve needs an answer file.\n";
+      return EXIT_FAILURE;
+    }
     if (!opts.headless && opts.input.empty() && opts.function.empty()) return -1;
     std::cerr << "Error: --headless, --input and --function need an answer file.\n";
     return EXIT_FAILURE;
@@ -138,7 +157,7 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
   }
   if (!opts.input.empty()) cfg.answer.inputs = parse_example_inputs(opts.input);
   if (!opts.function.empty()) cfg.answer.function_name = opts.function;
-  if (opts.headless && cfg.answer.inputs.empty()) {
+  if ((opts.headless || opts.serve) && cfg.answer.inputs.empty()) {
     std::cerr << "Error: " << opts.file << " has no example input. Add --input=\"nums = [2,7,11,15], target = 9\"\n"
               << "or a line \"// input: ...\" in the file.\n";
     return EXIT_FAILURE;
@@ -186,12 +205,30 @@ int run_headless(const CliOptions& opts) {
   return EXIT_SUCCESS;
 }
 
+// The options a --stdio child needs to trace as this process would.
+std::vector<std::string> engine_args(const VisualizerConfig& cfg) {
+  std::vector<std::string> args = {"--stdio", "--max-steps=" + std::to_string(cfg.max_steps)};
+  if (!cfg.model_dir.empty()) args.push_back("--model=" + cfg.model_dir);
+  if (!cfg.adapter_path.empty()) args.push_back("--adapter=" + cfg.adapter_path);
+  if (!cfg.lsp_server_cmd.empty()) args.push_back("--lsp-server=" + cfg.lsp_server_cmd);
+  if (cfg.verbose) args.push_back("--verbose");
+  return args;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
   CliOptions opts;
   if (int rc = parse_args(argc, argv, opts); rc >= 0) return rc;
 
+  if (opts.serve) {
+    ServerConfig scfg;
+    scfg.editor = opts.stdio;
+    scfg.engine_args = engine_args(opts.cfg);
+    if (!opts.file.empty()) scfg.first_run = run_message(opts.cfg.answer);
+    return run_server(scfg);
+  }
+  if (opts.stdio) return run_engine(opts.cfg);
   if (opts.headless) return run_headless(opts);
 
   run_visualizer(opts.cfg);

@@ -1,0 +1,25 @@
+#ifndef CRIX_SERVER_H
+#define CRIX_SERVER_H
+
+// `crix --serve`: the web page on 127.0.0.1, behind a random token. Runs go to
+// a child `crix --stdio`, so a new run can replace one that is under way.
+
+#include <string>
+#include <vector>
+
+struct ServerConfig {
+  bool editor = false;                    // an editor sends messages on stdin and reads stdout; exit when it leaves
+  std::vector<std::string> engine_args;   // arguments of the child crix
+  std::string first_run;                  // `run` message to start with, may be empty
+};
+
+int run_server(const ServerConfig &cfg);
+
+// Parts of an HTTP request the server uses.
+struct HttpRequest {
+  std::string method, path, token, host, body;
+};
+// 1 = parsed (and removed from `buf`), 0 = incomplete, -1 = not acceptable.
+int parse_http_request(std::string &buf, HttpRequest &out);
+
+#endif // CRIX_SERVER_H

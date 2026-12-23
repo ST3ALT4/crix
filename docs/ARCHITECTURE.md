@@ -34,6 +34,9 @@ flowchart LR
 | File | Responsibility |
 |------|----------------|
 | `src/main.cpp` | `parse_args()` (`--input`, `--function`, `--headless`, `--format`, `--out`, `--max-steps`, `--adapter`, `--lsp-server`, `--model`) and `run_headless()`; otherwise launches the GUI via `run_visualizer()`. Without a render-plan model every run is refused. |
+| `include/server/`, `src/server/` | `engine.cpp`: `crix --stdio`, runs answers and turns each step's `VisualScene` into JSON. `server.cpp`: `crix --serve`, one poll loop for the page (HTTP), the editor (stdin/stdout) and a child `crix --stdio`. Messages: [PROTOCOL.md](PROTOCOL.md). |
+| `ui/` | The web page (Svelte, TypeScript, SVG), built by Bun into one file, `ui/dist/index.html`. `layout.ts` places the cells. |
+| `editors/nvim/` | The Neovim plugin (`:Crix`). |
 | `include/report/report.h`, `src/report/report.cpp` | Prints headless summary tables and JSON reports (the plan of the trace's richest step). |
 
 ### 2. Common Models & Tooling (`include/common/`, `src/common/`)

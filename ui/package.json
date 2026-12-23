@@ -1,0 +1,12 @@
+{
+  "name": "crix-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "svelte": "^5.63.0"
+  }
+}
