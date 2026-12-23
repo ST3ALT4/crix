@@ -32,6 +32,7 @@
 #include <memory>
 #include <atomic>
 #include <mutex>
+#include <regex>
 #include <condition_variable>
 #include <unordered_map>
 #include <unordered_set>
@@ -931,31 +932,92 @@ static void capture_frames(dap::Session *session,
   }
 }
 
-// Applies mid-run overrides scheduled for `step_index` in the debuggee and
-// mirrors successful writes into the recorded values.
-static void apply_mid_run_overrides(dap::Session *session,
-                                    const std::vector<MidRunOverride> &overrides,
-                                    size_t step_index, int64_t frame_id,
-                                    StepRecord &record) {
-  for (const auto &ov : overrides) {
-    if (ov.step_index != step_index || ov.var_name.empty() || ov.new_value.empty()) {
-      continue;
-    }
-    dap::EvaluateRequest eval_req;
-    eval_req.expression = ov.var_name + " = " + ov.new_value;
-    eval_req.frameId = frame_id;
-    eval_req.context = "repl";
-    auto eval_res = await_response(session->send(eval_req));
-    if (eval_res.error) continue;
-    for (auto &vp : record.variables) {
-      if (vp.first == ov.var_name) vp.second.raw_value = ov.new_value;
-    }
-    if (!record.call_stack.empty()) {
-      for (auto &vp : record.call_stack[0].variables) {
-        if (vp.first == ov.var_name) vp.second.raw_value = ov.new_value;
-      }
-    }
+// "grid[0][1]" -> "grid", {0, 1}
+static std::string split_path(const std::string &path, std::vector<std::string> &indexes) {
+  size_t i = path.find('[');
+  const std::string name = path.substr(0, i);
+  while (i != std::string::npos && i < path.size()) {
+    const size_t e = path.find(']', i);
+    if (e == std::string::npos) break;
+    indexes.push_back(path.substr(i + 1, e - i - 1));
+    i = path.find('[', e);
   }
+  return name;
+}
+
+// The value of `path` as recorded; "" if the step does not show it.
+static std::string recorded_value(const StepRecord &record, const std::string &path) {
+  std::vector<std::string> indexes;
+  const std::string name = split_path(path, indexes);
+  if (record.call_stack.empty()) return "";
+  for (const auto &[n, value] : record.call_stack[0].variables) {
+    if (n != name) continue;
+    const RuntimeValue *v = &value;
+    for (const std::string &i : indexes) {
+      const size_t k = std::strtoull(i.c_str(), nullptr, 10);
+      if (k >= v->elements.size()) return "";
+      v = &v->elements[k];
+    }
+    return v->to_string();
+  }
+  return "";
+}
+
+// Writes one value into the stopped program. setVariable goes through the
+// debugger's own view of a container; elements behind a plain C pointer are not
+// in that view, so those are assigned with an expression.
+static bool write_value(dap::Session *session, int64_t frame_id, const MidRunOverride &ov) {
+  std::vector<std::string> indexes;
+  const std::string name = split_path(ov.var_name, indexes);
+  auto children = [&](dap::integer ref) {
+    dap::VariablesRequest vr;
+    vr.variablesReference = ref;
+    auto res = await_response(session->send(vr));
+    return res.error ? std::vector<dap::Variable>{} : std::vector<dap::Variable>(res.response.variables);
+  };
+  dap::ScopesRequest sc_req;
+  sc_req.frameId = frame_id;
+  auto scopes = await_response(session->send(sc_req));
+  if (scopes.error) return false;
+  for (const auto &scope : scopes.response.scopes) {
+    if (scope.name != "Locals" && scope.name != "Arguments") continue;
+    dap::integer holder = scope.variablesReference;
+    std::string leaf = name;
+    bool found = false;
+    for (size_t depth = 0;; ++depth) {
+      const auto vars = children(holder);
+      const auto it = std::find_if(vars.begin(), vars.end(), [&](const dap::Variable &v) {
+        return v.name == leaf || (depth > 0 && v.name == "[" + leaf + "]");
+      });
+      if (it == vars.end()) break;
+      leaf = it->name;
+      if (depth == indexes.size()) {
+        found = true;
+        break;
+      }
+      holder = it->variablesReference;
+      if (holder <= 0) break;
+      leaf = indexes[depth];
+    }
+    if (!found) continue;
+    dap::SetVariableRequest set;
+    set.variablesReference = holder;
+    set.name = leaf;
+    set.value = ov.new_value;
+    if (!await_response(session->send(set)).error) return true;
+  }
+  dap::EvaluateRequest eval;
+  eval.expression = ov.var_name + " = " + ov.new_value;
+  eval.frameId = frame_id;
+  eval.context = "watch";
+  return !await_response(session->send(eval)).error;
+}
+
+bool valid_mid_run_edit(const MidRunOverride &edit) {
+  static const std::regex name(R"([A-Za-z_]\w*(\[\d{1,9}\])*)");
+  static const std::regex value(R"(-?\d{1,20}(\.\d{1,20})?|true|false|True|False|None|'([^'\\\n]|\\.)*'|"([^"\\\n]|\\.)*")");
+  return edit.var_name.size() <= 100 && edit.new_value.size() <= 200 && std::regex_match(edit.var_name, name) &&
+         std::regex_match(edit.new_value, value);
 }
 
 // Kills the debug adapter when its resident memory passes a limit. One request
@@ -1250,8 +1312,21 @@ RuntimeResult runtime_analyze_dap(
 
     live.enter(st_res.response.stackFrames);
     capture_frames(session.get(), st_res.response.stackFrames, src_basename, live, record);
-    apply_mid_run_overrides(session.get(), config.mid_run_overrides,
-                            result.trace.steps.size(), top.id, record);
+    bool wrote = false;
+    for (const MidRunOverride &ov : config.mid_run_overrides) {
+      if (ov.step_index != result.trace.steps.size() || !valid_mid_run_edit(ov)) continue;
+      MidRunEdit edit{ov, false, recorded_value(record, ov.var_name), ""};
+      edit.applied = write_value(session.get(), top.id, ov);
+      wrote |= edit.applied;
+      result.edits.push_back(edit);
+    }
+    if (wrote) {   // show what the program holds now, not what was asked for
+      record.variables.clear();
+      record.call_stack.clear();
+      capture_frames(session.get(), st_res.response.stackFrames, src_basename, live, record);
+      for (MidRunEdit &edit : result.edits)
+        if (edit.request.step_index == result.trace.steps.size()) edit.after = recorded_value(record, edit.request.var_name);
+    }
 
     // Compute deltas from previous step
     if (!result.trace.steps.empty()) {

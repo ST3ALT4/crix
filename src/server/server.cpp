@@ -95,7 +95,10 @@ public:
     } else {
       std::cout << "CRIX is at " << url << "\nPress Ctrl+C to stop.\n" << std::flush;
     }
-    if (!m_cfg.first_run.empty()) start(m_cfg.first_run);
+    if (!m_cfg.first_run.empty()) {
+      parse_message(m_cfg.first_run, m_run);
+      start(m_cfg.first_run);
+    }
     while (!g_stop && step()) {}
     stop_engine();
     return EXIT_SUCCESS;
@@ -221,6 +224,12 @@ private:
       to_editor(m_last_step);
     } else if (m["type"] == "cancel") {
       cancel();
+    } else if (m["type"] == "rerun" && m_run.isObject()) {
+      // The page chooses the input and the edits, never the code.
+      Json::Value run = m_run;
+      if (m["input"].isString() && !m["input"].asString().empty()) run["input"] = m["input"];
+      run["edits"] = m["edits"].isArray() ? m["edits"] : Json::Value(Json::arrayValue);
+      start(json_line(run));
     }
   }
 
@@ -231,6 +240,7 @@ private:
       return;
     }
     if (m["type"] == "run") {
+      m_run = m;
       start(json_line(m));
     } else if (m["type"] == "cancel") {
       cancel();
@@ -343,6 +353,7 @@ private:
   int m_listen = -1;
   std::list<Client> m_clients;
   crix::PipedChild m_engine;
+  Json::Value m_run;   // the last `run` from the editor or the command line
   bool m_busy = false;
   std::string m_engine_in, m_editor_in;
   std::string m_last, m_last_step;

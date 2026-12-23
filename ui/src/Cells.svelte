@@ -2,7 +2,7 @@
   import { CELL_H, PILL_H, layoutCells, shorten, type Extent } from "./layout";
   import type { Scene } from "./protocol";
 
-  let { scene, extent }: { scene: Scene; extent: Extent } = $props();
+  let { scene, extent, onedit }: { scene: Scene; extent: Extent; onedit?: (index: number, value: string) => (() => void) | null } = $props();
   let width = $state(600);
   const at = $derived(layoutCells(scene, extent, width));
   const compared = (i: number) => scene.compare?.includes(i) ?? false;
@@ -14,9 +14,13 @@
       <rect class="window" x={w.x} y={w.y} width={w.w} height={w.h} rx="8" />
     {/each}
     {#each scene.cells as cell, i (i)}
-      <g class={["cell", { changed: cell.changed, focus: scene.focus === i, compared: compared(i) }]}
+      {@const edit = onedit?.(i, cell.value)}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <g role={edit ? "button" : undefined} tabindex={edit ? 0 : undefined} onclick={edit}
+         onkeydown={edit ? (e) => { if (e.key === "Enter") { e.preventDefault(); edit(); } } : undefined}
+         class={["cell", { editable: !!edit, changed: cell.changed, focus: scene.focus === i, compared: compared(i) }]}
          style:transform="translate({at.cells[i].x}px, {at.cells[i].y}px)">
-        <title>{cell.label} {cell.value}{cell.prev ? ` (was ${cell.prev})` : ""}</title>
+        <title>{cell.label} {cell.value}{cell.prev ? ` (was ${cell.prev})` : ""}{edit ? ", click to change" : ""}</title>
         <rect width={at.cells[i].w} height={CELL_H} rx="5" />
         <text class="value" x={at.cells[i].w / 2} y={CELL_H / 2}>{shorten(cell.value)}</text>
         <text class="index" x={at.cells[i].w / 2} y={CELL_H + 12}>
@@ -41,6 +45,8 @@
   .cell rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: fill 200ms, stroke 200ms; }
   .value { font-size: 17px; }
   .index { font-size: 12px; fill: var(--dim); }
+  .editable { cursor: pointer; }
+  .editable:hover rect { stroke: var(--accent); }
   .focus rect { stroke: var(--accent); }
   .compared rect { stroke: var(--compare); stroke-width: 2.5; }
   .changed rect { fill: var(--changed-bg); stroke: var(--changed); stroke-width: 2.5; }

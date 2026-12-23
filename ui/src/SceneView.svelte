@@ -8,8 +8,10 @@
   import type { Moment } from "./story";
 
   // One drawing: a structure, or several that share nodes.
-  let { scenes, extent, steps, at, groups, story }:
-    { scenes: Scene[]; extent: Extent; steps: Step[]; at: number; groups: Map<string, string>; story: Moment[] } = $props();
+  let { scenes, extent, steps, at, groups, story, asTable, ontable, onedit }:
+    { scenes: Scene[]; extent: Extent; steps: Step[]; at: number; groups: Map<string, string>; story: Moment[];
+      asTable: boolean | null; ontable: (on: boolean) => void;
+      onedit: (scene: Scene, index: number | string, value: string) => (() => void) | null } = $props();
   const CELL_LAYOUTS = ["ARRAY", "STACK", "QUEUE", "MAP_SET"];
   const KINDS: Record<string, string> = {
     ARRAY: "array", GRID: "table", LINKED_LIST: "linked list", BINARY_TREE: "tree", NARY_TREE: "tree", GRAPH: "graph",
@@ -25,14 +27,18 @@
 </script>
 
 <section>
-  <h2>{scenes.map((s) => s.title).join(", ")} <span>{kind ?? ""}</span></h2>
+  <h2>{scenes.map((s) => s.title).join(", ")} <span>{kind ?? ""}</span>
+    {#if asTable !== null}<button onclick={() => ontable(!asTable)}>{asTable ? "Show as graph" : "Show as table"}</button>{/if}
+  </h2>
   {#if CELL_LAYOUTS.includes(scene.layout)}
-    {#if scene.cells.length}<Cells {scene} {extent} />
+    {#if scene.cells.length}<Cells {scene} {extent} onedit={(i, value) => onedit(scene, i, value)} />
     {:else}<p class="note">{scene.type.includes("*") ? "allocated memory, length not known" : "empty"}</p>{/if}
+  {:else if scene.layout === "GRAPH" && !scene.nodes?.length}
+    <p class="note">empty</p>
   {:else if LINKED.includes(scene.layout)}
     <Linked {scenes} {steps} {at} {groups} {story} />
   {:else if scene.layout === "GRID"}
-    {#if scene.rows}<Grid {scene} {steps} {at} {path} />{:else}<p class="note">empty</p>{/if}
+    {#if scene.rows}<Grid {scene} {steps} {at} {path} onedit={(id, value) => onedit(scene, id, value)} />{:else}<p class="note">empty</p>{/if}
   {:else if scene.layout === "RECURSION"}
     <ol>
       {#each scene.cells as c}<li><strong>{c.label}</strong> {c.value}</li>{/each}
@@ -52,6 +58,8 @@
   section { margin: 0 0 26px; }
   h2 { margin: 0 0 8px; font: 600 16px var(--mono); text-align: center; }
   h2 span { color: var(--dim); font: 400 13px system-ui, sans-serif; margin-left: 4px; }
+  button { margin-left: 10px; padding: 1px 9px; font: 13px system-ui, sans-serif; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
   .note { color: var(--dim); margin: 4px 0 8px; text-align: center; }
   .values { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   code { font-family: var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow-wrap: anywhere; }

@@ -106,6 +106,16 @@ int run_server_tests() {
     auto types = function_return_types("bool even(int n) {\n  return n % 2 == 0;\n}\n", HarnessLanguage::CPP);
     CHECK(types["even"] == "bool");
   }
+  {   // edits: only names and plain values reach the debugger
+    Json::Value m;
+    CHECK(parse_message(R"({"edits":[{"step":3,"name":"a","value":"7"},{"step":-1,"name":"a","value":"7"},{"step":1,"name":2,"value":"7"},4]})", m));
+    const auto edits = edits_from_message(m);
+    CHECK(edits.size() == 1 && edits[0].step_index == 3 && edits[0].var_name == "a" && edits[0].new_value == "7");
+    CHECK(edits_from_message(Json::Value(Json::objectValue)).empty());
+    for (const char *v : {"7", "-7", "2.5", "true", "None", "'a'", "'it\\'s'", "\"x y\""}) CHECK(valid_mid_run_edit({0, "nums[2]", v}));
+    for (const char *v : {"", "f()", "7; x", "'a' + b", "__import__('os')", "'a", "[1]", "1\n2"}) CHECK(!valid_mid_run_edit({0, "x", v}));
+    for (const char *n : {"", "a.b", "a[i]", "a[-1]", "a b", "`x", "a[1", "2a"}) CHECK(!valid_mid_run_edit({0, n, "7"}));
+  }
   {   // requests arrive in pieces; tokens come from the address only for GET
     HttpRequest r;
     std::string buf = "GET /events?token=abc HTTP/1.1\r\nHost: 127.0.0.1:1\r\n";

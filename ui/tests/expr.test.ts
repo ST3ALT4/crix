@@ -46,7 +46,7 @@ test("answers of the function's own calls", () => {
   const answers = [1, 2];
   const w = workOut("1 + max(self.maxDepth(root.left), self.maxDepth(root.right))", vars, "python",
     (n) => (n === "maxDepth" ? answers.shift() : undefined));
-  expect(w).toEqual({ text: "1 + max(1, 2)", value: 3 });
+  expect(w).toMatchObject({ text: "1 + max(1, 2)", value: 3 });
 });
 
 test("parts of lines", () => {

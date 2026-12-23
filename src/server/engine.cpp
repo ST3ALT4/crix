@@ -277,15 +277,30 @@ bool parse_message(const std::string &line, Json::Value &out) {
   }
 }
 
+static std::string input_text(const HarnessSpec &answer) {
+  std::string input;
+  for (const TestInput &i : answer.inputs) input += (input.empty() ? "" : ", ") + i.name + " = " + i.value;
+  return input;
+}
+
+std::vector<MidRunOverride> edits_from_message(const Json::Value &msg) {
+  std::vector<MidRunOverride> out;
+  if (!msg["edits"].isArray()) return out;
+  for (const Json::Value &e : msg["edits"]) {
+    if (!e.isObject() || !e["step"].isUInt() || !e["name"].isString() || !e["value"].isString()) continue;
+    out.push_back({e["step"].asUInt(), e["name"].asString(), e["value"].asString()});
+    if (out.size() == 100) break;
+  }
+  return out;
+}
+
 std::string run_message(const HarnessSpec &answer) {
   Json::Value m;
   m["type"] = "run";
   m["language"] = language_name(answer.language);
   m["code"] = answer.function_body;
   if (!answer.function_name.empty()) m["function"] = answer.function_name;
-  std::string input;
-  for (const TestInput &i : answer.inputs) input += (input.empty() ? "" : ", ") + i.name + " = " + i.value;
-  m["input"] = input;
+  m["input"] = input_text(answer);
   return json_line(m);
 }
 
@@ -339,6 +354,17 @@ std::string answer_text(const RuntimeValue &v) {
   return v.fields.empty() && v.raw_value.rfind("0x", 0) != 0 ? readable(v.to_string()) : "";
 }
 
+Json::Value edit_json(const MidRunEdit &e) {
+  Json::Value j;
+  j["step"] = Json::UInt64(e.request.step_index);
+  j["name"] = e.request.var_name;
+  j["value"] = e.request.new_value;
+  j["applied"] = e.applied;
+  j["before"] = readable(e.before);
+  j["after"] = readable(e.after);
+  return j;
+}
+
 }  // namespace
 
 Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &answer, int line_offset) {
@@ -348,6 +374,10 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   m["function"] = res.entry_function;
   m["language"] = language_name(answer.language);
   m["code"] = answer.function_body;
+  m["input"] = input_text(answer);
+  m["first"] = Json::UInt64(res.first_step);
+  m["edits"] = Json::arrayValue;
+  for (const MidRunEdit &e : res.edits) m["edits"].append(edit_json(e));
   if (res.trace.error_kind != TraceErrorKind::NONE)
     m["warning"] = in_answer_terms(res.trace.error_message, res.source_path, line_offset, lines);
   if (const std::string text = answer_text(res.answer); !text.empty()) m["answer"] = text;
@@ -355,7 +385,7 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   m["steps"] = Json::arrayValue;
   for (size_t i = 0; i < res.trace.steps.size(); ++i) {
     const StepRecord &s = res.trace.steps[i];
-    const VisualScene scene = 
+    const VisualScene scene =
         TraceVisualAdapter::buildVisualScene(s, i < res.plans.size() ? res.plans[i] : RenderPlan{}, "", true);
     size_t depth = s.call_stack.size();   // the answer's own calls, not the harness's below them
     while (depth > 0 && s.call_stack[depth - 1].name.find(res.entry_function) == std::string::npos) --depth;
@@ -463,6 +493,7 @@ int run_engine(const VisualizerConfig &cfg) {
     pcfg.max_steps = static_cast<size_t>(cfg.max_steps);
     pcfg.verbose = cfg.verbose;
     pcfg.model = &model;
+    pcfg.mid_run_overrides = edits_from_message(msg);
     const TracePipelineResult res = run_trace_pipeline(pcfg, on_stage);
     const int offset = answer_line_offset(read_file(h.source_path), answer.function_body);
     crix::remove_temp_file(h.source_path);
@@ -470,7 +501,14 @@ int run_engine(const VisualizerConfig &cfg) {
       const int lines = static_cast<int>(trimmed_lines(answer.function_body).size());
       return fail(failure_stage(res.failure), in_answer_terms(res.error_message, h.source_path, offset, lines));
     }
-    send(result_message(res, answer, offset));
+    Json::Value m = result_message(res, answer, offset);
+    // Edits whose step was never reached are reported too.
+    for (const MidRunOverride &ov : pcfg.mid_run_overrides)
+      if (std::none_of(res.edits.begin(), res.edits.end(), [&](const MidRunEdit &e) {
+            return e.request.step_index == ov.step_index && e.request.var_name == ov.var_name;
+          }))
+        m["edits"].append(edit_json({ov, false, "", ""}));
+    send(m);
   };
 
   std::string buf;

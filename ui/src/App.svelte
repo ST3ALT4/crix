@@ -1,14 +1,20 @@
 <script lang="ts">
   import SceneView from "./SceneView.svelte";
+  import { canEdit, elementName, literal, withEdit, withoutEdit } from "./edit";
+  import { walks, withGraphs } from "./graph";
   import { extentOf, type Extent } from "./layout";
   import { groupOf, groups as groupsOf, LINKED } from "./linked";
   import { clampStep, stepDuration } from "./playback";
-  import { STAGES, type Message, type Result, type Scene } from "./protocol";
+  import { STAGES, type Edit, type Message, type Result, type Scene, type Value } from "./protocol";
   import { stops as stopsOf, tell as tellStory } from "./story";
 
   const token = new URLSearchParams(location.search).get("token") ?? "";
 
-  let result = $state.raw<Result | null>(null);
+  let received = $state.raw<Result | null>(null);
+  // Structures the reader wants as a table, not as a graph.
+  let tables = $state.raw(new Set<string>());
+  const walked = $derived(received ? walks(received) : new Map());
+  const result = $derived(received && withGraphs(received, walked, tables));
   let at = $state(0);
   let playing = $state(false);
   let speed = $state(1);
@@ -19,6 +25,10 @@
   let editor = $state(true);
   let showCode = $state(false);
   let everyLine = $state(false);
+  // The value being changed, and the example input being changed.
+  let editing = $state<{ name: string; old: string; typed: string; error: string } | null>(null);
+  let inputTyped = $state<string | null>(null);
+  let returnTo = -1; // the step to show when the changed run is back
   let codeBox = $state<HTMLElement>();
   let pastBox = $state<HTMLElement>();
 
@@ -38,7 +48,8 @@
       if (list) list.push(s);
       else out.set(key, [s]);
     }
-    return [...out];
+    // A graph comes before the table of edges it was built from.
+    return [...out].sort(([, a], [, b]) => +(b[0].layout === "GRAPH") - +(a[0].layout === "GRAPH"));
   });
   const readable = (value: string) => value.replace(/\b0x0+\b|\bNone\b/g, "null");
   // Plain values the picture does not show already.
@@ -77,6 +88,7 @@
     } else if (m.type === "error") {
       running = false;
       error = m.message;
+      returnTo = -1;
     } else if (m.type === "step") {
       at = clampStep(m.step, steps.length);
       if (!story[at]?.key) everyLine = true;
@@ -85,8 +97,11 @@
     } else if (m.type === "result") {
       running = false;
       error = "";
-      result = m;
-      at = 0;
+      received = m;
+      editing = null;
+      if (inputTyped !== null) inputTyped = m.input ?? "";
+      at = clampStep(Math.max(0, returnTo), m.steps.length);
+      returnTo = -1;
       if (!m.steps.length) error = "The answer ran, but no step of it was recorded.";
       else tell();
     }
@@ -117,9 +132,47 @@
     telling = false;
   }
 
+  // ── Changing values ──
+  function edit(name: string, old: string) {
+    playing = false;
+    editing = { name, old, typed: old.replace(/^(['"])(.*)\1$/s, "$2"), error: "" };
+  }
+  const editElement = (scene: Scene, index: number | string, value: string) => {
+    if (running || !result || !step || !calls.length || (early && !now?.known.has(scene.title))) return null;
+    const name = elementName(scene, step, result.language, index, value);
+    // The cells of a text are bare characters.
+    const bare = /string|char/.test(scene.type) && !/^'/.test(value) && !/vector|Vec|list/.test(scene.type);
+    return name && (() => edit(name, bare ? `'${value}'` : value));
+  };
+  function rerun(input: string, edits: { step: number; name: string; value: string }[], step: number) {
+    returnTo = step;
+    editing = null;
+    running = true;
+    status = "Running again…";
+    post({ type: "rerun", input, edits });
+  }
+  function saveEdit(e: SubmitEvent) {
+    e.preventDefault();
+    if (!editing || !result) return;
+    const v = literal(editing.typed, editing.old, result.language);
+    if ("error" in v) editing.error = v.error;
+    else if (v.value === editing.old) editing = null;
+    else rerun(result.input ?? "", withEdit(result.edits ?? [], (result.first ?? 0) + at, editing.name, v.value), at);
+  }
+  function undo(e: Edit) {
+    if (result) rerun(result.input ?? "", withoutEdit(result.edits ?? [], e), Math.max(0, e.step - (result.first ?? 0)));
+  }
+  function saveInput(e: SubmitEvent) {
+    e.preventDefault();
+    if (inputTyped && !/^\s*\w+\s*=/.test(inputTyped)) error = "Write the input like this: nums = [2,7,11,15], target = 9";
+    else if (inputTyped?.trim()) rerun(inputTyped.trim(), [], 0); // other input, other steps: the changes do not carry over
+  }
+  const focus = (el: HTMLInputElement) => { el.focus(); el.select(); };
+
   // Positions count the stops, not the steps.
   function go(to: number) {
     playing = false;
+    editing = null;
     show(to);
   }
   function show(to: number) {
@@ -129,6 +182,7 @@
   }
   function togglePlay() {
     if (!stops.length) return;
+    editing = null;
     if (!playing && pos === stops.length - 1) show(0);
     playing = !playing;
   }
@@ -147,15 +201,26 @@
     return () => clearTimeout(timer);
   });
 
+  // Scrolls the list only: scrollIntoView would move the whole page in a narrow window.
+  function follow(box: HTMLElement | undefined, item: Element | null | undefined) {
+    if (!box || !item) return;
+    const b = box.getBoundingClientRect(), i = item.getBoundingClientRect();
+    if (i.top < b.top) box.scrollTop += i.top - b.top;
+    else if (i.bottom > b.bottom) box.scrollTop += i.bottom - b.bottom;
+  }
   $effect(() => {
-    if (pos >= 0) pastBox?.querySelector(".current")?.scrollIntoView({ block: "nearest" });
+    if (pos >= 0) follow(pastBox, pastBox?.querySelector(".current"));
   });
   $effect(() => {
-    if (showCode && now?.line) codeBox?.children[now.line - 1]?.scrollIntoView({ block: "nearest" });
+    if (showCode && now?.line) follow(codeBox, codeBox?.children[now.line - 1]);
   });
 
   function onkeydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === "SELECT") return;
+    if ((e.target as HTMLElement).matches("input:not([type=range])")) {
+      if (e.key === "Escape") { editing = null; inputTyped = null; }
+      return;
+    }
     const keys: Record<string, () => void> = {
       " ": togglePlay,
       l: () => go(pos + 1), ArrowRight: () => go(pos + 1),
@@ -163,6 +228,7 @@
       r: () => go(0), Home: () => go(0), End: () => go(stops.length - 1),
       c: () => (showCode = !showCode),
       e: () => setEveryLine(!everyLine),
+      i: () => (inputTyped = inputTyped === null ? result?.input ?? "" : null),
     };
     const run = keys[e.key];
     if (!run) return;
@@ -172,6 +238,12 @@
 </script>
 
 <svelte:window {onkeydown} />
+
+{#snippet value(v: Value)}
+  {#if !running && step?.line && canEdit(v.value, result?.language ?? "")}
+    <button class="value" onclick={() => edit(v.name, v.value)} title="Change it and run from here">{readable(v.value)}</button>
+  {:else}{readable(v.value)}{/if}
+{/snippet}
 
 <div class="app">
   <header>
@@ -186,10 +258,18 @@
         <button aria-pressed={!everyLine} onclick={() => setEveryLine(false)} title="Only the steps that matter (E)">Key steps</button>
         <button aria-pressed={everyLine} onclick={() => setEveryLine(true)} title="Every line that runs (E)">Every line</button>
       </div>
+      <button aria-pressed={inputTyped !== null} onclick={() => (inputTyped = inputTyped === null ? result?.input ?? "" : null)} title="Try another example input (I)">Input</button>
       <button aria-pressed={showCode} onclick={() => (showCode = !showCode)} title="C">Code</button>
     {/if}
   </header>
 
+  {#if inputTyped !== null}
+    <form class="input" onsubmit={saveInput}>
+      <label for="example">Example input</label>
+      <input id="example" bind:value={inputTyped} use:focus autocomplete="off" spellcheck="false" />
+      <button class="play" disabled={running || !inputTyped.trim()}>Run</button>
+    </form>
+  {/if}
   {#if error}<pre class="error" role="alert">{error}</pre>{/if}
   {#if result?.warning && !error}<pre class="error">{result.warning}</pre>{/if}
 
@@ -205,18 +285,36 @@
       <div class="stage">
         <div class="caption" aria-live="polite">
           <p class="narration">{now?.text || (now?.line ? `Line ${now.line} runs.` : " ")}</p>
-          <p class="why">{now?.why ?? ""}</p>
+          {#if now?.checks && now.checks.length > 1}
+            <ul class="checks">
+              {#each now.checks as c}
+                <li class={{ yes: c.yes }}><b>{c.yes ? "✓" : "✗"}</b> <code>{c.code}</code>{#if c.text !== c.code}<span>{c.text}</span>{/if}</li>
+              {/each}
+            </ul>
+          {:else}<p class="why">{now?.why ?? ""}</p>{/if}
           {#if now?.line && codeLines[now.line - 1]}
             <p class="line"><span>line {now.line}</span><code>{codeLines[now.line - 1].trim()}</code></p>
           {/if}
+          {#if editing}
+            <form class="edit" onsubmit={saveEdit}>
+              <label for="value">Set <code>{editing.name}</code> to</label>
+              <input id="value" value={editing.typed} oninput={(e) => { if (editing) editing.typed = e.currentTarget.value; }} use:focus autocomplete="off" spellcheck="false" />
+              <button class="play">Run from here</button>
+              <button type="button" onclick={() => (editing = null)}>Cancel</button>
+              {#if editing.error}<span role="alert">{editing.error}</span>{/if}
+            </form>
+          {/if}
         </div>
         {#each drawings as [key, scenes] (key)}
-          <SceneView {scenes} extent={extents.get(scenes[0].title)!} {steps} {at} {groups} {story} />
+          <SceneView {scenes} extent={extents.get(scenes[0].title)!} {steps} {at} {groups} {story}
+                     asTable={walked.has(scenes[0].title) && received?.steps[at].scenes.some((s) => s.title === scenes[0].title && s.layout !== "GRAPH") ? tables.has(scenes[0].title) : null}
+                     ontable={(on) => { const t = new Set(tables); if (on) t.add(scenes[0].title); else t.delete(scenes[0].title); tables = t; }}
+                     onedit={editElement} />
         {/each}
         {#if !drawings.length}
           <dl class="big">
             {#each vars as v}
-              <div class={{ changed: v.changed && sameCall }}><dt title={v.type}>{v.name}</dt><dd>{readable(v.value)}</dd></div>
+              <div class={{ changed: v.changed && sameCall }}><dt title={v.type}>{v.name}</dt><dd>{@render value(v)}</dd></div>
             {/each}
           </dl>
         {/if}
@@ -226,9 +324,22 @@
           <h3>Values</h3>
           <dl>
             {#each vars as v}
-              <div class={{ changed: v.changed && sameCall }}><dt title={v.type}>{v.name}</dt><dd>{readable(v.value)}</dd></div>
+              <div class={{ changed: v.changed && sameCall }}><dt title={v.type}>{v.name}</dt><dd>{@render value(v)}</dd></div>
             {/each}
           </dl>
+        {/if}
+        {#if result?.edits?.length}
+          <h3>Your changes</h3>
+          <ul class="edits">
+            {#each result.edits as e}
+              <li>
+                {#if e.applied}
+                  <span><code>{e.name} = {e.after || e.value}</code>{e.before ? ` (was ${e.before})` : ""}</span>
+                {:else}<span><code>{e.name}</code> could not be set to <code>{e.value}</code></span>{/if}
+                <button disabled={running} onclick={() => undo(e)} title="Run without this change and those after it">Undo</button>
+              </li>
+            {/each}
+          </ul>
         {/if}
         {#if calls.length > 1 && !calls.some((c) => c.node)}
           <h3>Calls under way</h3>
@@ -294,6 +405,21 @@
   .caption p { margin: 0; }
   .narration { font-size: 22px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
   .why { font-family: var(--mono); font-size: 16px; color: var(--changed); min-height: 1.6em; padding-top: 2px; }
+  .input { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .input input { flex: 1; min-width: 0; }
+  input:not([type="range"]) { font: 15px var(--mono); color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; }
+  .edit { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 10px; }
+  .edit input { width: 130px; }
+  .edit span { flex-basis: 100%; color: var(--error); }
+  .edits { list-style: none; margin: 0 0 18px; padding: 0; font-size: 14px; }
+  .edits li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+  .edits button { padding: 1px 9px; font-size: 13px; }
+  .value { padding: 0; border: 0; background: none; font: inherit; color: inherit; font-weight: 600; text-decoration: underline dotted var(--dim); text-underline-offset: 4px; }
+  .checks { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; list-style: none; margin: 6px 0; padding: 0; font-size: 13px; }
+  .checks li { padding: 2px 10px 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .checks span { display: block; font-family: var(--mono); color: var(--dim); }
+  .checks b { color: var(--error); }
+  .checks .yes b { color: var(--done); }
   .line { color: var(--dim); font-size: 13px; }
   .line code { margin-left: 8px; color: var(--text); }
   aside { flex: 0 0 290px; display: flex; flex-direction: column; overflow: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 14px 16px 0; }

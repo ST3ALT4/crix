@@ -27,7 +27,7 @@ export interface Drawing {
   links: { key: string; path: string; shown: boolean; changed: boolean; arrow: boolean; onPath: boolean }[];
   pills: { key: string; label: string; x: number; y: number; w: number; here: boolean }[];
   badges: { id: string; label: string; x: number; y: number; w: number; h: number }[];
-  states: boolean; // whether the nodes show how far the recursion is
+  states: "" | "calls" | "queue"; // whether the nodes show how far the recursion, or the search, is
   width: number;
   height: number;
 }
@@ -160,13 +160,47 @@ function placeTree(nodes: Map<string, Node>, binary: boolean, w: number): Points
   return at;
 }
 
-function placeCircle(nodes: Map<string, Node>, w: number): Points {
-  const n = nodes.size;
-  const r = n < 2 ? 0 : Math.max(80, ((w + 34) * n) / (2 * Math.PI));
-  return new Map([...nodes.keys()].map((id, i) => {
-    const a = (2 * Math.PI * i) / n - Math.PI / 2;
-    return [id, { x: r + r * Math.cos(a), y: r + r * Math.sin(a) }];
-  }));
+// A layer for each number of links from the start, from top to bottom; a graph
+// that is deeper than it is wide goes from left to right. Placed with all links
+// of the run, so that nothing moves when one is added.
+function placeGraph(steps: Step[], title: string, nodes: Map<string, Node>, w: number, rowH: number): Points {
+  const next = new Map<string, Set<string>>();
+  const entered = new Set<string>();
+  const add = (id: string) => next.get(id) ?? next.set(id, new Set()).get(id)!;
+  for (const id of nodes.keys()) add(id);
+  for (const step of steps)
+    for (const s of step.scenes) {
+      if (s.layout !== "GRAPH" || s.title !== title) continue;
+      for (const n of s.nodes ?? []) if (!n.loose) add(n.id);
+      for (const e of s.edges ?? []) {
+        add(e.from).add(e.to);
+        add(e.to).add(e.from);
+        if (e.from !== e.to) entered.add(e.to);
+      }
+    }
+  const ids = [...next.keys()];
+  if (ids.every((id) => /^\d+$/.test(id))) ids.sort((a, b) => +a - +b);
+  const at: Points = new Map();
+  let offset = 0;
+  const seen = new Set<string>();
+  for (const start of [...ids.filter((id) => !entered.has(id)), ...ids]) {
+    if (seen.has(start)) continue;
+    const layers: string[][] = [[start]];
+    seen.add(start);
+    for (let k = 0; k < layers.length; ++k) {
+      const below = layers[k].flatMap((id) => [...next.get(id)!].sort((a, b) => ids.indexOf(a) - ids.indexOf(b)).filter((to) => !seen.has(to) && seen.add(to)));
+      if (below.length) layers.push(below);
+    }
+    const wide = Math.max(...layers.map((l) => l.length));
+    const across = layers.length > Math.max(3, wide);
+    const gap = w + 48;
+    layers.forEach((layer, k) => layer.forEach((id, i) => {
+      const side = i + (wide - layer.length) / 2;
+      at.set(id, across ? { x: offset + k * gap, y: side * rowH } : { x: offset + side * gap, y: k * rowH });
+    }));
+    offset += (across ? layers.length : wide) * gap;
+  }
+  return at;
 }
 
 // Where the recursion stands with each node, and what each finished call gave.
@@ -187,6 +221,39 @@ export function progress(story: Moment[], at: number): { states: Map<string, Sta
   return { states, gave };
 }
 
+// The same for a graph: by the calls, or by the queue or stack of nodes to visit.
+function search(steps: Step[], story: Moment[], at: number, scene: Scene): { kind: Drawing["states"]; states: Map<string, State>; path: string[] } {
+  const states = new Map<string, State>();
+  const calls = (story[at]?.calls ?? []).flatMap((c) => c.vertex ?? []);
+  const marked = (i: number, names: string[]) =>
+    (steps[i]?.scenes.find((s) => s.title === scene.title && s.layout === "GRAPH")?.nodes ?? []).find((n) => n.pointers?.some((p) => names.includes(p) && (story[i]?.known.has(p) ?? true)))?.id;
+  const neighbour = marked(at, scene.walk?.next ?? []);
+  if (story.some((m) => m.calls.some((c) => c.vertex !== undefined))) {
+    for (let i = 0; i <= at; ++i) {
+      const left = story[i]?.left;
+      if (left !== undefined) states.set(left, "done");
+    }
+    for (const id of calls) states.set(id, "waiting");
+    const here = calls.at(-1);
+    if (here !== undefined) states.set(here, "here");
+    return { kind: "calls", states, path: neighbour === undefined ? calls : [...calls, neighbour] };
+  }
+  const { walk } = scene;
+  if (!walk?.queue) return { kind: "", states, path: [] };
+  // Being there counts from when the node is taken out, not while the graph is built.
+  const started = (i: number) => steps[i].scenes.some((s) => s.title === walk.queue);
+  let here: string | undefined;
+  for (let i = 0; i <= at; ++i) {
+    if (!started(i)) continue;
+    here = marked(i, walk.here) ?? here;
+    if (here !== undefined) states.set(here, "done");
+  }
+  if (here !== undefined && story[at]?.text.startsWith("Finished")) return { kind: "queue", states, path: [] };
+  for (const c of steps[at].scenes.find((s) => s.title === walk.queue)?.cells ?? []) states.set(c.value.replace(/^(["'])(.*)\1$/s, "$2"), "waiting");
+  if (here !== undefined) states.set(here, "here");
+  return { kind: "queue", states, path: here !== undefined && neighbour !== undefined ? [here, neighbour] : [] };
+}
+
 export function draw(steps: Step[], at: number, all: Map<string, string>, scenes: Scene[], story: Moment[] = []): Drawing {
   const scene = scenes[0];
   const group = groupOf(all, scene);
@@ -196,8 +263,9 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
   const tree = scene.layout === "BINARY_TREE" || scene.layout === "NARY_TREE";
   // States make sense where a function calls itself on the nodes.
   const recursive = tree && story.some((m) => m.calls.filter((c) => c.node).length > 1);
-  const { states, gave } = recursive ? progress(story, at) : { states: new Map<string, State>(), gave: new Map<string, string>() };
-  const path = recursive ? (story[at]?.calls ?? []).map((c) => c.node).filter((n): n is string => !!n) : [];
+  const found = graph ? search(steps, story, at, scene) : null;
+  const { states, gave } = found ? { states: found.states, gave: new Map<string, string>() } : recursive ? progress(story, at) : { states: new Map<string, State>(), gave: new Map<string, string>() };
+  const path = found ? found.path : recursive ? (story[at]?.calls ?? []).map((c) => c.node).filter((n): n is string => !!n) : [];
   const steppedOn = new Set(path.slice(1).map((n, i) => `${path[i]}>${n}`));
 
   const chars = Math.max(1, ...[...nodes.values()].map((n) => shorten(n.label, 12).length));
@@ -221,7 +289,7 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
   const pillSpace = pillRows * (PILL_H + 2);
 
   const place = list ? placeList(nodes, w, h + pillSpace + 64)
-    : graph ? placeCircle(nodes, w)
+    : graph ? placeGraph(steps, scene.title, nodes, w, h + pillSpace + 44)
     : placeTree(nodes, scene.layout !== "NARY_TREE", w);
   for (const p of place.values()) {
     p.x += PAD;
@@ -229,7 +297,12 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
   }
 
   const order = new Map([...nodes.keys()].map((id, i) => [id, i]));
+  const linksOf = (s: Scene | undefined) => (s?.edges ?? []).map((e) => `${e.from}>${e.to}`);
   const pairs = new Set([...nodes].flatMap(([id, n]) => n.links.map((l) => `${id}>${l.to}`)));
+  // Links that go both ways in the end are lines without arrows from the start.
+  if (graph) for (const s of steps) for (const other of s.scenes) if (other.layout === "GRAPH" && other.title === scene.title) for (const p of linksOf(other)) pairs.add(p);
+  const earlier = graph ? steps[at - 1]?.scenes.find((s) => s.layout === "GRAPH" && s.title === scene.title) : undefined;
+  const old = new Set(linksOf(earlier));
   let bottom = Math.max(h, ...[...place.values()].map((p) => p.y + h));
   const links: Drawing["links"] = [];
   for (const [id, n] of nodes) {
@@ -237,7 +310,7 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
       const a = place.get(id)!, b = place.get(l.to);
       if (!b) return;
       const both = l.to !== id && pairs.has(`${l.to}>${id}`);
-      if (graph && both && order.get(l.to)! < order.get(id)!) return; // one line for the two directions
+      if (graph && both && order.get(l.to)! < order.get(id)! && nodes.get(l.to)!.links.some((x) => x.to === id)) return; // one line for the two directions
       const ax = a.x + w / 2, ay = a.y + h / 2, bx = b.x + w / 2, by = b.y + h / 2;
       let path: string;
       const hop = Math.round((b.x - a.x) / (w + 38));
@@ -259,15 +332,23 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
         // Where the line leaves the node: a circle, or longer than high.
         const edge = w === h && !list ? h / 2 : Math.min(w / 2 / Math.max(Math.abs(ux), 1e-6), h / 2 / Math.max(Math.abs(uy), 1e-6));
         const x1 = ax + ux * edge, y1 = ay + uy * edge, x2 = bx - ux * (edge + 3), y2 = by - uy * (edge + 3);
-        path = `M${x1},${y1} C${(x1 + x2) / 2},${(y1 + y2) / 2} ${(x1 + x2) / 2},${(y1 + y2) / 2} ${x2},${y2}`;
+        const between = graph && [...place].some(([other, p]) => other !== id && other !== l.to && Math.abs((p.x + w / 2 - ax) * uy - (p.y + h / 2 - ay) * ux) < h / 2
+          && (p.x + w / 2 - ax) * ux + (p.y + h / 2 - ay) * uy > 0 && (p.x + w / 2 - ax) * ux + (p.y + h / 2 - ay) * uy < len);
+        if (between) { // around the nodes in the way
+          const bend = 34 + len * 0.18, s = Math.abs(ux) > Math.abs(uy) ? Math.sign(ux) : -Math.sign(uy);
+          const sx = -uy * s, sy = ux * s, lift = w === h ? h / 2 : h / 2 + 2;
+          const p1 = [ax + (sx + ux) * lift * 0.71, ay + (sy + uy) * lift * 0.71], p2 = [bx + (sx - ux) * (lift + 3) * 0.71, by + (sy - uy) * (lift + 3) * 0.71];
+          path = `M${p1[0]},${p1[1]} C${p1[0] + sx * bend},${p1[1] + sy * bend} ${p2[0] + sx * bend},${p2[1] + sy * bend} ${p2[0]},${p2[1]}`;
+          bottom = Math.max(bottom, Math.max(p1[1], p2[1]) + Math.max(0, sy) * bend);
+        } else path = `M${x1},${y1} C${(x1 + x2) / 2},${(y1 + y2) / 2} ${(x1 + x2) / 2},${(y1 + y2) / 2} ${x2},${y2}`;
       }
       links.push({
         key: `${id}/${l.label || l.to}/${graph ? k : ""}`,
         path,
         shown: recursive || (n.shown && nodes.get(l.to)!.shown),
-        changed: n.relinked,
+        changed: graph ? !!earlier && !old.has(`${id}>${l.to}`) : n.relinked,
         arrow: list || (graph && !both),
-        onPath: steppedOn.has(`${id}>${l.to}`),
+        onPath: steppedOn.has(`${id}>${l.to}`) || (graph && both && steppedOn.has(`${l.to}>${id}`)),
       });
     });
   }
@@ -278,7 +359,7 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
   for (const [id, n] of nodes) {
     const p = place.get(id)!;
     // In a recursion every call has a "root" of its own: one "here" says it better.
-    const names = recursive ? (states.get(id) === "here" ? ["here"] : []) : n.pointers;
+    const names = recursive ? (states.get(id) === "here" ? ["here"] : []) : graph && story[at] ? n.pointers.filter((p) => story[at].known.has(p)) : n.pointers;
     names.forEach((label, level) => {
       const twin = twins.get(label) ?? 0;
       twins.set(label, twin + 1);
@@ -297,12 +378,12 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
   if (left < 0) for (const p of pills) p.x = Math.max(2, p.x);
   return {
     round: !list,
-    states: recursive,
+    states: found ? found.kind : recursive ? "calls" : "",
     nodes: [...nodes].map(([id, n]) => ({
       id, ...place.get(id)!, w, h,
       label: shorten(n.label, 12), full: n.label, shown: recursive || n.shown, changed: n.changed,
       ends: list && n.shown && n.links.length === 0,
-      state: recursive ? states.get(id) ?? "new" : "",
+      state: recursive || found?.kind ? states.get(id) ?? "new" : "",
     })),
     links, pills, badges,
     width: right + PAD,

@@ -14,11 +14,14 @@ One set of JSON messages connects the engine, the web page and editors.
 
 | `type` | From | Fields |
 |---|---|---|
-| `run` | editor | `language` (`c`, `cpp`, `python`, `rust`, `go`), `code`, optional `input` (default: the `// input: ...` comment) and `function` |
+| `run` | editor | `language` (`c`, `cpp`, `python`, `rust`, `go`), `code`, optional `input` (default: the `// input: ...` comment), `function` and `edits` |
+| `rerun` | page | `input` and `edits`: runs the last answer again with these. The page cannot send code |
 | `cancel` | editor, page | with `--serve` only; with `--stdio` alone, send SIGTERM and start a new process |
 | `move` | editor | `by`: steps forward, or back if negative, among those the page stops at. With `--serve` only |
 | `show` | editor | asks how many pages are open; the answer is `pages`. With `--serve` only |
 | `step` | page | `step` (from 0), `line` that just ran and `text`, the sentence about it: where the page is |
+
+An edit puts a value into the running program just before a step's line: `step` (of the whole trace: `first` + the step's place in `steps`), `name` (a variable of the running function, or an element: `nums[2]`, `grid[0][1]`) and `value` (one number, character, string, true, false or null; anything else is refused).
 
 With `--serve`, a `run` replaces one that is under way. With `--stdio` alone it waits its turn.
 
@@ -36,7 +39,7 @@ With `--serve`, a `run` replaces one that is under way. With `--stdio` alone it 
 
 ## `result`
 
-`function`, `language`, `code`, optional `answer` (what the function gave back) and `warning`, and `steps`. A step shows the state before its `line` runs. Each step has:
+`function`, `language`, `code`, optional `answer` (what the function gave back) and `warning`, `input`, `first`, `edits` (as asked, with `applied`, and the value `before` and `after` where the trace shows it), and `steps`. A step shows the state before its `line` runs. Each step has:
 
 - `line` in the answer, from 1; 0 when it is outside the answer
 - `function`, `narration`, `stack` (innermost first, only functions of the answer), optional `stdout`

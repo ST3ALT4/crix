@@ -118,6 +118,7 @@ TracePipelineResult run_trace_pipeline(
     return out;
   }
   out.trace = std::move(res.trace);
+  out.edits = std::move(res.edits);
   annotate_scopes(out.trace, out.program_graph);
 
   // ── 4. Facts + render plan ───────────────────────────────────────────────

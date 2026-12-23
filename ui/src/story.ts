@@ -1,22 +1,26 @@
 // Turns a trace into sentences: what each step did, why, and whether a reader
 // needs to see it. Steps show the state before their line runs, so what
 // happened at step i is the work of step i-1's line.
-import { assigned, condition, parameters, parseValue, returned, show, workOut, type Value } from "./expr";
+import { assigned, condition, type Check, parameters, parseValue, returned, show, workOut, type Value } from "./expr";
+import { editsAt, unedited } from "./edit";
 import type { Cell, Result, Scene, Step } from "./protocol";
 
 export interface Moment {
   text: string;
   why: string; // the calculation behind it, "" if there is none
+  checks?: Check[]; // the parts of a long condition
   key: boolean;
   line: number; // the line that did it
   calls: Call[]; // under way, outermost first
   known: Set<string>; // variables of the running function that have been set
+  left?: string; // a call on this graph node just ended
   gave?: { node: string; value: string | null }; // a call on this node just ended; null = value not known
 }
 export interface Call {
   name: string;
   label: string; // with its short arguments, "dfs(u = 3)"
   node: string | null; // the tree or list node it works on
+  vertex?: string; // the graph node
   cell?: string; // the grid cell, "row,col"
 }
 
@@ -93,6 +97,11 @@ export function tell(result: Result): Moment[] {
         for (const n of scene.nodes ?? []) if (n.pointers?.includes(name)) return { node: n.id, scene };
     return null;
   };
+  const vertexAt = (step: Step, name: string) => {
+    for (const scene of step.scenes)
+      if (scene.layout === "GRAPH") for (const n of scene.nodes ?? []) if (n.pointers?.includes(name)) return { id: n.id, label: n.label, next: !scene.walk?.here.includes(name) };
+    return null;
+  };
   const linkedParam = (step: Step, name: string) => {
     const outer = new Set(step.vars.filter((v) => v.outer).map((v) => v.name));
     const mine = step.scenes.filter((s) => LINKED_NODES.includes(s.layout) && !outer.has(s.title));
@@ -111,6 +120,15 @@ export function tell(result: Result): Moment[] {
     if (args.length) frame.label = `${name}(${args.join(", ")})`;
     const withArgs = args.length ? ` with ${join(args)}` : "";
 
+    const vertex = scene ? undefined : order.find((p) => own(step).some((v) => v.name === p) && vertexAt(step, p));
+    if (vertex) {
+      const to = vertexAt(step, vertex)!;
+      frame.vertex = to.id;
+      const others = args.filter((a) => !a.startsWith(`${vertex} = `));
+      const more = others.length ? `, with ${join(others)}` : "";
+      const text = parent?.vertex !== undefined && parent.vertex !== to.id ? `Go from node ${parent.vertex} to node ${to.label}${more}.` : `Start ${parent ? name + " " : ""}at node ${to.label}${more}.`;
+      return { frame, text, key: true };
+    }
     if (!scene) {
       const what = parent ? `Call ${name}${withArgs}.` : `Start ${name}${withArgs}.`;
       return { frame, text: what, key: step.line > 0 }; // not a constructor of the harness
@@ -180,6 +198,10 @@ export function tell(result: Result): Moment[] {
       return { text, why, key: true, gave: { node: done.node, value: value && value.length <= 8 && !address && value !== "null" ? value : null } };
     }
     const given = value && value !== "null";
+    if (done.vertex !== undefined) {
+      const back = parent?.vertex !== undefined && parent.vertex !== done.vertex ? parent.vertex : "";
+      return { text: `Node ${done.vertex} is done.${given ? ` It gives ${value} back${back && ` to node ${back}`}.` : back && ` Back to node ${back}.`}`, why, key: true };
+    }
     return { text: given ? `${done.label} gives back ${value}.` : `${done.label} is done.`, why, key: done.step.line > 0 && (!!given || done.acted) };
   }
 
@@ -297,6 +319,18 @@ export function tell(result: Result): Moment[] {
       }
     }
     for (const t of linkChanges(step, prior)) { texts.push(t); key = true; }
+    for (const now of step.scenes) {
+      if (now.layout !== "GRAPH" || !isSet(now.title)) continue;
+      const before = prior.scenes.find((s) => s.title === now.title && s.layout === "GRAPH");
+      if (!before) {
+        if (!prior.vars.some((v) => v.name === now.title)) texts.push(`${now.title} starts ${now.nodes?.length ? `with ${now.nodes.length} nodes` : "empty"}${now.edges?.length ? "" : " and no connections"}.`.replace("empty and no connections", "empty"));
+        continue;
+      }
+      const old = new Set((before.edges ?? []).map((e) => `${e.from}>${e.to}`));
+      const added = (now.edges ?? []).filter((e) => !old.has(`${e.from}>${e.to}`));
+      for (const e of added.slice(0, 2)) texts.push(`Connect ${nodeName.get(e.from) ?? e.from} to ${nodeName.get(e.to) ?? e.to}${old.has(`${e.to}>${e.from}`) ? " as well: now it goes both ways" : ""}.`);
+      key ||= added.length > 0;
+    }
     if (ended) return { texts, why: "", key };
 
     const old = new Map(own(prior).map((v) => [v.name, v.value]));
@@ -322,6 +356,12 @@ export function tell(result: Result): Moment[] {
         else simple.push(`${v.name} is null`);
         continue;
       }
+      const vertex = vertexAt(step, v.name);
+      if (vertex) {
+        moved.push(vertex.next ? `look at neighbour ${vertex.label}` : `${v.name} ${was === undefined ? "starts at" : "moves to"} node ${vertex.label}`);
+        key ||= !vertex.next;
+        continue;
+      }
       const array = step.scenes.find((s) => s.pointers.some((p) => p.label === v.name));
       const spot = array?.pointers.find((p) => p.label === v.name)?.at;
       if (array && spot !== undefined && array.cells[spot]) {
@@ -337,7 +377,7 @@ export function tell(result: Result): Moment[] {
       why ||= because(assigned(line, v.name), prior, v.value);
       showSimple ||= watched.has(v.name) || !step.scenes.length; // with nothing drawn, the values are the story
     }
-    if (moved.length) texts.push(join(moved.slice(0, 3)) + ".");
+    if (moved.length) texts.push(join(moved.slice(0, 3)).replace(/^look/, "Look") + ".");
     if (simple.length) texts.push(join(simple.slice(0, 3)) + ".");
     return { texts, why, key: key || showSimple };
   }
@@ -350,7 +390,7 @@ export function tell(result: Result): Moment[] {
     return true;
   }
 
-  function test(prior: Step, earlier?: Step): { text: string; why: string; key: boolean } | null {
+  function test(prior: Step, earlier?: Step): { text: string; why: string; key: boolean; checks?: Check[] } | null {
     const c = condition(at(prior.line), language);
     if (!c || (c.kind === "if" && earlier && leavesBlock(prior.line, earlier.line))) return null;
     const w = workOut(c.code, values(prior), language);
@@ -358,17 +398,20 @@ export function tell(result: Result): Moment[] {
     const yes = Array.isArray(w.value) ? w.value.length > 0 : !!w.value;
     // Worth a stop when it looks into the data, or ends a loop.
     const data = /[\[.]|->|\bin\b/.test(c.code.replace(/\.(size|length|len|empty|is_empty)\(\)/g, "")) && !/null|None|nil/i.test(c.code) && !/^(not |!)?[\w.>-]+$/.test(c.code);
-    const objects = /\bnull\b/.test(w.text) || w.text === show(w.value) || !w.text.includes(" ");
+    const objects = /^not \S+$/.test(w.text) || /\bnull\b/.test(w.text) || w.text === show(w.value) || !w.text.includes(" ");
     const words = (t: string) => t.replace(/ = /g, " equal to ").replace(/ ≠ /g, " different from ");
     const bare = /^\w+$/.test(c.code) ? `${c.code} is ${Array.isArray(w.value) ? "empty" : show(w.value)}` : "";
     if (c.kind === "while" && !yes && bare) return { text: `The loop ends: ${bare}.`, why: "", key: true };
     if (c.kind === "while")
       return { text: yes ? "The loop goes on." : `The loop ends: ${objects ? c.code : w.deciding?.text ?? w.text} is not true any more.`, why: yes && !objects ? w.text : "", key: !yes };
     const end = yes ? "Yes." : "No.";
+    const number = /^(!|not )?\s*([\w[\].>-]+)$/.exec(c.code); // "if (color[v])"
+    const held = number ? workOut(number[2], values(prior), language)?.value : undefined;
+    if (number && typeof held === "number") return { text: `Is ${number[2]} ${number[1] ? "zero" : "set"}? ${yes ? "Yes" : "No"}, it is ${held}.`, why: "", key: data };
     if (objects) return { text: `Is ${c.code} true? ${end}`, why: "", key: data };
     if ((w.parts ?? 1) > 1 && !w.deciding)
-      return { text: yes ? `All ${w.parts} conditions are true.` : `None of the ${w.parts} conditions is true.`, why: (w.parts ?? 1) < 4 ? w.text : "", key: data };
-    return { text: `Is ${words(w.deciding?.text ?? w.text)}? ${end}`, why: w.deciding?.code ?? "", key: data };
+      return { text: yes ? `${w.parts === 2 ? "Both" : `All ${w.parts}`} conditions are true.` : `${w.parts === 2 ? "Neither condition" : `None of the ${w.parts} conditions`} is true.`, why: "", key: data, checks: w.checks };
+    return { text: `Is ${words(w.deciding?.text ?? w.text)}? ${end}`, why: w.checks?.length === 1 ? w.checks[0].code : "", key: data, checks: w.checks };
   }
 
   // ── The run ────────────────────────────────────────────────────────────────
@@ -376,9 +419,10 @@ export function tell(result: Result): Moment[] {
   const out: Moment[] = [];
   let justReturned: string | undefined;
   for (let i = 0; i < steps.length; ++i) {
-    const step = steps[i], prior = steps[i - 1];
+    const edits = editsAt(result, i);
+    const step = edits.length ? unedited(steps[i], edits) : steps[i], prior = steps[i - 1];
     for (const s of step.scenes) for (const n of s.nodes ?? []) if (!n.loose || nodeName.has(n.id)) nodeName.set(n.id, n.label);
-    let m: { text: string; why: string; key: boolean; gave?: Moment["gave"] } = { text: "", why: "", key: false };
+    let m: { text: string; why: string; key: boolean; gave?: Moment["gave"]; left?: string; checks?: Check[] } = { text: "", why: "", key: false };
     const depth = step.stack.length;
     if (!frames.length && depth) {
       const c = call(step, functionName(step.stack[0]));
@@ -394,6 +438,7 @@ export function tell(result: Result): Moment[] {
     } else if (depth < frames.length) {
       while (frames.length > depth) {
         const done = frames.pop()!;
+        const left = done.vertex;
         if (!frames.length) {
           const answer = result.answer ?? (step.returned && !/0x/.test(step.returned) && plain(step.returned) !== "null" ? step.returned : "");
           m = { text: answer ? `Finished. The answer is ${short(plain(answer), 80)}.` : "Finished.", key: true,
@@ -405,6 +450,7 @@ export function tell(result: Result): Moment[] {
           const last = changes(step, prior, done, undefined, true);
           if (last.key) m = { ...m, text: `${last.texts.join(" ")} ${m.text}`, key: true };
         }
+        m.left = left;
       }
       justReturned = step.returned;
       if (frames.length) frames[frames.length - 1].step = step;
@@ -422,12 +468,20 @@ export function tell(result: Result): Moment[] {
       if (grid && top.cell !== undefined) top.cell = `${grid.focusRow},${grid.focusCol}`;
     }
     const top = frames[depth - 1];
+    if (edits.length) {
+      const said = edits.map((e) => `You set ${e.name} to ${e.after || e.value}${e.before && e.before !== e.after ? ` (it was ${e.before})` : ""}.`);
+      m = { ...m, text: [m.text, ...said].filter(Boolean).join(" "), key: true };
+      if (top) {
+        top.step = steps[i];
+        for (const e of edits) top.known.add(e.name.replace(/\[.*/, ""));
+      }
+    }
     if (top && /\breturn\b/.test(at(step.line))) top.returnLine = step.line;
     out.push({
       ...m,
       text: m.text.replace(/\s+/g, " "),
       line: (prior?.line || step.line) ?? 0,
-      calls: frames.map(({ name, label, node, cell }) => ({ name, label, node, cell })),
+      calls: frames.map(({ name, label, node, vertex, cell }) => ({ name, label, node, vertex, cell })),
       known: new Set(top?.known),
     });
   }

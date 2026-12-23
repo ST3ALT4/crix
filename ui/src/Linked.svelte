@@ -20,7 +20,7 @@
   <ul class="legend">
     <li><i class="new"></i>not visited</li>
     <li><i class="here"></i>here now</li>
-    <li><i class="waiting"></i>waiting for a child</li>
+    <li><i class="waiting"></i>{d.states === "queue" ? `in ${scenes[0].walk?.queue}, to visit` : scenes[0].layout === "GRAPH" ? "waiting for a neighbour" : "waiting for a child"}</li>
     <li><i class="done"></i>done{#if d.badges.length}, <b>its answer</b>{/if}</li>
   </ul>
 {/if}
@@ -28,7 +28,7 @@
   <svg width={d.width * scale} height={d.height * scale} viewBox="0 0 {d.width} {d.height}" role="img"
        aria-label="{scenes.map((s) => s.title).join(", ")}, {d.nodes.length} nodes">
     <defs>
-      {#each ["plain", "changed"] as kind}
+      {#each ["plain", "changed", "onpath"] as kind}
         <marker id="{uid}-{kind}" class={kind} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M0,0 L8,4 L0,8 z" />
         </marker>
@@ -36,7 +36,7 @@
     </defs>
     {#each d.links as l (l.key)}
       <path class={["link", { faint: !l.shown, changed: l.changed, onpath: l.onPath }]} d={l.path} style:d="path('{l.path}')"
-            marker-end={l.arrow ? `url(#${uid}-${l.changed ? "changed" : "plain"})` : undefined} />
+            marker-end={l.arrow ? `url(#${uid}-${l.changed ? "changed" : l.onPath ? "onpath" : "plain"})` : undefined} />
     {/each}
     {#each d.nodes as n (n.id)}
       <g class={["node", n.state, { faint: !n.shown, changed: n.changed }]} style:transform="translate({n.x}px, {n.y}px)">
@@ -80,6 +80,7 @@
   .link.onpath { stroke: var(--accent); stroke-width: 3.5; }
   .link.changed { stroke: var(--changed); stroke-width: 3; }
   marker path { fill: var(--dim); }
+  marker.onpath path { fill: var(--accent); }
   marker.changed path { fill: var(--changed); }
   .faint { opacity: 0.28; }
   .pill rect { fill: var(--accent); }

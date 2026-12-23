@@ -11,7 +11,9 @@ export interface Worked {
   code?: string; // of one comparison
   parts?: number;
   deciding?: { text: string; code: string };
+  checks?: Check[]; // those that were looked at: the rest is skipped once it is decided
 }
+export interface Check { code: string; text: string; yes: boolean }
 // A call of one of the answer's own functions: what it gave back, if known.
 export type Calls = (name: string) => Value | undefined;
 
@@ -107,8 +109,10 @@ export function workOut(code: string, vars: Map<string, Value>, language: string
     const num = (v: Value): number => (typeof v === "number" ? v : typeof v === "string" && v.length === 1 && language !== "python" ? v.charCodeAt(0) : fail());
 
     const joined = (a: Worked, b: Worked, word: string, value: boolean, decides: boolean): Worked => {
+      const checks = (w: Worked) => w.checks ?? [{ code: w.code ?? w.text, text: w.text, yes: truthy(w.value) }];
       const by = [a, b].find((x) => truthy(x.value) === decides);
-      return { text: `${a.text} ${word} ${b.text}`, value, parts: (a.parts ?? 1) + (b.parts ?? 1), deciding: by && (by.deciding ?? { text: by.text, code: by.code ?? "" }) };
+      return { text: `${a.text} ${word} ${b.text}`, value, parts: (a.parts ?? 1) + (b.parts ?? 1), deciding: by && (by.deciding ?? { text: by.text, code: by.code ?? "" }),
+        checks: truthy(a.value) === decides ? checks(a) : [...checks(a), ...checks(b)] };
     };
     const or = (): Worked => {
       let a = and();
@@ -127,9 +131,10 @@ export function workOut(code: string, vars: Map<string, Value>, language: string
       return a;
     };
     const not = (): Worked => {
+      const from = i;
       if (!eat("not")) return compare();
       const a = not();
-      return { text: `not ${a.text}`, value: !truthy(a.value) };
+      return { text: `not ${a.text}`, value: !truthy(a.value), code: written(t.slice(from, i)) };
     };
     const compare = (): Worked => {
       const from = i;
@@ -137,7 +142,7 @@ export function workOut(code: string, vars: Map<string, Value>, language: string
       let text = left.text, value: Value = left.value, first = true;
       for (;;) {
         let op = eat("<", ">", "<=", ">=", "==", "!=", "in", "is", "not");
-        if (!op) return first ? left : { text, value, code: written(t.slice(from, i)) };
+        if (!op) return first ? { ...left, code: left.code ?? written(t.slice(from, i)) } : { text, value, code: written(t.slice(from, i)) };
         if (op === "not") { need("in"); op = "not in"; }
         if (op === "is") op = eat("not") ? "!=" : "==";
         const right = sum();

@@ -1,4 +1,5 @@
 // Messages from crix, as docs/PROTOCOL.md describes them.
+import type { Walk } from "./graph";
 
 export interface Cell {
   label: string;
@@ -31,6 +32,7 @@ export interface Scene {
   focusCol?: number;
   focusNames?: [string, string];
   nodes?: { id: string; label: string; changed?: boolean; loose?: boolean; pointers?: string[] }[];
+  walk?: Walk; // set by the page, on graphs
   edges?: { from: string; to: string; label: string; changed?: boolean }[];
 }
 
@@ -54,12 +56,25 @@ export interface Step {
   stack: string[];
 }
 
+// A value the reader put into the run, before a step's line.
+export interface Edit {
+  step: number; // of the whole trace: Result.first + the step's place in `steps`
+  name: string;
+  value: string;
+  applied?: boolean;
+  before?: string;
+  after?: string;
+}
+
 export interface Result {
   type: "result";
   function: string;
   language: string;
   code: string;
   answer?: string;
+  input?: string;
+  first?: number;
+  edits?: Edit[];
   warning?: string;
   steps: Step[];
 }

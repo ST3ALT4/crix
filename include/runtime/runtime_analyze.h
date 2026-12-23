@@ -6,11 +6,20 @@
 #include "common/trace_model.h"
 #include "static/program_graph.h"
 
+// A value to put into the running program just before a step's line runs.
 struct MidRunOverride {
-  size_t step_index = 0;
-  std::string var_name;
-  std::string new_value;
+  size_t step_index = 0;   // of the whole trace
+  std::string var_name;    // of the running function: "x", or an element, "nums[2]", "grid[0][1]"
+  std::string new_value;   // a literal
 };
+// What became of it: the values as the debugger read them.
+struct MidRunEdit {
+  MidRunOverride request;
+  bool applied = false;
+  std::string before, after;
+};
+// Letters, digits and [index] only; the value one number, character, string, true, false or null.
+bool valid_mid_run_edit(const MidRunOverride &edit);
 
 struct RuntimeConfig {
   std::string adapter_path = "lldb-dap";
@@ -24,6 +33,7 @@ struct RuntimeConfig {
 
 struct RuntimeResult {
   ExecutionTrace trace;
+  std::vector<MidRunEdit> edits;   // those whose step was reached
   bool success = false;
   std::string error_message;
 };

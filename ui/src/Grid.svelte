@@ -3,7 +3,7 @@
   import { changedCells } from "./linked";
   import type { Scene, Step } from "./protocol";
 
-  let { scene, steps, at, path = [] }: { scene: Scene; steps: Step[]; at: number; path?: string[] } = $props();
+  let { scene, steps, at, path = [], onedit }: { scene: Scene; steps: Step[]; at: number; path?: string[]; onedit?: (id: string, value: string) => (() => void) | null } = $props();
   const cols = $derived(scene.cols ?? 0);
   const rows = $derived(Array.from({ length: scene.rows ?? 0 }, (_, r) => scene.nodes?.slice(r * cols, (r + 1) * cols) ?? []));
   const changed = $derived(changedCells(steps, at, scene));
@@ -27,8 +27,9 @@
         <tr>
           <th class={{ on: r === scene.focusRow }}>{r === scene.focusRow && names[0] ? `${names[0]} = ${r}` : r}</th>
           {#each row as cell, c}
+            {@const edit = cell.label === "" ? null : onedit?.(cell.id, cell.label)}
             <td class={["cell", { none: cell.label === "", waiting: waiting.has(cell.id), changed: changed.has(cell.id), on: r === scene.focusRow && c === scene.focusCol }]} title={cell.label}>
-              {shorten(cell.label, 8)}
+              {#if edit}<button onclick={edit} title="{cell.label}, click to change">{shorten(cell.label, 8)}</button>{:else}{shorten(cell.label, 8)}{/if}
             </td>
           {/each}
         </tr>
@@ -44,6 +45,8 @@
   th.on { color: var(--accent); font-weight: 700; }
   .cell { min-width: 48px; height: 44px; padding: 0 6px; text-align: center; background: var(--panel); font-size: 17px;
           border: 1.5px solid var(--line); border-radius: 5px; transition: background 200ms, border-color 200ms; }
+  button { width: 100%; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .cell:has(button:hover) { border-color: var(--accent); }
   .cell.none { visibility: hidden; }
   .cell.waiting { border-color: var(--accent); background: var(--window); }
   .cell.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }

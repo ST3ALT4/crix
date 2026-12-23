@@ -25,6 +25,9 @@ bool parse_message(const std::string &line, Json::Value &out);
 std::string run_message(const HarnessSpec &answer);
 bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::string &error);
 
+// The `edits` of a `run` message; malformed ones are left out.
+std::vector<MidRunOverride> edits_from_message(const Json::Value &msg);
+
 // How many lines the harness puts before the answer's first line; -1 if the
 // answer is not in it as whole lines.
 int answer_line_offset(const std::string &harness, const std::string &answer);

@@ -46,9 +46,11 @@ Open an answer with an example input in a comment, `// input: nums = [2,7,11,15]
 
 `:CrixNext` and `:CrixPrev` step without leaving Neovim; `:CrixStop` closes CRIX. Options: `require("crix").setup({ cmd = "/path/to/crix", args = { "--max-steps=2000" } })`.
 
-The page tells each step in a plain sentence, with the calculation and the line of code behind it. It stops at the steps that matter; "Every line" stops at each line. In a recursive tree answer, every node shows whether it is not visited, waiting, current or done, and the answer it gave. Neovim shows the sentence next to the line.
+The page tells each step in a plain sentence, with the calculation and the line of code behind it. It stops at the steps that matter; "Every line" stops at each line. In a recursive tree answer, every node shows whether it is not visited, waiting, current or done, and the answer it gave. Neighbour lists that the code walks from node to node are drawn as a graph, with a button to see the table. A long condition lists each part with a tick or a cross. Neovim shows the sentence next to the line.
 
-In the page: `Space` plays, `L`/`J` or the arrow keys step, `R` restarts, `E` switches between key steps and every line, `C` shows the code.
+Click an underlined value, or a cell of an array or grid, to change it and run on from that step; "Your changes" lists the edits, with Undo. **Input** tries another example input. Neither touches your file.
+
+In the page: `Space` plays, `L`/`J` or the arrow keys step, `R` restarts, `E` switches between key steps and every line, `C` shows the code, `I` opens the example input.
 
 ---
 
