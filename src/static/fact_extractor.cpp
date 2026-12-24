@@ -1,4 +1,5 @@
 #include "static/fact_extractor.h"
+#include "common/value_utils.h"
 
 #include <algorithm>
 #include <cctype>
@@ -186,11 +187,6 @@ size_t match_close(const Stmt &s, size_t open) {
     }
   }
   return s.size();
-}
-
-std::string lower(std::string s) {
-  for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return s;
 }
 
 // ── Extraction ───────────────────────────────────────────────────────────────
@@ -467,7 +463,7 @@ class Extractor {
         if (s[open].s != "(") continue;
         const size_t close = match_close(s, open);
         const auto args = vars_in(s, open + 1, close);
-        const std::string lw = lower(t.s);
+        const std::string lw = crix::to_lower(t.s);
         if (lw.find("print") != std::string::npos || t.s == "puts" || t.s == "write")
           for (const auto &v : args) flag(v, PRINTED);
         if (fn_names->count(t.s))

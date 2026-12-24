@@ -1,4 +1,6 @@
 #pragma once
+#include "common/temp_files.h"
+
 #include <map>
 #include <string>
 #include <vector>
@@ -34,6 +36,7 @@ struct GeneratedHarness {
   std::string error;
   std::string source_path;   // /tmp/crix_arena_XXXX.c (or .cpp/.py/.rs/.go), or the requested path
   std::string function_name; // the entry function that was called
+  crix::TempFile temp;       // the /tmp file, deleted with this; none at a requested path
 };
 
 // Harness source text; `function_name` receives the entry function. Empty

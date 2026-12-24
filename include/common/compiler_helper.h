@@ -1,43 +1,18 @@
 #ifndef COMPILER_HELPER_H
 #define COMPILER_HELPER_H
 
+#include "common/temp_files.h"
+
+#include <memory>
 #include <string>
 
+// A program ready to run. A compiled binary is deleted with it.
 struct CompiledTarget {
-  std::string binary_path;
+  std::string binary_path;   // for Python, the source itself
   std::string source_path;
-  bool is_temporary = false;
   bool success = false;
   std::string error_message;
-
-  CompiledTarget() = default;
-
-  // Move only — prevent accidental double-cleanup
-  CompiledTarget(const CompiledTarget &) = delete;
-  CompiledTarget &operator=(const CompiledTarget &) = delete;
-
-  CompiledTarget(CompiledTarget &&o) noexcept
-      : binary_path(std::move(o.binary_path)),
-        source_path(std::move(o.source_path)), is_temporary(o.is_temporary),
-        success(o.success), error_message(std::move(o.error_message)) {
-    o.is_temporary = false; // prevent donor from cleaning up
-  }
-
-  CompiledTarget &operator=(CompiledTarget &&o) noexcept {
-    if (this != &o) {
-      cleanup();
-      binary_path = std::move(o.binary_path);
-      source_path = std::move(o.source_path);
-      is_temporary = o.is_temporary;
-      success = o.success;
-      error_message = std::move(o.error_message);
-      o.is_temporary = false;
-    }
-    return *this;
-  }
-
-  void cleanup();
-  ~CompiledTarget() { cleanup(); }
+  std::unique_ptr<crix::TempDir> build;   // where the compiler works, if there is one
 };
 
 CompiledTarget prepare_target(const std::string &input_path);

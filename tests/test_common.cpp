@@ -2,19 +2,25 @@
 // child processes, temporary files, values and the changes between steps.
 #include "check.h"
 #include "common/language.h"
+#include "common/scoped_signals.h"
 #include "common/subprocess.h"
 #include "common/temp_files.h"
+#include "common/unique_fd.h"
 #include "common/trace_model.h"
 #include "common/value_utils.h"
 #include "runtime/pipe_stream.h"
 
 #include <json/json.h>
 
+#include <chrono>
 #include <cstdlib>
+#include <fcntl.h>
 #include <fstream>
 #include <memory>
 #include <signal.h>
 #include <string>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -94,46 +100,105 @@ int test_languages() {
   return 0;
 }
 
-std::string read_all(int fd) {
-  std::string out;
-  char buf[4096];
-  for (ssize_t n; (n = read(fd, buf, sizeof buf)) > 0;) out.append(buf, static_cast<size_t>(n));
-  return out;
-}
-
 int test_processes() {
   using namespace crix;
   std::cout.flush();   // a sanitizer lets the children print what is still waiting
   CHECK(program_exists("sh") && program_exists("sh -c true") && program_exists("/bin/sh"));
   CHECK(!program_exists("") && !program_exists("crix-no-such-program") && !program_exists("/no/such/program") && !program_exists("/etc/passwd"));
 
-  PipedChild cat = spawn_piped({"cat"});
-  CHECK(cat.ok() && write(cat.stdin_fd, "hello\n", 6) == 6);
-  close(cat.stdin_fd);
-  cat.stdin_fd = -1;
-  CHECK(read_all(cat.stdout_fd) == "hello\n");
-  kill_and_reap(cat);
-  CHECK(!cat.ok() && cat.stdin_fd == -1 && cat.stdout_fd == -1);
-  kill_and_reap(cat);   // twice is harmless
+  Subprocess cat = Subprocess::spawn({"cat"});
+  CHECK(cat.ok() && write(cat.stdin_fd(), "hello\n", 6) == 6);
+  CHECK(!cat.wait_for_exit(std::chrono::milliseconds(0)));   // still waiting for more
+  cat.close_stdin();
+  CHECK(cat.stdin_fd() == -1 && cat.read_all() == "hello\n");
+  cat.kill();
+  CHECK(!cat.ok() && cat.stdout_fd() == -1);
+  cat.kill();   // twice is harmless
 
   // Arguments are passed as they are: no shell reads them.
-  PipedChild echo = spawn_piped({"printf", "%s|%s", "a b", "$HOME;*"}, true, "/");
-  CHECK(read_all(echo.stdout_fd) == "a b|$HOME;*");
-  kill_and_reap(echo);
-  PipedChild pwd = spawn_piped({"pwd"}, true, "/");
-  CHECK(read_all(pwd.stdout_fd) == "/\n");
-  kill_and_reap(pwd);
+  CHECK(Subprocess::spawn({"printf", "%s|%s", "a b", "$HOME;*"}, true, "/").read_all() == "a b|$HOME;*");
+  CHECK(Subprocess::spawn({"pwd"}, true, "/").read_all() == "/\n");
 
-  CHECK(!spawn_piped({}).ok());
+  CHECK(!Subprocess::spawn({}).ok() && Subprocess::spawn({}).read_all().empty());
   // What cannot start ends at once, and writing to it does not kill crix.
   for (const auto &[argv, cwd] : std::vector<std::pair<std::vector<std::string>, std::string>>{{{"crix-no-such-program"}, ""}, {{"cat"}, "/no/such/folder"}}) {
-    PipedChild none = spawn_piped(argv, true, cwd);
-    const std::string said = read_all(none.stdout_fd);
+    Subprocess none = Subprocess::spawn(argv, true, cwd);
+    const std::string said = none.read_all();
     if (!said.empty()) std::cerr << "  " << argv[0] << " said: " << said << "\n";
     CHECK(said.empty());
-    CHECK(write(none.stdin_fd, "x", 1) == -1);
-    kill_and_reap(none);
+    const auto status = none.wait_for_exit(std::chrono::seconds(10));   // its stdout closes a moment before its stdin
+    CHECK(status && WIFEXITED(*status) && WEXITSTATUS(*status) == 127 && !none.ok());
+    CHECK(write(none.stdin_fd(), "x", 1) == -1);
   }
+
+  // A child ends with its owner, and has one owner at a time.
+  auto exists = [](pid_t pid) { return kill(pid, 0) == 0; };
+  pid_t first = 0, second = 0;
+  {
+    Subprocess a = Subprocess::spawn({"sleep", "60"}), b = Subprocess::spawn({"sleep", "60"});
+    first = a.pid();
+    second = b.pid();
+    CHECK(exists(first) && exists(second));
+    a = std::move(b);
+    CHECK(!exists(first) && exists(second) && a.pid() == second && !b.ok() && b.stdin_fd() == -1);
+    const Subprocess c = std::move(a);
+    CHECK(exists(second) && !a.ok());
+  }
+  CHECK(!exists(second));
+
+  // A command line ends with the programs it started.
+  {
+    Subprocess shell = Subprocess::spawn_shell("sleep 60 & echo $! >&2; wait");
+    char text[32] = {};
+    CHECK(read(shell.stdout_fd(), text, sizeof text - 1) > 0);
+    second = std::atoi(text);
+    CHECK(second > 0 && exists(second));
+  }
+  for (int i = 0; i < 1000 && exists(second); ++i) usleep(1000);   // init reaps it
+  CHECK(!exists(second));
+  CHECK(Subprocess::spawn_shell("exit 3").wait() == 3 << 8 && Subprocess().wait() == -1);
+
+  // Asked to end, it may tidy up; one that does not listen is killed.
+  Subprocess polite = Subprocess::spawn({"sh", "-c", "trap 'echo bye; exit 3' TERM; echo ready; while :; do sleep 0.01; done"});
+  char ready[6];
+  CHECK(read(polite.stdout_fd(), ready, 6) == 6);
+  CHECK(kill(polite.pid(), SIGTERM) == 0 && polite.read_all() == "bye\n");
+  const auto status = polite.wait_for_exit(std::chrono::seconds(10));
+  CHECK(status && WEXITSTATUS(*status) == 3);
+  Subprocess deaf = Subprocess::spawn({"sh", "-c", "trap '' TERM; echo ready; while :; do sleep 0.01; done"});
+  CHECK(read(deaf.stdout_fd(), ready, 6) == 6);
+  const pid_t pid = deaf.pid();
+  deaf.terminate(std::chrono::milliseconds(50));
+  CHECK(!deaf.ok() && !exists(pid));
+  return 0;
+}
+
+int test_descriptors() {
+  auto open_fd = [](int fd) { return fcntl(fd, F_GETFD) != -1; };
+  int p[2];
+  CHECK(pipe(p) == 0);
+  {
+    crix::UniqueFd a(p[0]), b(p[1]);
+    a = std::move(b);
+    CHECK(!open_fd(p[0]) && open_fd(p[1]) && a.get() == p[1] && !b);
+    CHECK(a.release() == p[1] && !a && open_fd(p[1]));
+    a.reset(p[1]);
+  }
+  CHECK(!open_fd(p[1]));
+  return 0;
+}
+
+int g_handled = 0;
+
+int test_signals() {
+  auto count = [](int) { ++g_handled; };
+  const crix::ScopedSignals outer({SIGUSR1}, count);
+  {
+    const crix::ScopedSignals inner({SIGUSR1}, [](int) { g_handled += 10; });
+    raise(SIGUSR1);
+  }
+  raise(SIGUSR1);
+  CHECK(g_handled == 11);
   return 0;
 }
 
@@ -142,7 +207,7 @@ int test_pipe_stream() {
   int to[2], from[2];
   CHECK(pipe(to) == 0 && pipe(from) == 0);
   {
-    PipeStream s(from[0], to[1]);
+    PipeStream s{crix::UniqueFd(from[0]), crix::UniqueFd(to[1])};
     CHECK(s.isOpen() && s.write("abc", 3) && s.write("", 0));
     char buf[8] = {};
     CHECK(read(to[0], buf, sizeof buf) == 3 && std::string(buf) == "abc");
@@ -157,7 +222,7 @@ int test_pipe_stream() {
   close(from[1]);
 
   CHECK(pipe(to) == 0 && pipe(from) == 0);
-  PipeStream gone(from[0], to[1]);
+  PipeStream gone{crix::UniqueFd(from[0]), crix::UniqueFd(to[1])};
   close(to[0]);
   CHECK(!gone.write("x", 1));
   CHECK(write(from[1], "z", 1) == 1);
@@ -188,10 +253,31 @@ int test_files() {
   crix::remove_all_temp_files();
   CHECK(exists(a) && !exists(b) && exists(untracked));
 
-  const std::string made = crix::make_temp_file("crix_test_", ".py");
-  CHECK(exists(made) && made.size() > 3 && made.substr(made.size() - 3) == ".py");
-  crix::remove_all_temp_files();
-  CHECK(!exists(made) && crix::make_temp_file("no/such/folder/").empty());
+  // A file and a folder go with their owner, or when a signal handler says so.
+  std::string file, folder;
+  {
+    crix::TempFile one = crix::TempFile::create("crix_test_", ".py");
+    file = one.path();
+    CHECK(exists(file) && file.size() > 3 && file.substr(file.size() - 3) == ".py");
+    crix::TempFile two = std::move(one);
+    CHECK(!one && two.path() == file && exists(file));
+    crix::TempDir dir("crix_test_");
+    folder = dir.path();
+    CHECK(dir.write("a.txt", "a") && dir.write("src/b.txt", "b") && exists(folder + "/src/b.txt"));
+    std::ofstream(folder + "/src/somebody else's") << "x";
+  }
+  CHECK(!exists(file) && !exists(folder));
+  CHECK(!crix::TempFile::create("no/such/folder/") && !crix::TempDir("no/such/folder/"));
+  {
+    const crix::TempFile one = crix::TempFile::create("crix_test_");
+    crix::TempDir dir("crix_test_");
+    CHECK(dir.write("src/b.txt", "b") && dir.write("a.txt", "a"));
+    mkdir((dir.path() + "/by a compiler").c_str(), 0700);
+    std::ofstream(dir.path() + "/by a compiler/x.o") << "x";
+    CHECK(symlink("/etc", (dir.path() + "/link").c_str()) == 0);   // the link goes, not what it points to
+    crix::remove_all_temp_files();
+    CHECK(!exists(one.path()) && !exists(dir.path()));
+  }
 
   std::vector<std::string> many;                     // more than the store holds: the rest is left alone
   for (int i = 0; i < 20; ++i) many.push_back(make());
@@ -355,7 +441,7 @@ int test_trace_json() {
 
 int run_common_tests() {
   signal(SIGPIPE, SIG_IGN);
-  if (test_value_texts() || test_languages() || test_processes() || test_pipe_stream() || test_files() || test_values() || test_deltas() ||
+  if (test_value_texts() || test_languages() || test_processes() || test_descriptors() || test_signals() || test_pipe_stream() || test_files() || test_values() || test_deltas() ||
       test_display() || test_trace_json())
     return 1;
   std::cout << "  common: all checks passed\n";

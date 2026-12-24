@@ -1,30 +1,71 @@
 #ifndef CRIX_SUBPROCESS_H
 #define CRIX_SUBPROCESS_H
 
+#include "common/unique_fd.h"
+
+#include <chrono>
+#include <optional>
 #include <string>
 #include <sys/types.h>
 #include <vector>
 
 namespace crix {
 
-// A child process whose stdin/stdout are connected to pipes owned by the parent.
-struct PipedChild {
-  pid_t pid = -1;
-  int stdin_fd = -1;  // parent writes here -> child's stdin
-  int stdout_fd = -1; // parent reads here  <- child's stdout
+// A child process and the pipes to its stdin and stdout. It ends with its
+// owner: the destructor closes the pipes, SIGKILLs the child and reaps it.
+class Subprocess {
+public:
+  Subprocess() = default;   // no process
+  ~Subprocess() { kill(); }
+  Subprocess(Subprocess &&o) noexcept;
+  Subprocess &operator=(Subprocess &&o) noexcept;   // ends the one it held
+  Subprocess(const Subprocess &) = delete;
+  Subprocess &operator=(const Subprocess &) = delete;
 
-  bool ok() const { return pid > 0; }
+  // Forks and execs `argv` (argv[0] is resolved via PATH). The child's stderr is
+  // redirected to /dev/null when `silence_stderr` is set; the child runs in `cwd`
+  // when it is non-empty. Not ok() on failure.
+  static Subprocess spawn(const std::vector<std::string> &argv, bool silence_stderr = false,
+                          const std::string &cwd = "");
+
+  // The same for a command line that starts programs of its own (a compiler and
+  // its linker): they form a group, and end together. stderr goes to stdout.
+  static Subprocess spawn_shell(const std::string &command);
+
+  bool ok() const { return m_pid > 0; }   // started and not reaped yet
+  pid_t pid() const { return m_pid; }
+
+  int stdin_fd() const { return m_stdin.get(); }     // write here; -1 once closed or taken
+  int stdout_fd() const { return m_stdout.get(); }   // read here
+  void close_stdin() { m_stdin.reset(); }
+  UniqueFd take_stdin() { return std::move(m_stdin); }
+  UniqueFd take_stdout() { return std::move(m_stdout); }
+
+  // What the child prints until it closes its stdout.
+  std::string read_all();
+
+  // Reaps the child if it ends by itself within `grace`: its status as from
+  // waitpid(). Nothing if it is still running.
+  std::optional<int> wait_for_exit(std::chrono::milliseconds grace);
+  // Waits as long as it takes; -1 if there is no process.
+  int wait();
+  // Asks the child to end (SIGTERM), and kills it if it has not after `grace`.
+  void terminate(std::chrono::milliseconds grace);
+  // Ends it now. Harmless when there is no process.
+  void kill();
+
+private:
+  static Subprocess start(const std::vector<std::string> &argv, bool silence_stderr, const std::string &cwd, bool group);
+  void reaped();
+
+  pid_t m_pid = -1;
+  bool m_group = false;   // it leads a process group
+  UniqueFd m_stdin, m_stdout;
 };
 
-// Forks and execs `argv` (argv[0] is resolved via PATH). The child's stderr is
-// redirected to /dev/null when `silence_stderr` is set; the child runs in `cwd`
-// when it is non-empty. On failure, returns a PipedChild with pid == -1 and no
-// open descriptors.
-PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr = false,
-                       const std::string &cwd = "");
-
-// Closes any open pipe ends, SIGKILLs the child and reaps it.
-void kill_and_reap(PipedChild &child);
+// Ends every group of spawn_shell(), before the files they write are deleted.
+// Safe in a signal handler, and only for one that exits.
+void kill_all_groups();
 
 // Whether a command's program can be run: a path, or a name found on $PATH.
 bool program_exists(const std::string &cmd);

@@ -51,7 +51,7 @@ private:
   bool read_message(Json::Value &msg, int timeout_ms);
   void handle(const Json::Value &msg);
 
-  PipedChild child_;
+  Subprocess child_;
   int next_id_ = 1;
   std::map<int, Json::Value> responses_;
   std::function<bool(const Json::Value &)> notification_pred_;

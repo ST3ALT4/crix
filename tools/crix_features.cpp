@@ -125,6 +125,7 @@ int main(int argc, char **argv) {
       return usage();
     }
   }
+  GeneratedHarness h;   // a harness in /tmp lives until the end
   if (!arena_spec.empty()) {   // a LeetCode-style snippet, wrapped exactly as crix does
     if (!cfg.source_path.empty()) return usage();
     HarnessSpec spec;
@@ -133,7 +134,7 @@ int main(int argc, char **argv) {
       std::cerr << "crix-features: " << err << "\n";
       return 1;
     }
-    const GeneratedHarness h = generate_harness(spec, harness_out);
+    h = generate_harness(spec, harness_out);
     if (!h.success) {
       std::cerr << "crix-features: harness: " << h.error << "\n";
       return 1;

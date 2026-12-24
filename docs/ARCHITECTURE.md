@@ -44,11 +44,12 @@ flowchart LR
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
 | `trace_model.h`, `trace_model.cpp` | `ExecutionTrace`, `StepRecord`, `StepDelta`, `ArrayMutation`, `StackFrameInfo`, `RuntimeValue`, `compute_delta()`. |
-| `compiler_helper.h`, `compiler_helper.cpp` | `prepare_target()`, `detect_dap_adapter()` — compiles C/C++/Rust/Go with debug info. |
+| `compiler_helper.h`, `compiler_helper.cpp` | `prepare_target()`, `detect_dap_adapter()` — compiles C/C++/Rust/Go with debug info, in a folder of its own that goes with the `CompiledTarget`. |
 | `value_utils.h`, `value_utils.cpp` | String/number helpers: `parse_strict_int64`, `json_escape`, `to_lower`, `path_basename`, `has_dap_error`, `read_text_file`; `exe_dir()`, from which the model and the Python environment are found. |
-| `temp_files.h`, `temp_files.cpp` | The run's temporary files, removed also when CRIX is interrupted. |
+| `temp_files.h`, `temp_files.cpp` | `TempFile`, `TempDir` — deleted with their owner, and by `remove_all_temp_files()` when CRIX is interrupted. |
+| `unique_fd.h`, `scoped_signals.h` | `UniqueFd` closes its descriptor; `ScopedSignals` puts the old signal handlers back. |
 | `language.h`, `language.cpp` | `SourceLanguage`, `language_from_path()`, `lsp_language_id()`, `default_lsp_server()`, `default_dap_adapter()` — single source of per-language defaults. |
-| `subprocess.h`, `subprocess.cpp` | `spawn_piped()` / `kill_and_reap()` — fork/exec with stdin/stdout pipes (used for DAP adapters and LSP servers); `program_exists()`. |
+| `subprocess.h`, `subprocess.cpp` | `Subprocess` — a child process with stdin/stdout pipes, killed and reaped with its owner (debug adapters, language servers, the engine); `spawn_shell()` does so for a compiler and all it starts; `program_exists()`. |
 
 ### 3. Static Analysis (`include/static/`, `src/static/`)
 | File | Key Symbols & Responsibility |
@@ -60,14 +61,22 @@ flowchart LR
 ### 4. Runtime Tracing & the Render-Plan Model (`include/runtime/`, `src/runtime/`, `include/model/`, `src/model/`)
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
-| `runtime_analyze.h`, `runtime_analyze.cpp` | `runtime_analyze_dap()`, `RuntimeConfig`, `MidRunOverride` — drives the debug adapter step by step, applies mid-run edits (`setVariable`, or an assignment behind a plain C pointer) and reads them back (`MidRunEdit`), and records `StepRecord`s (caller frames' locals merged in). Skips harness helper frames (`crix_h_*`), Python code values and dunders, and pages container children (max 256; garbage sizes of uninitialized containers are not fetched). |
+| `runtime_analyze.h`, `runtime_analyze.cpp` | `runtime_analyze_dap()`, `RuntimeConfig`, `MidRunOverride` — `Stepper` drives a `DebugSession` step by step and records `StepRecord`s (caller frames' locals merged in). Skips harness helper frames (`crix_h_*`). |
+| `debug_session.h`, `debug_session.cpp` | `DebugSession` — owns the adapter process, its watchdog, the connection and cppdap's session, and takes them down in order however a trace ends. `DebugTarget`: how a language and its adapter differ. |
+| `debug_adapter.h`, `debug_adapter.cpp` | The debug adapter as a process: its command line, Python hooks and Rust formatters, `connect_adapter()` (pipes, or TCP for dlv), `AdapterWatchdog` (memory limit). |
+| `dap_request.h` | `await_response()` — waits for an answer, and gives up when the adapter dies or drops one. |
+| `value_reader.h`, `value_reader.cpp` | `read_variable()` — a debugger variable as a `RuntimeValue`: unwraps Rust's smart pointers, leaves out Python code values and dunders, reads at most 256 children and none of an uninitialized container's garbage size. Also C's multi-dimensional variable-length arrays and return values. |
+| `live_locals.h`, `live_locals.cpp` | `LiveLocals` — which C / C++ / Rust locals are initialized yet. |
+| `mid_run_edit.h`, `mid_run_edit.cpp` | `write_value()` — changes a value of the running program (`setVariable`, or an assignment behind a plain C pointer); `recorded_value()` reads it back. |
 | `dap_types.h`, `dap_types.cpp` | `CrixLaunchRequest`; `load_dap_types()` — describes every DAP message type before a session starts, because cppdap does that lazily and without a lock (it corrupted the heap about once in 40 runs). |
 | `trace_pipeline.h`, `trace_pipeline.cpp` | `run_answer()` — harness, then `run_trace_pipeline()`, then keeps only the answer's own steps (`keep_answer_steps()`, after planning, so the model sees the whole trace). `run_trace_pipeline()` — program graph → compile → DAP trace → facts → `PlanModel::plan_functions()`. Fails with `Failure::MODEL` when no model is loaded. `crix` uses `run_answer()`, `crix-features` uses `run_trace_pipeline()`. |
 | `plan_features.h`, `plan_features.cpp` | `plan::function_inputs()` — the model's exact integer inputs (see "Render-plan model"). The only feature code: training reads these numbers from `crix-features --plan-inputs`. |
 | `render_plan.h` | `Layout`, `Display`, `VarPlan`, `FunctionPlan` (the model's decisions for one function), `RenderPlan` (one step's view of them). |
 | `plan_model.h`, `plan_model.cpp` | `PlanModel` — loads `plan.json` and `function.onnx`; `plan_functions()` decides once per function, `step_plans()` looks each step's variables up in those decisions. `default_dir()`: `$CRIX_MODEL_DIR`, `<exe>/../models/plan`, `./models/plan`. |
 | `complexity_estimator.h`, `complexity_estimator.cpp` | `estimate_complexity()` — heuristic Big-O estimation. |
-| `harness_generator.h`, `harness_generator.cpp` | `load_answer()`, `generate_harness()`, `parse_example_inputs()` — read an answer file and wrap a pasted LeetCode answer (C, C++, Python, Rust, Go) with the problem's example input line: entry function chosen by parameter names, literals emitted from the signature's types, `ListNode` / `TreeNode` builders, LeetCode's C size / return-size conventions. |
+| `harness_generator.h`, `harness_generator.cpp` | `load_answer()`, `generate_harness()`, `parse_example_inputs()` — read an answer file and wrap a pasted LeetCode answer (C, C++, Python, Rust, Go) with the problem's example input line: entry function chosen by parameter names, literals emitted from the signature's types. |
+| `harness_code.h`, `harness_code.cpp` | Reads the answer without a compiler: `find_functions()`, parameters and `canonical()` types. |
+| `harness_emit.h`, `harness_emit.cpp` | `emit_harness()` — the program text per language: literals, `ListNode` / `TreeNode` builders, LeetCode's C size / return-size conventions. |
 
 ### 5. Scenes (`include/visualizer/`, `src/visualizer/`)
 | File | Key Symbols & Responsibility |
@@ -104,7 +113,7 @@ For every variable the model decides, **once per function**, what CRIX draws (`m
 
 **Status:** the staged GCN is trained (3 seeds, chosen on validation) and installed in `models/plan` (`function.onnx`, `plan.json`). On the LeetCode test split, against the labeller's labels: layout F1 0.950 (common layouts), display F1 0.896, target accuracy 0.812, primary accuracy 0.926. On the 27 plain programs it is weaker (layout F1 0.678, display F1 0.738).
 
-**Known gap:** Go lists and trees are drawn incompletely. `runtime_analyze.cpp` stops following Go pointers after two levels, and Delve gives deeper nodes only as addresses. Following them changes the model's inputs, so it needs the Go programs traced again and the model retrained.
+**Known gap:** Go lists and trees are drawn incompletely. `value_reader.cpp` stops following Go pointers after two levels, and Delve gives deeper nodes only as addresses. Following them changes the model's inputs, so it needs the Go programs traced again and the model retrained.
 
 **Inputs** (all computed in C++ by `plan_features.cpp`, dumped by `crix-features --plan-inputs`; Python never derives a feature):
 - Per variable (its own, then its callers'): up to 16 distinct snapshots over the run, each with 19 categorical features (value kind, nesting, length, links to its own type, reachable nodes, changed / written, inner values that index the outer list, rectangular rows, integer bucket, delta, trend, in-bounds, call depth, ...); 19 fact flags from a lexical scan of the source; the hashed debugger type; and 9 relations to the other variables, weighted by the share of steps where they hold (indexes, compared with, assigned from, field step of, iterates, passed together, alias, points into, node of).

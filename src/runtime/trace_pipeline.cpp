@@ -1,7 +1,6 @@
 #include "runtime/trace_pipeline.h"
 #include "common/compiler_helper.h"
 #include "common/language.h"
-#include "common/temp_files.h"
 #include "common/value_utils.h"
 
 #include <algorithm>
@@ -90,7 +89,7 @@ TracePipelineResult run_trace_pipeline(
 
   // ── 2. Compile ────────────────────────────────────────────────────────────
   stage(TracePipelineStage::COMPILE);
-  CompiledTarget target = prepare_target(cfg.source_path);
+  const CompiledTarget target = prepare_target(cfg.source_path);
   if (!target.success) {
     out.failure = TracePipelineResult::Failure::COMPILE;
     out.error_message = target.error_message;
@@ -106,7 +105,6 @@ TracePipelineResult run_trace_pipeline(
   rcfg.mid_run_overrides = cfg.mid_run_overrides;
   rcfg.graph = &out.program_graph;
   RuntimeResult res = runtime_analyze_dap(target.binary_path, cfg.source_path, rcfg);
-  target.cleanup();
   if (!res.success) {
     out.failure = TracePipelineResult::Failure::TRACE;
     out.error_message = res.error_message;
@@ -146,6 +144,5 @@ TracePipelineResult run_answer(
   cfg.entry_function = h.function_name;
   TracePipelineResult out = run_trace_pipeline(cfg, on_stage);
   crix::read_text_file(h.source_path, out.harness);
-  crix::remove_temp_file(h.source_path);
   return out;
 }

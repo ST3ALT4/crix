@@ -1,6 +1,8 @@
 #ifndef CRIX_PIPE_STREAM_H
 #define CRIX_PIPE_STREAM_H
 
+#include "common/unique_fd.h"
+
 #include <dap/io.h>
 
 #include <atomic>
@@ -13,8 +15,7 @@
 // and the descriptors are closed with the object.
 class PipeStream : public dap::ReaderWriter {
 public:
-  PipeStream(int read_fd, int write_fd);   // owns both
-  ~PipeStream() override;
+  PipeStream(crix::UniqueFd read_end, crix::UniqueFd write_end);
   PipeStream(const PipeStream &) = delete;
   PipeStream &operator=(const PipeStream &) = delete;
 
@@ -24,7 +25,7 @@ public:
   bool write(const void *buffer, size_t n) override;
 
 private:
-  const int m_read_fd, m_write_fd;
+  const crix::UniqueFd m_read_end, m_write_end;
   std::atomic<bool> m_closed{false};
   std::mutex m_reading, m_writing;
   char m_buffer[65536];   // cppdap asks for a few bytes at a time

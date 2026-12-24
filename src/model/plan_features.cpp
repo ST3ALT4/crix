@@ -280,9 +280,107 @@ struct Nodes {
   std::unordered_set<std::string> held, inside;
 };
 
-}  // namespace
-
+// Debugger internals shown as variables ("(Return Value)"): never planned.
 bool is_pseudo_variable(const std::string &name) { return name.empty() || name[0] == '('; }
+
+// Steps of each function, in order of first appearance.
+struct FunctionSteps {
+  std::string function;
+  std::vector<size_t> steps;
+};
+
+std::vector<FunctionSteps> steps_by_function(const ExecutionTrace &trace) {
+  std::vector<FunctionSteps> out;
+  std::map<std::string, size_t> at;
+  for (size_t si = 0; si < trace.steps.size(); ++si) {
+    if (trace.steps[si].variables.empty()) continue;
+    const std::string fn = facts::base_function_name(trace.steps[si].function_name);
+    const auto [it, added] = at.insert({fn, out.size()});
+    if (added) out.push_back({fn, {}});
+    out[it->second].steps.push_back(si);
+  }
+  return out;
+}
+
+// Addresses inside a value's structure, not its own.
+void collect_inside(const RuntimeValue &rv, std::unordered_set<std::string> &out) {
+  for (const auto &e : rv.elements) collect_addresses(e, out);
+  for (const auto &f : rv.fields) collect_addresses(f.second, out);
+}
+
+std::map<VarKey, Nodes> collect_nodes(const ExecutionTrace &trace) {
+  std::map<VarKey, Nodes> nodes;
+  for (const StepRecord &step : trace.steps)
+    for (const auto &[name, rv] : step.variables) {
+      Nodes &n = nodes[{declaring_function(step, name), name}];
+      const std::string a = address_of(rv);
+      if (!a.empty()) n.held.insert(a);
+      collect_inside(rv, n.inside);
+    }
+  return nodes;
+}
+
+// The variables a function's steps show: its own first, then its callers', by
+// first appearance, at most MAX_VARS.
+std::vector<VarKey> function_variables(const ExecutionTrace &trace, const FunctionSteps &fs) {
+  std::vector<VarKey> own, context;
+  std::unordered_set<std::string> have;
+  for (size_t si : fs.steps)
+    for (const auto &v : trace.steps[si].variables) {
+      if (is_pseudo_variable(v.first) || !have.insert(v.first).second) continue;
+      const std::string decl = declaring_function(trace.steps[si], v.first);
+      (decl == fs.function ? own : context).push_back({decl, v.first});
+    }
+  own.insert(own.end(), context.begin(), context.end());
+  if (own.size() > static_cast<size_t>(MAX_VARS)) own.resize(MAX_VARS);
+  return own;
+}
+
+using Shown = std::vector<std::pair<int, const RuntimeValue *>>;   // input row, value
+
+// POINTS_INTO: a pointer / object that is one of the nodes inside another variable's structure.
+void add_points_into(const Shown &shown, std::set<std::array<int, 3>> &rels) {
+  for (const auto &[b, vb] : shown) {
+    std::unordered_set<std::string> inside;
+    collect_inside(*vb, inside);
+    if (inside.empty()) continue;
+    const std::string self = address_of(*vb);
+    for (const auto &[a, va] : shown) {
+      const std::string addr = address_of(*va);
+      if (a != b && !addr.empty() && addr != self && inside.count(addr)) rels.insert({REL_POINTS_INTO, a, b});
+    }
+  }
+}
+
+// NODE_OF: the share of the nodes `a` held that `b` held or had inside, over the whole trace.
+void add_node_of(const std::vector<VarKey> &vars, std::map<VarKey, Nodes> &nodes, FunctionInput &in) {
+  for (size_t a = 0; a < vars.size(); ++a) {
+    const Nodes &na = nodes[vars[a]];
+    if (na.held.empty()) continue;
+    for (size_t b = 0; b < vars.size(); ++b) {
+      if (a == b) continue;
+      const Nodes &nb = nodes[vars[b]];
+      int n = 0;
+      for (const auto &x : na.held) n += nb.inside.count(x) || nb.held.count(x) ? 1 : 0;
+      if (n)
+        in.rels.push_back({REL_NODE_OF, static_cast<int32_t>(a), static_cast<int32_t>(b),
+                           static_cast<float>(n) / static_cast<float>(na.held.size())});
+    }
+  }
+}
+
+// TYPE_LEN lexemes of a type, padded.
+void add_type(const std::string &type, std::vector<int32_t> &out) {
+  int n = 0;
+  for (const std::string &l : lex_type(type)) {
+    if (n == TYPE_LEN) break;
+    out.push_back(lexeme_id(l));
+    ++n;
+  }
+  for (; n < TYPE_LEN; ++n) out.push_back(LEX_PAD);
+}
+
+}  // namespace
 
 std::vector<int> run_snapshots(int S) {
   std::vector<int> out;
@@ -293,50 +391,23 @@ std::vector<int> run_snapshots(int S) {
 
 std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace,
                                            const std::vector<facts::StepFacts> &step_facts) {
-  std::vector<std::string> order;
-  std::map<std::string, std::vector<size_t>> steps_of;
-  std::map<VarKey, Nodes> nodes;
-  for (size_t si = 0; si < trace.steps.size(); ++si) {
-    const StepRecord &step = trace.steps[si];
-    if (step.variables.empty()) continue;
-    const std::string fn = facts::base_function_name(step.function_name);
-    if (!steps_of.count(fn)) order.push_back(fn);
-    steps_of[fn].push_back(si);
-    for (const auto &[name, rv] : step.variables) {
-      Nodes &n = nodes[{declaring_function(step, name), name}];
-      const std::string a = address_of(rv);
-      if (!a.empty()) n.held.insert(a);
-      for (const auto &e : rv.elements) collect_addresses(e, n.inside);
-      for (const auto &f : rv.fields) collect_addresses(f.second, n.inside);
-    }
-  }
-
+  std::map<VarKey, Nodes> nodes = collect_nodes(trace);
   std::vector<FunctionInput> out;
-  for (const std::string &fn : order) {
+  for (const FunctionSteps &fs : steps_by_function(trace)) {
     FunctionInput in;
-    in.function = fn;
+    in.function = fs.function;
 
-    // Variables: the function's own first, then its callers', by first appearance.
-    std::vector<std::pair<std::string, std::string>> own, context;   // name, declaring function
-    std::unordered_set<std::string> have;
-    for (size_t si : steps_of[fn])
-      for (const auto &v : trace.steps[si].variables) {
-        if (is_pseudo_variable(v.first) || !have.insert(v.first).second) continue;
-        const std::string decl = declaring_function(trace.steps[si], v.first);
-        (decl == fn ? own : context).push_back({v.first, decl});
-      }
-    std::vector<std::pair<std::string, std::string>> vars = own;
-    vars.insert(vars.end(), context.begin(), context.end());
-    if (vars.size() > static_cast<size_t>(MAX_VARS)) vars.resize(MAX_VARS);
+    const std::vector<VarKey> vars = function_variables(trace, fs);
     const size_t V = vars.size();
     if (V == 0) continue;
     in.V = static_cast<int>(V);
     std::unordered_map<std::string, int> index;
     for (size_t i = 0; i < V; ++i) {
-      in.names.push_back(vars[i].first);
-      in.var_function.push_back(vars[i].second);
-      in.var_own.push_back(vars[i].second == fn ? 1 : 0);
-      index[vars[i].first] = static_cast<int>(i);
+      const auto &[declared_in, name] = vars[i];
+      in.names.push_back(name);
+      in.var_function.push_back(declared_in);
+      in.var_own.push_back(declared_in == fs.function ? 1 : 0);
+      index[name] = static_cast<int>(i);
     }
     in.var_flags.assign(V, 0);
     std::vector<std::string> types(V);
@@ -345,7 +416,7 @@ std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace,
     std::set<std::vector<int32_t>> known;
     std::map<std::array<int, 3>, int> held;                   // (relation, from, to) -> steps
     std::map<std::pair<int, int>, int> together;
-    for (size_t si : steps_of[fn]) {
+    for (size_t si : fs.steps) {
       const StepRecord &step = trace.steps[si];
       const facts::StepFacts *facts = si < step_facts.size() ? &step_facts[si] : nullptr;
       std::unordered_set<std::string> changed(step.delta.modified_vars.begin(), step.delta.modified_vars.end());
@@ -354,7 +425,7 @@ std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace,
 
       std::vector<int32_t> cat(V * NUM_CAT, 0), vis(V, 0);
       std::vector<int> at(step.variables.size(), -1);         // step variable -> input row
-      std::vector<std::pair<int, const RuntimeValue *>> shown;
+      Shown shown;
       for (size_t vi = 0; vi < step.variables.size(); ++vi) {
         const auto &[name, rv] = step.variables[vi];
         auto it = index.find(name);
@@ -386,47 +457,14 @@ std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace,
           if (ra < at.size() && rb < at.size() && at[ra] >= 0 && at[rb] >= 0 && at[ra] != at[rb])
             now.insert({r[0], at[ra], at[rb]});
         }
-      // POINTS_INTO: a pointer / object that is one of the nodes inside another variable's structure.
-      for (const auto &[b, vb] : shown) {
-        std::unordered_set<std::string> inside;
-        for (const auto &e : vb->elements) collect_addresses(e, inside);
-        for (const auto &fl : vb->fields) collect_addresses(fl.second, inside);
-        if (inside.empty()) continue;
-        const std::string self = address_of(*vb);
-        for (const auto &[a, va] : shown) {
-          const std::string addr = address_of(*va);
-          if (a != b && !addr.empty() && addr != self && inside.count(addr)) now.insert({REL_POINTS_INTO, a, b});
-        }
-      }
+      add_points_into(shown, now);
       for (const auto &r : now) ++held[r];
     }
 
     for (const auto &[r, n] : held)
       in.rels.push_back({r[0], r[1], r[2], static_cast<float>(n) / static_cast<float>(std::max(1, together[{r[1], r[2]}]))});
-    for (size_t a = 0; a < V; ++a) {
-      const Nodes &na = nodes[{vars[a].second, vars[a].first}];
-      if (na.held.empty()) continue;
-      for (size_t b = 0; b < V; ++b) {
-        if (a == b) continue;
-        const Nodes &nb = nodes[{vars[b].second, vars[b].first}];
-        if (nb.inside.empty() && nb.held.empty()) continue;
-        int n = 0;
-        for (const auto &x : na.held) n += nb.inside.count(x) || nb.held.count(x) ? 1 : 0;
-        if (n)
-          in.rels.push_back({REL_NODE_OF, static_cast<int32_t>(a), static_cast<int32_t>(b),
-                             static_cast<float>(n) / static_cast<float>(na.held.size())});
-      }
-    }
-
-    for (const std::string &t : types) {
-      int n = 0;
-      for (const std::string &l : lex_type(t)) {
-        if (n == TYPE_LEN) break;
-        in.var_type.push_back(lexeme_id(l));
-        ++n;
-      }
-      for (; n < TYPE_LEN; ++n) in.var_type.push_back(LEX_PAD);
-    }
+    add_node_of(vars, nodes, in);
+    for (const std::string &type : types) add_type(type, in.var_type);
 
     const size_t total = cats.size(), keep = std::min(total, static_cast<size_t>(MAX_SNAPSHOTS));
     in.S = static_cast<int>(keep);

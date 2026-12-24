@@ -1,5 +1,7 @@
 #include "server/server.h"
+#include "common/scoped_signals.h"
 #include "common/subprocess.h"
+#include "common/unique_fd.h"
 #include "common/value_utils.h"
 #include "server/engine.h"
 
@@ -26,7 +28,7 @@ constexpr size_t MAX_REQUEST = 1 << 20;
 volatile sig_atomic_t g_stop = 0;
 
 struct Client {
-  int fd = -1;
+  crix::UniqueFd fd;
   std::string in, out;
   bool page = false;          // an open event stream
   bool close_after = false;   // once `out` is sent
@@ -86,10 +88,13 @@ void open_in_browser(const std::string &url) {
 class Server {
 public:
   explicit Server(const ServerConfig &cfg) : m_cfg(cfg) {}
+  ~Server() { stop_engine(); }
+  Server(const Server &) = delete;
+  Server &operator=(const Server &) = delete;
 
   int run() {
     signal(SIGPIPE, SIG_IGN);
-    for (int s : {SIGINT, SIGTERM, SIGHUP}) signal(s, [](int) { g_stop = 1; });   // stop the engine first
+    const crix::ScopedSignals stopping({SIGINT, SIGTERM, SIGHUP}, [](int) { g_stop = 1; });   // stop the engine first
     m_html = load_page();
     if (m_html.empty()) {
       std::cerr << "Error: the web page is not built. Install bun and rebuild, or run: cd ui && bun install && bun build.ts\n";
@@ -115,19 +120,20 @@ public:
       start(m_cfg.first_run);
     }
     while (!g_stop && step()) {}
-    stop_engine();
+    stop_engine();   // while a signal still only asks for it
     return EXIT_SUCCESS;
   }
 
 private:
   bool listen_local() {
-    m_listen = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    m_listen.reset(socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+    const int fd = m_listen.get();
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t len = sizeof a;
-    if (m_listen < 0 || bind(m_listen, reinterpret_cast<sockaddr *>(&a), len) != 0 || listen(m_listen, 16) != 0 ||
-        getsockname(m_listen, reinterpret_cast<sockaddr *>(&a), &len) != 0)
+    if (fd < 0 || bind(fd, reinterpret_cast<sockaddr *>(&a), len) != 0 || listen(fd, 16) != 0 ||
+        getsockname(fd, reinterpret_cast<sockaddr *>(&a), &len) != 0)
       return false;
     m_host = "127.0.0.1:" + std::to_string(ntohs(a.sin_port));
     return true;
@@ -135,11 +141,11 @@ private:
 
   // One round of the event loop. False when the editor has gone.
   bool step() {
-    std::vector<pollfd> fds = {{m_listen, POLLIN, 0},
+    std::vector<pollfd> fds = {{m_listen.get(), POLLIN, 0},
                                {m_cfg.editor ? STDIN_FILENO : -1, POLLIN, 0},
-                               {m_engine.stdout_fd, POLLIN, 0}};
+                               {m_engine.stdout_fd(), POLLIN, 0}};
     for (const Client &c : m_clients)
-      fds.push_back({c.fd, static_cast<short>(c.out.empty() ? POLLIN : POLLIN | POLLOUT), 0});
+      fds.push_back({c.fd.get(), static_cast<short>(c.out.empty() ? POLLIN : POLLIN | POLLOUT), 0});
     // The timeout covers a signal that arrives just before poll().
     const int ready = poll(fds.data(), fds.size(), 1000);
     if (ready <= 0) return ready == 0 || errno == EINTR;
@@ -148,30 +154,25 @@ private:
     for (Client &c : m_clients) {
       const short got = fds[i++].revents;
       if (got & (POLLIN | POLLHUP | POLLERR)) read_client(c);
-      if (c.fd >= 0 && !c.out.empty()) write_client(c);
+      if (c.fd && !c.out.empty()) write_client(c);
     }
-    m_clients.remove_if([](const Client &c) { return c.fd < 0; });
+    m_clients.remove_if([](const Client &c) { return !c.fd; });
 
     if (fds[2].revents) read_engine();
     if (fds[0].revents & POLLIN) {
       Client c;
-      c.fd = accept4(m_listen, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
-      if (c.fd >= 0) m_clients.push_back(std::move(c));
+      c.fd.reset(accept4(m_listen.get(), nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK));
+      if (c.fd) m_clients.push_back(std::move(c));
     }
     if (fds[1].revents) return read_editor();
     return true;
   }
 
-  static void drop(Client &c) {
-    close(c.fd);
-    c.fd = -1;
-  }
-
   void read_client(Client &c) {
     char chunk[16384];
-    const ssize_t n = read(c.fd, chunk, sizeof chunk);
+    const ssize_t n = read(c.fd.get(), chunk, sizeof chunk);
     if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
-    if (n <= 0) return drop(c);
+    if (n <= 0) return c.fd.reset();
     if (c.page || c.close_after) return;   // nothing more is expected
     c.in.append(chunk, static_cast<size_t>(n));
     HttpRequest r;
@@ -185,10 +186,10 @@ private:
   }
 
   static void write_client(Client &c) {
-    const ssize_t n = write(c.fd, c.out.data(), c.out.size());
-    if (n < 0 && errno != EAGAIN && errno != EINTR) return drop(c);
+    const ssize_t n = write(c.fd.get(), c.out.data(), c.out.size());
+    if (n < 0 && errno != EAGAIN && errno != EINTR) return c.fd.reset();
     if (n > 0) c.out.erase(0, static_cast<size_t>(n));
-    if (c.out.empty() && c.close_after) drop(c);
+    if (c.out.empty() && c.close_after) c.fd.reset();
   }
 
   void answer(Client &c, const HttpRequest &r) {
@@ -226,7 +227,7 @@ private:
     m_last = line;
     m_last_step.clear();
     for (Client &c : m_clients)
-      if (c.page && c.fd >= 0) push(c, line);
+      if (c.page && c.fd) push(c, line);
   }
 
   void to_editor(const std::string &line) {
@@ -269,12 +270,12 @@ private:
     } else if (m["type"] == "move") {
       const std::string move = json_line(m);   // not part of the state a new page gets
       for (Client &c : m_clients)
-        if (c.page && c.fd >= 0) push(c, move);
+        if (c.page && c.fd) push(c, move);
     } else if (m["type"] == "show") {
       Json::Value out;
       out["type"] = "pages";
       int n = 0;
-      for (const Client &c : m_clients) n += c.page && c.fd >= 0;
+      for (const Client &c : m_clients) n += c.page && c.fd;
       out["open"] = n;
       to_editor(json_line(out));
     }
@@ -300,12 +301,12 @@ private:
     if (!m_engine.ok()) {
       std::vector<std::string> argv = {exe_path()};
       argv.insert(argv.end(), m_cfg.engine_args.begin(), m_cfg.engine_args.end());
-      m_engine = crix::spawn_piped(argv);
+      m_engine = crix::Subprocess::spawn(argv);
     }
     const std::string line = run + "\n";
     size_t at = 0;
     while (m_engine.ok() && at < line.size()) {
-      const ssize_t n = write(m_engine.stdin_fd, line.data() + at, line.size() - at);
+      const ssize_t n = write(m_engine.stdin_fd(), line.data() + at, line.size() - at);
       if (n < 0 && errno == EINTR) continue;
       if (n <= 0) break;
       at += static_cast<size_t>(n);
@@ -322,7 +323,7 @@ private:
 
   void read_engine() {
     char chunk[65536];
-    const ssize_t n = read(m_engine.stdout_fd, chunk, sizeof chunk);
+    const ssize_t n = read(m_engine.stdout_fd(), chunk, sizeof chunk);
     if (n < 0 && errno == EINTR) return;
     if (n <= 0) return engine_died();
     size_t from = m_engine_in.size();   // a result is megabytes: look for the newline in what is new
@@ -355,26 +356,16 @@ private:
   }
 
   void stop_engine() {
-    if (m_engine.ok()) {
-      kill(m_engine.pid, SIGTERM);   // it removes its temporary files
-      for (int i = 0; i < 50; ++i) {
-        if (waitpid(m_engine.pid, nullptr, WNOHANG) != 0) {
-          m_engine.pid = -1;
-          break;
-        }
-        usleep(5000);
-      }
-      crix::kill_and_reap(m_engine);
-    }
+    m_engine.terminate(std::chrono::milliseconds(250));   // it removes its temporary files
     m_engine_in.clear();
     m_busy = false;
   }
 
   const ServerConfig &m_cfg;
   std::string m_html, m_token, m_host;
-  int m_listen = -1;
+  crix::UniqueFd m_listen;
   std::list<Client> m_clients;
-  crix::PipedChild m_engine;
+  crix::Subprocess m_engine;
   Json::Value m_run;   // the last `run` from the editor or the command line
   bool m_busy = false;
   std::string m_engine_in, m_editor_in;

@@ -1,8 +1,12 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
+#include "common/scoped_signals.h"
+#include "common/subprocess.h"
+#include "common/temp_files.h"
 #include "common/value_utils.h"
 #include "report/report.h"
 #include "runtime/trace_pipeline.h"
@@ -168,8 +172,15 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
   return -1;
 }
 
+void on_stop(int signal) {
+  crix::kill_all_groups();   // they write there
+  crix::remove_all_temp_files();
+  _exit(128 + signal);
+}
+
 // Trace the answer and print a summary (table or JSON), without the page.
 int run_headless(const CliOptions& opts) {
+  const crix::ScopedSignals stopping({SIGINT, SIGTERM, SIGHUP}, on_stop);
   PlanModel model;
   std::string err;
   if (!model.load(opts.model_dir, err)) {

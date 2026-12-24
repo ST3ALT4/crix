@@ -64,9 +64,16 @@ add_library(crix_core STATIC
     src/model/plan_features.cpp
     src/model/plan_model.cpp
     src/runtime/dap_types.cpp
+    src/runtime/debug_adapter.cpp
+    src/runtime/debug_session.cpp
+    src/runtime/live_locals.cpp
+    src/runtime/mid_run_edit.cpp
     src/runtime/pipe_stream.cpp
     src/runtime/runtime_analyze.cpp
+    src/runtime/value_reader.cpp
     src/runtime/complexity_estimator.cpp
+    src/runtime/harness_code.cpp
+    src/runtime/harness_emit.cpp
     src/runtime/harness_generator.cpp
     src/runtime/trace_pipeline.cpp
     src/report/report.cpp

@@ -77,7 +77,7 @@ bool LspClient::start(const std::string &server_cmd, const std::string &cwd) {
   std::istringstream ss(server_cmd);
   for (std::string tok; ss >> tok;) argv.push_back(tok);
   if (argv.empty()) return false;
-  child_ = spawn_piped(argv, /*silence_stderr=*/true, cwd);
+  child_ = Subprocess::spawn(argv, /*silence_stderr=*/true, cwd);
   return child_.ok();
 }
 
@@ -88,7 +88,7 @@ int LspClient::send(const std::string &method, const Json::Value &params) {
   msg["id"] = next_id_;
   msg["method"] = method;
   msg["params"] = params;
-  if (!write_message(child_.stdin_fd, msg)) return -1;
+  if (!write_message(child_.stdin_fd(), msg)) return -1;
   return next_id_++;
 }
 
@@ -98,11 +98,11 @@ void LspClient::notify(const std::string &method, const Json::Value &params) {
   msg["jsonrpc"] = "2.0";
   msg["method"] = method;
   msg["params"] = params;
-  write_message(child_.stdin_fd, msg);
+  write_message(child_.stdin_fd(), msg);
 }
 
 bool LspClient::read_message(Json::Value &msg, int timeout_ms) {
-  const int fd = child_.stdout_fd;
+  const int fd = child_.stdout_fd();
   int content_length = -1;
   while (true) {  // headers up to the blank line
     std::string line;
@@ -145,7 +145,7 @@ void LspClient::handle(const Json::Value &msg) {
     } else {
       reply["result"] = Json::nullValue;
     }
-    write_message(child_.stdin_fd, reply);
+    write_message(child_.stdin_fd(), reply);
   } else if (notification_pred_ && notification_pred_(msg)) {
     notification_hit_ = true;
   }
@@ -185,7 +185,7 @@ void LspClient::stop() {
   if (!child_.ok()) return;
   send("shutdown", Json::nullValue);
   notify("exit", Json::nullValue);
-  kill_and_reap(child_);
+  child_.kill();
   responses_.clear();
 }
 

@@ -50,13 +50,9 @@ int check_case(const Case &c) {
   spec.language = c.lang;
   spec.function_body = c.code;
   spec.inputs = parse_example_inputs(c.inputs);
-  GeneratedHarness h = generate_harness(spec);
+  const GeneratedHarness h = generate_harness(spec);
   if (!h.success) std::cerr << "  " << c.expect_fn << ": " << h.error << "\n";
   CHECK(h.success);
-  struct Cleanup {
-    const std::string &path;
-    ~Cleanup() { crix::remove_temp_file(path); }
-  } cleanup{h.source_path};
   CHECK(h.function_name == c.expect_fn);
 
   int status = 0;

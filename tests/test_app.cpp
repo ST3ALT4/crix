@@ -2,6 +2,8 @@
 // the web page drive it. Needs the installed model; skipped without a debugger.
 #include "check.h"
 #include "common/subprocess.h"
+#include "common/temp_files.h"
+#include "common/unique_fd.h"
 #include "common/value_utils.h"
 #include "server/engine.h"
 
@@ -12,6 +14,7 @@
 #include <functional>
 #include <future>
 #include <netinet/in.h>
+#include <optional>
 #include <poll.h>
 #include <set>
 #include <signal.h>
@@ -29,15 +32,12 @@ class Crix {
 public:
   explicit Crix(std::vector<std::string> args) {
     args.insert(args.begin(), crix::exe_dir() + "/crix");
-    m_child = crix::spawn_piped(args, true);
+    m_child = crix::Subprocess::spawn(args, true);
   }
-  ~Crix() { crix::kill_and_reap(m_child); }
-  Crix(const Crix &) = delete;
-  Crix &operator=(const Crix &) = delete;
 
   void send(const std::string &line) {
     const std::string text = line + "\n";
-    if (write(m_child.stdin_fd, text.data(), text.size()) != static_cast<ssize_t>(text.size())) std::cerr << "  crix does not listen\n";
+    if (write(m_child.stdin_fd(), text.data(), text.size()) != static_cast<ssize_t>(text.size())) std::cerr << "  crix does not listen\n";
   }
   void send(const char *line) { send(std::string(line)); }
   void send(const Json::Value &m) { send(json_line(m)); }
@@ -53,34 +53,27 @@ public:
         if (!ok) return Json::Value();   // only messages may be printed
         if (types.count(m["type"].asString())) return m;
       }
-      pollfd p = {m_child.stdout_fd, POLLIN, 0};
+      pollfd p = {m_child.stdout_fd(), POLLIN, 0};
       const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
       if (left <= 0 || poll(&p, 1, static_cast<int>(left)) <= 0) return Json::Value();
       char buf[65536];
-      const ssize_t n = read(m_child.stdout_fd, buf, sizeof buf);
+      const ssize_t n = read(m_child.stdout_fd(), buf, sizeof buf);
       if (n <= 0) return Json::Value();
       m_in.append(buf, static_cast<size_t>(n));
     }
   }
 
-  void hang_up() {
-    close(m_child.stdin_fd);
-    m_child.stdin_fd = -1;
-  }
+  void hang_up() { m_child.close_stdin(); }
+  void signal(int s) { kill(m_child.pid(), s); }
   // The exit status, -1 if it is still there after a while.
-  int wait() {
-    for (int i = 0; i < 200; ++i, usleep(50000)) {
-      int status = 0;
-      if (waitpid(m_child.pid, &status, WNOHANG) == m_child.pid) {
-        m_child.pid = -1;
-        return WIFEXITED(status) ? WEXITSTATUS(status) : 256;
-      }
-    }
-    return -1;
+  int wait(std::chrono::milliseconds time = std::chrono::seconds(10)) {
+    const std::optional<int> status = m_child.wait_for_exit(time);
+    if (!status) return -1;
+    return WIFEXITED(*status) ? WEXITSTATUS(*status) : 256;
   }
 
 private:
-  crix::PipedChild m_child;
+  crix::Subprocess m_child;
   std::string m_in;
 };
 
@@ -229,16 +222,13 @@ int test_python_runs() {
 // (for /events) until `until` is in it.
 struct Http {
   int port = 0;
-  int open_socket() const {
-    const int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  crix::UniqueFd open_socket() const {
+    crix::UniqueFd fd(socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     a.sin_port = htons(static_cast<uint16_t>(port));
-    if (connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) != 0) {
-      close(fd);
-      return -1;
-    }
+    if (connect(fd.get(), reinterpret_cast<sockaddr *>(&a), sizeof a) != 0) fd.reset();
     return fd;
   }
   static std::string read_until(int fd, const std::string &until, int seconds) {
@@ -256,15 +246,13 @@ struct Http {
     return out;
   }
   std::string ask(const std::string &request) const {
-    const int fd = open_socket();
-    if (fd < 0) return "";
+    const crix::UniqueFd fd = open_socket();
+    if (!fd) return "";
     for (size_t i = 0; i < request.size(); i += 40) {   // in pieces, as a slow client would
-      if (write(fd, request.data() + i, std::min<size_t>(40, request.size() - i)) < 0) break;
+      if (write(fd.get(), request.data() + i, std::min<size_t>(40, request.size() - i)) < 0) break;
       usleep(1000);
     }
-    const std::string out = read_until(fd, "", 10);
-    close(fd);
-    return out;
+    return read_until(fd.get(), "", 10);
   }
 };
 
@@ -292,25 +280,25 @@ int test_server() {
   CHECK(is(get("/../etc/passwd?token=" + token, host), "404") && is(http.ask("\r\n\r\n"), "400"));
   CHECK(is(post("{}", token), "200") && is(post("{}", "wrong"), "403") && is(post("[", token), "400") && is(post("", token), "400"));
   CHECK(is(http.ask("POST /message?token=" + token + " HTTP/1.1\r\nHost: " + host + "\r\nContent-Length: 2\r\n\r\n{}"), "403"));
-  const int dropped = http.open_socket();   // a client that leaves in the middle
-  CHECK(dropped >= 0 && write(dropped, "GET /", 5) == 5);
-  close(dropped);
+  crix::UniqueFd dropped = http.open_socket();   // a client that leaves in the middle
+  CHECK(dropped && write(dropped.get(), "GET /", 5) == 5);
+  dropped.reset();
 
   Json::Value show;
   show["type"] = "show";
   c.send(show);
   CHECK(c.next({"pages"}, 10)["open"].asInt() == 0);
-  const int page = http.open_socket();
+  crix::UniqueFd page = http.open_socket();
   const std::string events = "GET /events?token=" + token + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n";
-  CHECK(page >= 0 && write(page, events.data(), events.size()) > 0);
-  CHECK(Http::read_until(page, "\"hello\"", 10).find("\"editor\":true") != std::string::npos);
+  CHECK(page && write(page.get(), events.data(), events.size()) > 0);
+  CHECK(Http::read_until(page.get(), "\"hello\"", 10).find("\"editor\":true") != std::string::npos);
   c.send(show);
   CHECK(c.next({"pages"}, 10)["open"].asInt() == 1);
   // Page to editor and back.
   CHECK(is(post("{\"type\":\"step\",\"step\":3,\"line\":2,\"text\":\"é\"}", token), "200"));
   CHECK(c.next({"step"}, 10)["text"] == "é");
   c.send(std::string("{\"type\":\"move\",\"by\":-1}"));
-  CHECK(Http::read_until(page, "\"move\"", 10).find("-1") != std::string::npos);
+  CHECK(Http::read_until(page.get(), "\"move\"", 10).find("-1") != std::string::npos);
   CHECK(is(post("{\"type\":\"rerun\",\"input\":\"n = 1\"}", token), "200"));   // nothing ran yet: ignored
   CHECK(is(post("{\"type\":\"cancel\"}", token), "200"));
 
@@ -325,18 +313,49 @@ int test_server() {
   c.send(run_of("c", "int f(int n) {\n    int a = n * 2;\n    return a;\n}", "n = 4"));
   Json::Value r = c.next(END);
   if (r["type"] != "result" || r["answer"] != "8") return fails(r);
-  CHECK(Http::read_until(page, "\"answer\":\"8\"", 20).find("\"answer\":\"8\"") != std::string::npos);
+  CHECK(Http::read_until(page.get(), "\"answer\":\"8\"", 20).find("\"answer\":\"8\"") != std::string::npos);
   CHECK(is(post("{\"type\":\"rerun\",\"input\":\"n = -5\",\"code\":\"int f(int n) { return 666; }\"}", token), "200"));
   r = c.next(END);
   if (r["answer"] != "-10") return fails(r);   // the page cannot send code
-  close(page);
+  page.reset();
   // A page that opens late gets the last result.
-  const int late = http.open_socket();
-  CHECK(late >= 0 && write(late, events.data(), events.size()) > 0);
-  CHECK(Http::read_until(late, "\"answer\":\"-10\"", 20).find("\"answer\":\"-10\"") != std::string::npos);
-  close(late);
+  crix::UniqueFd late = http.open_socket();
+  CHECK(late && write(late.get(), events.data(), events.size()) > 0);
+  CHECK(Http::read_until(late.get(), "\"answer\":\"-10\"", 20).find("\"answer\":\"-10\"") != std::string::npos);
+  late.reset();
   c.hang_up();   // the editor leaves: so does crix
   CHECK(c.wait() == 0);
+  return 0;
+}
+
+// Stopped while it writes the harness, asks the language server, compiles or
+// traces: nothing may stay in /tmp (checked at the end, for all of these).
+int test_stopped() {
+  struct Case { const char *tool, *language, *code; };
+  const Case cases[] = {
+      {"lldb-dap", "c", "int f(int n) {\n    while (1)\n        n ^= 1;\n    return n;\n}"},
+      {"rustc", "rust", "impl Solution {\n    pub fn f(n: i32) -> i32 {\n        let mut a = n;\n        loop { a ^= 1; }\n    }\n}"},
+      {"debugpy", "python", "def f(n):\n    while True:\n        n ^= 1\n"}};
+  const bool python = std::filesystem::exists(crix::exe_dir() + "/../.venv/bin/python");
+  for (const Case &k : cases) {
+    if (k.tool == std::string("debugpy") ? !python : !crix::program_exists(k.tool)) continue;
+    for (const char *stage : {"harness", "lsp", "compile", "trace"}) {
+      Crix c({"--stdio", "--max-steps=100000"});
+      c.send(run_of(k.language, k.code, "n = 1"));
+      for (Json::Value m; m["stage"] != stage;)
+        if (m = c.next({"stage", "error"}); m["type"] != "stage") return fails(m);
+      usleep(300000);
+      c.signal(SIGTERM);
+      CHECK(c.wait() == 0);
+    }
+  }
+  // Without the page too, where nobody else tidies up.
+  crix::TempFile answer = crix::TempFile::create("crix_test_", ".c");
+  std::ofstream(answer.path()) << "// input: n = 1\n" << cases[0].code << "\n";
+  Crix headless({"--headless", "--max-steps=100000", answer.path()});
+  CHECK(headless.wait(std::chrono::seconds(2)) == -1);
+  headless.signal(SIGINT);
+  CHECK(headless.wait() == 128 + SIGINT);
   return 0;
 }
 
@@ -344,7 +363,8 @@ std::set<std::string> temp_files() {
   std::set<std::string> out;
   for (const auto &e : std::filesystem::directory_iterator("/tmp")) {
     const std::string n = e.path().filename();
-    if (n.rfind("crix_arena_", 0) == 0 || n.rfind("crix_bin_", 0) == 0) out.insert(n);
+    for (const char *kind : {"crix_arena_", "crix_bin_", "crix_py_", "crix_lsp_"})
+      if (n.rfind(kind, 0) == 0) out.insert(n);
   }
   return out;
 }
@@ -359,7 +379,7 @@ int run_app_tests() {
   if (!python) std::cout << "  skipped Python: no .venv next to the build\n";
   const std::set<std::string> before = temp_files();
   std::vector<std::pair<const char *, int (*)()>> parts = {{"options", test_options}};
-  if (native) parts.insert(parts.end(), {{"messages", test_messages}, {"C runs", test_c_runs}, {"C++ runs", test_cpp_run}, {"server", test_server}});
+  if (native) parts.insert(parts.end(), {{"messages", test_messages}, {"C runs", test_c_runs}, {"C++ runs", test_cpp_run}, {"server", test_server}, {"stopped runs", test_stopped}});
   if (python) parts.push_back({"Python runs", test_python_runs});
   std::vector<std::future<int>> running;   // each waits for its own crix
   for (const auto &p : parts) running.push_back(std::async(std::launch::async, p.second));

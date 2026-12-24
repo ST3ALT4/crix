@@ -1,5 +1,8 @@
 #include "server/engine.h"
+#include "common/scoped_signals.h"
+#include "common/subprocess.h"
 #include "common/temp_files.h"
+#include "common/unique_fd.h"
 #include "common/value_utils.h"
 #include "visualizer/trace_visual_adapter.h"
 
@@ -19,6 +22,7 @@
 namespace {
 
 void on_terminate(int) {
+  crix::kill_all_groups();   // they write there
   crix::remove_all_temp_files();
   _exit(0);
 }
@@ -417,53 +421,90 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   return m;
 }
 
-int run_engine(const TracePipelineConfig &defaults, const std::string &model_dir) {
+namespace {
+
+// Answers `run` messages, one at a time.
+class Engine {
+public:
+  Engine(const TracePipelineConfig &defaults, const std::string &model_dir) : m_defaults(defaults) {
+    m_model.load(model_dir, m_model_error);
+  }
+
+  // Until stdin closes. False if messages cannot be received or sent.
+  bool serve() {
+    if (!take_over_stdio()) return false;
+    try {
+      std::string buf;
+      char chunk[65536];
+      for (;;) {
+        const ssize_t n = read(m_in.get(), chunk, sizeof chunk);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        buf.append(chunk, static_cast<size_t>(n));
+        size_t nl;
+        while ((nl = buf.find('\n')) != std::string::npos) {
+          const std::string line = buf.substr(0, nl);
+          buf.erase(0, nl + 1);
+          if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
+          Json::Value msg;
+          if (!parse_message(line, msg)) fail("message", "not a JSON message");
+          else if (msg["type"] == "run") run(msg);
+          else fail("message", "unknown message type");
+        }
+      }
+    } catch (const NobodyListens &) {
+      return false;
+    }
+    return true;
+  }
+
+private:
+  // Thrown out of a run, so that everything it holds is let go.
+  struct NobodyListens {};
+
   // Messages get their own descriptors: a compiler or language server that
   // reads stdin or prints to stdout must not disturb them.
-  const int in_fd = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 3);
-  const int out_fd = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3);
-  const int null_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
-  if (in_fd < 0 || out_fd < 0 || null_fd < 0) return EXIT_FAILURE;
-  dup2(null_fd, STDIN_FILENO);
-  dup2(STDERR_FILENO, STDOUT_FILENO);
-  for (int s : {SIGTERM, SIGINT, SIGHUP}) signal(s, on_terminate);
-  setenv("PYTHONDONTWRITEBYTECODE", "1", 1);   // no __pycache__ in the debugger's temporary folder
-  signal(SIGPIPE, SIG_IGN);
+  bool take_over_stdio() {
+    m_in.reset(fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 3));
+    m_out.reset(fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3));
+    const crix::UniqueFd nothing(open("/dev/null", O_RDONLY | O_CLOEXEC));
+    if (!m_in || !m_out || !nothing) return false;
+    dup2(nothing.get(), STDIN_FILENO);
+    dup2(STDERR_FILENO, STDOUT_FILENO);
+    return true;
+  }
 
-  auto send = [&](const Json::Value &v) {
+  void send(const Json::Value &v) {
     const std::string line = json_line(v) + "\n";
     for (size_t at = 0; at < line.size();) {
-      const ssize_t n = write(out_fd, line.data() + at, line.size() - at);
+      const ssize_t n = write(m_out.get(), line.data() + at, line.size() - at);
       if (n < 0 && errno == EINTR) continue;
-      if (n <= 0) std::exit(EXIT_FAILURE);   // nobody listens any more
+      if (n <= 0) throw NobodyListens();
       at += static_cast<size_t>(n);
     }
-  };
-  auto fail = [&](const char *stage, const std::string &text) {
+  }
+
+  void fail(const char *stage, const std::string &text) {
     Json::Value m;
     m["type"] = "error";
     m["stage"] = stage;
     m["message"] = text;
     send(m);
-  };
+  }
 
-  PlanModel model;
-  std::string model_error;
-  model.load(model_dir, model_error);
-
-  auto run = [&](const Json::Value &msg) {
+  void run(const Json::Value &msg) {
     HarnessSpec answer;
     std::string err;
     if (!answer_from_message(msg, answer, err)) return fail("input", err);
-    if (!model.loaded()) return fail("model", model_error);
+    if (!m_model.loaded()) return fail("model", m_model_error);
     auto on_stage = [&](TracePipelineStage s) {
       Json::Value m;
       m["type"] = "stage";
       m["stage"] = stage_name(s);
       send(m);
     };
-    TracePipelineConfig cfg = defaults;
-    cfg.model = &model;
+    TracePipelineConfig cfg = m_defaults;
+    cfg.model = &m_model;
     cfg.mid_run_overrides = edits_from_message(msg);
     const TracePipelineResult res = run_answer(answer, cfg, on_stage);
     const int offset = answer_line_offset(res.harness, answer.function_body);
@@ -479,25 +520,18 @@ int run_engine(const TracePipelineConfig &defaults, const std::string &model_dir
           }))
         m["edits"].append(edit_json({ov, false, "", ""}));
     send(m);
-  };
-
-  std::string buf;
-  char chunk[65536];
-  for (;;) {
-    const ssize_t n = read(in_fd, chunk, sizeof chunk);
-    if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) break;
-    buf.append(chunk, static_cast<size_t>(n));
-    size_t nl;
-    while ((nl = buf.find('\n')) != std::string::npos) {
-      const std::string line = buf.substr(0, nl);
-      buf.erase(0, nl + 1);
-      if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
-      Json::Value msg;
-      if (!parse_message(line, msg)) fail("message", "not a JSON message");
-      else if (msg["type"] == "run") run(msg);
-      else fail("message", "unknown message type");
-    }
   }
-  return EXIT_SUCCESS;
+
+  const TracePipelineConfig &m_defaults;
+  PlanModel m_model;
+  std::string m_model_error;
+  crix::UniqueFd m_in, m_out;
+};
+
+}  // namespace
+
+int run_engine(const TracePipelineConfig &defaults, const std::string &model_dir) {
+  const crix::ScopedSignals stopping({SIGTERM, SIGINT, SIGHUP}, on_terminate);
+  signal(SIGPIPE, SIG_IGN);
+  return Engine(defaults, model_dir).serve() ? EXIT_SUCCESS : EXIT_FAILURE;
 }

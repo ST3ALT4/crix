@@ -94,9 +94,6 @@ std::vector<FunctionInput> function_inputs(const ExecutionTrace &trace,
 // The snapshots the model reads: up to RUN_SNAPSHOTS of S, evenly spaced.
 std::vector<int> run_snapshots(int S);
 
-// Debugger internals shown as variables ("(Return Value)"): never planned.
-bool is_pseudo_variable(const std::string &name);
-
 std::string to_json(const FunctionInput &f);
 
 }  // namespace plan
