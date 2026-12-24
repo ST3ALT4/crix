@@ -2,11 +2,14 @@
 
 #include <fcntl.h>
 #ifdef __linux__
+#include <dirent.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #endif
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <signal.h>
 #include <sstream>
 #include <time.h>
@@ -29,6 +32,74 @@ void replace_group(pid_t from, pid_t to) {
     if (slot.compare_exchange_strong(expected, to)) return;
   }
 }
+
+#ifdef __linux__
+// The parent of a process, -1 if it is gone. For signal handlers too: no allocation.
+pid_t parent_of(const char *pid) {
+  char path[32] = "/proc/";
+  if (std::strlen(pid) > 12) return -1;
+  std::strcat(std::strcat(path, pid), "/stat");
+  const int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return -1;
+  char text[256];
+  const ssize_t n = read(fd, text, sizeof text - 1);
+  close(fd);
+  if (n <= 0) return -1;
+  text[n] = 0;
+  const char *at = std::strrchr(text, ')');   // "pid (name) state parent": the name may hold anything
+  if (!at || std::strlen(at) < 5) return -1;
+  pid_t parent = 0;
+  for (at += 4; *at >= '0' && *at <= '9'; ++at) parent = parent * 10 + (*at - '0');
+  return parent;
+}
+
+// The processes started below `root`, by /proc. Each is stopped as it is found,
+// so that it starts no more of them meanwhile.
+struct Descendants {
+  pid_t pids[256];
+  size_t count = 0;
+
+  explicit Descendants(pid_t root) {
+    const int proc = open("/proc", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (proc < 0) return;
+    for (size_t before = count + 1; before != count;) {   // until a pass finds nothing new
+      before = count;
+      lseek(proc, 0, SEEK_SET);
+      alignas(dirent64) char buf[4096];
+      for (long n; (n = syscall(SYS_getdents64, proc, buf, sizeof buf)) > 0;)   // readdir() allocates
+        for (long at = 0; at < n;) {
+          const auto *entry = reinterpret_cast<const dirent64 *>(buf + at);
+          at += entry->d_reclen;
+          if (entry->d_name[0] < '1' || entry->d_name[0] > '9') continue;
+          pid_t pid = 0;
+          for (const char *c = entry->d_name; *c; ++c) pid = pid * 10 + (*c - '0');
+          if (pid == root || has(pid)) continue;
+          const pid_t parent = parent_of(entry->d_name);
+          if ((parent != root && !has(parent)) || count == std::size(pids)) continue;
+          pids[count++] = pid;
+          ::kill(pid, SIGSTOP);
+        }
+    }
+    close(proc);
+  }
+
+  bool has(pid_t pid) const {
+    for (size_t i = 0; i < count; ++i)
+      if (pids[i] == pid) return true;
+    return false;
+  }
+  void kill() const {
+    for (size_t i = 0; i < count; ++i) ::kill(pids[i], SIGKILL);
+  }
+  // Once their parents are gone too. Those that are not ours go to init: a moment for each.
+  void reap() const {
+    const timespec moment = {0, 1000000};
+    for (size_t p = 0; p < count; ++p)
+      for (int i = 0; i < 100 && waitpid(pids[p], nullptr, WNOHANG) <= 0 && ::kill(pids[p], 0) == 0; ++i)
+        nanosleep(&moment, nullptr);
+  }
+};
+#endif
 
 // Both ends of a pipe, for this process only: another child that holds our end
 // open would keep the first one waiting.
@@ -175,11 +246,34 @@ void Subprocess::kill() {
   m_stdin.reset();
   m_stdout.reset();
   if (!ok()) return;
-  ::kill(m_group ? -m_pid : m_pid, SIGKILL);
+  kill_tree(m_pid);
+  if (m_group) ::kill(-m_pid, SIGKILL);
   wait();
 }
 
-void kill_all_groups() {
+void kill_tree(pid_t pid) {
+#ifdef __linux__
+  ::kill(pid, SIGSTOP);
+  const Descendants below(pid);
+  below.kill();
+  ::kill(pid, SIGKILL);
+  below.reap();
+#else
+  ::kill(pid, SIGKILL);
+#endif
+}
+
+void adopt_orphans() {
+#ifdef __linux__
+  prctl(PR_SET_CHILD_SUBREAPER, 1);
+#endif
+}
+
+void kill_all_children() {
+#ifdef __linux__
+  const Descendants below(getpid());
+  below.kill();
+#endif
   for (auto &slot : g_groups) {
     const pid_t leader = slot.load();
     if (leader <= 0) continue;
@@ -189,6 +283,9 @@ void kill_all_groups() {
     const timespec moment = {0, 1000000};
     for (int i = 0; i < 100 && ::kill(-leader, 0) == 0; ++i) nanosleep(&moment, nullptr);
   }
+#ifdef __linux__
+  below.reap();
+#endif
 }
 
 bool program_exists(const std::string &cmd) {

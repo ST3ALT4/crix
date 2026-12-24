@@ -165,7 +165,7 @@ void AdapterWatchdog::run() {
     long size = 0, resident = 0;
     if (f >> size >> resident && resident * page / (1024 * 1024) > m_limit_mb) {
       m_tripped = true;
-      kill(m_pid, SIGKILL);
+      crix::kill_tree(m_pid);
       m_dead = true;   // pending requests give up (await_response) and the step loop ends
       return;
     }

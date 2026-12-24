@@ -22,7 +22,7 @@
 namespace {
 
 void on_terminate(int) {
-  crix::kill_all_groups();   // they write there
+  crix::kill_all_children();   // they write there
   crix::remove_all_temp_files();
   _exit(0);
 }

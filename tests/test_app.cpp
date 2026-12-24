@@ -286,7 +286,7 @@ int test_server() {
 }
 
 // Stopped while it writes the harness, asks the language server, compiles or
-// traces: nothing may stay in /tmp (checked at the end, for all of these).
+// traces: nothing may stay in /tmp or keep running (checked at the end, for all of these).
 int test_stopped() {
   struct Case { const char *tool, *language, *code; };
   const Case cases[] = {
@@ -306,6 +306,19 @@ int test_stopped() {
       CHECK(c.wait() == 0);
     }
   }
+  // As the debugger starts the program: it did not hold it yet, and left it looping.
+  for (const Case &k : cases) {
+    if (k.language == std::string("rust") || (k.tool == std::string("debugpy") && !python)) continue;
+    for (const int ms : {50, 100, 150, 200, 250}) {
+      Crix c({"--stdio", "--max-steps=100000"});
+      c.send(run_of(k.language, k.code, "n = 1"));
+      for (Json::Value m; m["stage"] != "trace";)
+        if (m = c.next({"stage", "error"}); m["type"] != "stage") return fails(m);
+      usleep(ms * 1000);
+      c.signal(SIGHUP);
+      CHECK(c.wait() == 0);
+    }
+  }
   // Without the page too, where nobody else tidies up.
   crix::TempFile answer = crix::TempFile::create("crix_test_", ".c");
   std::ofstream(answer.path()) << "// input: n = 1\n" << cases[0].code << "\n";
@@ -313,6 +326,15 @@ int test_stopped() {
   CHECK(headless.wait(std::chrono::seconds(2)) == -1);
   headless.signal(SIGINT);
   CHECK(headless.wait() == 128 + SIGINT);
+  // The terminal closes: the debugger gets the signal too, and may end before crix looks for it.
+  if (python) {
+    crix::TempFile script = crix::TempFile::create("crix_test_", ".py");
+    std::ofstream(script.path()) << "# input: n = 1\n" << cases[2].code;
+    crix::Subprocess closed = crix::Subprocess::spawn({"setsid", crix::exe_dir() + "/crix", "--headless", "--max-steps=100000", script.path()}, true);
+    CHECK(!closed.wait_for_exit(std::chrono::seconds(4)));
+    kill(-closed.pid(), SIGHUP);
+    CHECK(closed.wait_for_exit(std::chrono::seconds(10)));
+  }
   return 0;
 }
 
@@ -326,10 +348,27 @@ std::set<std::string> temp_files() {
   return out;
 }
 
+// What the tests started, by a variable in its environment. Linux only.
+constexpr const char *MARK = "CRIX_TEST_RUN";
+std::set<std::string> marked_processes() {
+  std::set<std::string> out;
+  const std::string mark = std::string(MARK) + "=" + std::to_string(getpid());
+  std::error_code ec;
+  for (const auto &e : std::filesystem::directory_iterator("/proc", ec)) {
+    std::string environment, name;
+    if (e.path().filename() == std::to_string(getpid()) || !crix::read_text_file((e.path() / "environ").string(), environment)) continue;
+    if (environment.find(mark) == std::string::npos) continue;
+    crix::read_text_file((e.path() / "comm").string(), name);
+    out.insert(e.path().filename().string() + " " + name.substr(0, name.find('\n')));
+  }
+  return out;
+}
+
 }  // namespace
 
 int run_app_tests() {
   signal(SIGPIPE, SIG_IGN);
+  setenv(MARK, std::to_string(getpid()).c_str(), 1);
   const bool native = crix::program_exists("lldb-dap") && crix::program_exists("clang");
   const bool python = std::filesystem::exists(crix::exe_dir() + "/../.venv/bin/python");
   if (!native) std::cout << "  skipped C and C++: lldb-dap or clang is not installed\n";
@@ -346,7 +385,16 @@ int run_app_tests() {
     failed += bad;
     std::cout << "  " << parts[i].first << (bad ? ": FAILED\n" : ": ok\n");
   }
-  if (failed) return 1;
+  std::set<std::string> alive = marked_processes();
+  for (int i = 0; i < 20 && !alive.empty(); ++i) {
+    usleep(100000);
+    alive = marked_processes();
+  }
+  for (const std::string &p : alive) {
+    std::cerr << "  still running: " << p << "\n";
+    kill(std::atoi(p.c_str()), SIGKILL);
+  }
+  if (failed || !alive.empty()) return 1;
   // Nothing stays in /tmp. Other tests running now have files there too: theirs go away.
   std::set<std::string> left = temp_files();
   for (int i = 0; i < 60; ++i) {

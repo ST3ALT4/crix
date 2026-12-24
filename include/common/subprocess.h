@@ -12,7 +12,8 @@
 namespace crix {
 
 // A child process and the pipes to its stdin and stdout. It ends with its
-// owner: the destructor closes the pipes, SIGKILLs the child and reaps it.
+// owner: the destructor closes the pipes, SIGKILLs the child and what it started
+// (a debug adapter's program, in a group of its own), and reaps it.
 class Subprocess {
 public:
   Subprocess() = default;   // no process
@@ -63,9 +64,16 @@ private:
   UniqueFd m_stdin, m_stdout;
 };
 
-// Ends every group of spawn_shell(), before the files they write are deleted.
-// Safe in a signal handler, and only for one that exits.
-void kill_all_groups();
+// SIGKILLs a process and everything started below it. Off Linux: only the process.
+void kill_tree(pid_t pid);
+
+// From now on a process whose parent ends becomes a child of crix, not of init. A
+// closed terminal ends debugpy's launcher too, and the program it ran would be lost.
+void adopt_orphans();
+
+// Ends all that crix started, before the files they write are deleted. Off Linux:
+// the groups of spawn_shell(). Safe in a signal handler, and only for one that exits.
+void kill_all_children();
 
 // Whether a command's program can be run: a path, or a name found on $PATH.
 bool program_exists(const std::string &cmd);

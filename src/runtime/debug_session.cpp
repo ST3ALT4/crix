@@ -79,6 +79,7 @@ DebugSession::~DebugSession() { shut_down(std::chrono::milliseconds(0)); }
 
 std::string DebugSession::start() {
   make_python_hook(m_target.adapter, m_target.rust(), m_hook);
+  crix::adopt_orphans();
   m_process = crix::Subprocess::spawn(adapter_command(m_target.adapter, m_hook ? m_hook->dir() : ""));
   if (!m_process.ok()) return "Failed to launch DAP adapter process.";
   m_watchdog.emplace(m_process.pid());

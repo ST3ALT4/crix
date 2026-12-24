@@ -178,7 +178,7 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
 }
 
 void on_stop(int signal) {
-  crix::kill_all_groups();   // they write there
+  crix::kill_all_children();   // they write there
   crix::remove_all_temp_files();
   _exit(128 + signal);
 }
