@@ -39,12 +39,13 @@ struct StructureGraph {
   int grid_cols = 0;
   int64_t window_start = -1; // RANGE_BOUND markers: [min, max]
   int64_t window_end = -1;
+  std::string window_low;   // the bound variable that is lower, "" when they are equal
   int64_t focus_index = -1;  // most recently moved INDEX_MARKER
   int64_t compare_a = -1;    // two cells compared / swapped this step
   int64_t compare_b = -1;
   int64_t focus_row = -1;    // GRID: cell addressed by two INDEX_MARKERs
   int64_t focus_col = -1;
-  std::string focus_row_name, focus_col_name;   // those markers
+  std::vector<std::pair<std::string, int64_t>> grid_markers;   // GRID: all its markers, in the debugger's order
 };
 
 // Graph of step.variables[var_index] drawn as plan.vars[var_index].layout.

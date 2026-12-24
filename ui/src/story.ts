@@ -1,9 +1,9 @@
 // Turns a trace into sentences: what each step did, why, and whether a reader
 // needs to see it. Steps show the state before their line runs, so what
 // happened at step i is the work of step i-1's line.
-import { assigned, condition, type Check, parameters, parseValue, returned, show, workOut, type Value } from "./expr";
+import { assigned, condition, type Check, isTrue, parameters, parseValue, returned, show, wentIn, workOut, type Value } from "./expr";
 import { editsAt, unedited } from "./edit";
-import type { Cell, Result, Scene, Step } from "./protocol";
+import type { Cell, Result, Scene, Step, Value as Variable } from "./protocol";
 
 export interface Moment {
   text: string;
@@ -32,6 +32,8 @@ interface Frame extends Call {
   returnLine: number;
   known: Set<string>; // its variables that have been set
   acted: boolean; // it changed something
+  back: number; // the line it is still on after a call, 0 if none: its condition was tested before
+  looped: Set<number>; // "while" lines whose body has run
 }
 
 const LINKED_NODES = ["LINKED_LIST", "BINARY_TREE", "NARY_TREE"];
@@ -41,9 +43,25 @@ const plain = (s: string) => s.replace(/\b0x0+\b/g, "null").replace(/\bNone\b|\b
 const join = (parts: string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 const has = (line: string, name: string) => new RegExp(`(^|[^\\w])${name}([^\\w]|$)`).test(line);
 
-// The element whose removal turns the longer list into the shorter; -1 if there is no single one.
-function extra(long: string[], less: string[]): number {
+// The variables, with the plain fields of this / self as variables of their own.
+export function withMembers(vars: Variable[]): Variable[] {
+  const out = vars.filter((v) => v.name !== "this" && v.name !== "self");
+  const self = vars.find((v) => v.name === "this" || v.name === "self");
+  const fields = self && parseValue(self.value);
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) return out;
+  for (const [field, value] of Object.entries(fields)) {
+    const name = self.name === "self" ? `self.${field}` : field;
+    if (value !== null && typeof value !== "object" && !out.some((v) => v.name === name)) out.push({ name, value: show(value), member: true });
+  }
+  return out;
+}
+
+// The element whose removal turns the longer list into the shorter; -1 if there is
+// no single one. Of equal neighbours, the one at the end the code works on.
+function extra(long: string[], less: string[], atFront: boolean): number {
   if (long.length !== less.length + 1) return -1;
+  const front = less.every((v, k) => v === long[k + 1]), back = less.every((v, k) => v === long[k]);
+  if (front || back) return front && (atFront || !back) ? 0 : less.length;
   let i = 0;
   while (i < less.length && long[i] === less[i]) ++i;
   return long.slice(i + 1).every((v, k) => v === less[i + k]) ? i : -1;
@@ -88,9 +106,15 @@ export function tell(result: Result): Moment[] {
       const known = parseValue(v.value);
       if (known !== undefined) out.set(v.name, known);
     }
+    for (const v of withMembers(step.vars)) {
+      const name = v.name.replace("self.", ""), known = parseValue(v.value);
+      if (v.member && !out.has(name) && known !== undefined) out.set(name, known);
+    }
     return out;
   };
-  const own = (step: Step) => step.vars.filter((v) => !v.outer && v.name !== "this" && v.name !== "self");
+  const types = (step: Step) => new Map(step.vars.map((v) => [v.name, v.type ?? ""]));
+  const own = (step: Step) => withMembers(step.vars).filter((v) => !v.outer);
+  const members = new Set<string>(); // that have been set
   const pointsAt = (step: Step, name: string): { node: string; scene: Scene } | null => {
     for (const scene of step.scenes)
       if (LINKED_NODES.includes(scene.layout))
@@ -110,7 +134,7 @@ export function tell(result: Result): Moment[] {
   const links = (scene: Scene, id: string) => (scene.edges ?? []).filter((e) => e.from === id);
 
   function call(step: Step, name: string, parent?: Frame): { frame: Frame; text: string; key: boolean } {
-    const frame: Frame = { name, node: null, step, answers: [], quiet: false, side: "", returnLine: 0, known: new Set(paramsOf(name)), label: name, acted: false };
+    const frame: Frame = { name, node: null, step, answers: [], quiet: false, side: "", returnLine: 0, known: new Set(paramsOf(name)), label: name, acted: false, back: 0, looped: new Set() };
     const scene = linkedParam(step, name);
     const grid = step.scenes.find((s) => s.layout === "GRID" && s.focusNames?.length === 2 && s.focusNames.every((n) => paramsOf(name).includes(n)));
     if (grid) frame.cell = `${grid.focusRow},${grid.focusCol}`;
@@ -170,10 +194,10 @@ export function tell(result: Result): Moment[] {
     if (!code) return "";
     let k = 0;
     const known = new Set(steps.flatMap((s) => s.stack.map(functionName)));
-    const w = workOut(code, values(before), language, (name) => (known.has(name) ? answers?.[k++] : undefined));
+    const w = workOut(code, values(before), language, (name) => (known.has(name) ? answers?.[k++] : undefined), types(before));
     const actual = parseValue(seen);
     if (!w || w.value === null || typeof w.value === "object" || w.value !== actual) return "";
-    return w.text === show(w.value) ? "" : `${w.text} = ${show(w.value)}`;
+    return w.text.replace("−", "-") === show(w.value) ? "" : `${w.text} ${typeof w.value === "boolean" ? "is" : "="} ${show(w.value)}`;
   }
 
   function finish(done: Frame, step: Step, parent?: Frame): { text: string; why: string; key: boolean; gave?: Moment["gave"] } {
@@ -181,7 +205,7 @@ export function tell(result: Result): Moment[] {
     const address = step.returned && /0x[0-9a-fA-F]*[1-9a-fA-F][0-9a-fA-F]*/.exec(step.returned)?.[0];
     const nothing = raw === undefined || (raw === "null" && !/return\s+(None|nullptr|NULL|nil|null)\b/.test(result.code));
     const value = nothing ? null : address ? (nodeName.has(address) ? `node ${nodeText(address)}` : null) : short(raw!, 24);
-    const code = done.returnLine ? returned(at(done.returnLine)) : null;
+    const code = done.returnLine ? returned(at(done.returnLine), language) : null;
     const why = value && !address && !done.quiet ? because(code, done.step, step.returned!, done.answers) : "";
     if (step.returned !== undefined && parent) {
       const v = parseValue(step.returned);
@@ -227,23 +251,28 @@ export function tell(result: Result): Moment[] {
       if (added !== null) return [{ text: `Add ${added} to the heap.${smallest}`, why: "" }];
       if (gone !== null) return [{ text: `Take ${gone} off the heap.${smallest}`, why: "" }];
     }
-    const added = extra(b, a), gone = extra(a, b);
+    const added = extra(b, a, /left\(|front\(|insert\(\s*0/.test(line));
+    const gone = extra(a, b, /left\(|front\(|pop\(\s*0|del |remove\(/.test(line) || (now.layout === "QUEUE" && !/pop\(\s*\)|back\(/.test(line)) || /\bqueue</.test(now.type));
     if (added >= 0) {
-      const v = short(b[added], 24);
-      return [{ why: "", text: now.layout === "STACK" ? `Put ${v} on top of ${name}.` : now.layout === "QUEUE" ? `${v} joins the ${added === 0 && b.length > 1 ? "front" : "back"} of ${name}.` : `Add ${v} to ${name}.` }];
+      const v = short(b[added], 24), last = added === b.length - 1;
+      return [{ why: "", text: now.layout === "STACK" && last ? `Put ${v} on top of ${name}.`
+        : (now.layout === "QUEUE" || now.layout === "STACK") && (last || added === 0) ? `${v} joins the ${last ? "back" : "front"} of ${name}.` : `Add ${v} to ${name}.` }];
     }
     if (gone >= 0) {
       const v = short(a[gone], 24), left = b.length ? "" : ` ${name} is empty now.`;
-      return [{ why: "", text: now.layout === "STACK" ? `Take ${v} off the top of ${name}.` : now.layout === "QUEUE" ? `Take ${v} from the ${gone === 0 ? "front" : "back"} of ${name}.` : `Remove ${v} from ${name}.` }].map((c) => ({ ...c, text: c.text + left }));
+      const last = gone === a.length - 1, ends = now.layout === "QUEUE" || now.layout === "STACK";
+      const text = now.layout === "STACK" && last ? `Take ${v} off the top of ${name}.`
+        : ends && (gone === 0 || last) ? `Take ${v} from the ${gone === 0 ? "front" : "back"} of ${name}.` : `Remove ${v} from ${name}.`;
+      return [{ why: "", text: text + left }];
     }
     if (a.length !== b.length) return [{ text: `${name} changes.`, why: "" }];
     const diff = a.map((_, i) => i).filter((i) => a[i] !== b[i]);
-    if (diff.length === 2 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]])
+    if (diff.length === 2 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]] && !/\+\+|--|[-+*/]=/.test(line))
       return [{ text: `Swap ${a[diff[0]]} and ${a[diff[1]]}.`, why: "" }];
     if (diff.length > 2) return [{ text: `${name} changes in ${diff.length} places.`, why: "" }];
     return diff.map((i) => ({
       text: `${name}[${i}] becomes ${short(b[i], 24)} (it was ${short(a[i], 24)}).`,
-      why: because(assigned(line, name), prior, b[i]),
+      why: because(assigned(line, name, language), prior, b[i]),
     }));
   }
 
@@ -252,12 +281,18 @@ export function tell(result: Result): Moment[] {
       const row = (now.nodes ?? []).slice(-(now.cols ?? 0)).map((n) => n.label).filter(Boolean);
       return [{ text: `Add the row ${row.join(", ") || "(empty)"} to ${now.title}.`, why: "" }];
     }
+    if ((now.rows ?? 0) < (before.rows ?? 0)) {
+      const rows = (s: Scene) => Array.from({ length: s.rows ?? 0 }, (_, r) => (s.nodes ?? []).filter((n) => n.id.startsWith(`${r},`)).map((n) => n.label).filter(Boolean).join(", "));
+      const a = rows(before), gone = extra(a, rows(now), /left\(|front\(|pop\(\s*0/.test(line));
+      const left = now.rows ? "" : ` ${now.title} is empty now.`;
+      return [{ text: (gone < 0 ? `${now.title} gets shorter.` : `Take the row ${a[gone] || "(empty)"} out of ${now.title}.`) + left, why: "" }];
+    }
     const old = new Map((before.nodes ?? []).map((n) => [n.id, n.label]));
     const diff = (now.nodes ?? []).filter((n) => old.has(n.id) && old.get(n.id) !== n.label);
     if (diff.length > 2) return [{ text: `${now.title} changes in ${diff.length} places.`, why: "" }];
     return diff.map((n) => {
       const [r, c] = n.id.split(",");
-      return { text: `${now.title}[${r}][${c}] becomes ${n.label} (it was ${old.get(n.id)}).`, why: because(assigned(line, now.title), prior, n.label) };
+      return { text: `${now.title}[${r}][${c}] becomes ${n.label} (it was ${old.get(n.id)}).`, why: because(assigned(line, now.title, language), prior, n.label) };
     });
   }
 
@@ -293,19 +328,25 @@ export function tell(result: Result): Moment[] {
     const line = at(prior.line);
     const texts: string[] = [];
     const before = new Set(own(prior).map((v) => v.name));
+    const wasSet = new Set([...frame.known, ...members]);
+    // Still on a "for" line: its variable has no value of its own yet.
+    const starting = early && prior.line === step.line && /^\s*for\b/.test(line);
     for (const v of own(step))
-      if (!early || has(line, v.name)) frame.known.add(v.name);
+      if (v.member) { if (!early || has(line, v.name)) members.add(v.name); }
+      else if (!early || (has(line, v.name) && !starting)) frame.known.add(v.name);
       else if (!before.has(v.name) && !paramsOf(frame.name).includes(v.name)) frame.known.delete(v.name); // back in scope, with an old value
     const ownNames = new Set(own(step).map((v) => v.name));
-    const isSet = (name: string) => frame.known.has(name) || !ownNames.has(name);
+    const isSet = (name: string) => frame.known.has(name) || members.has(name) || !ownNames.has(name);
     let why = "", key = false;
     const titles = new Set(step.scenes.map((s) => s.title));
     for (const now of step.scenes) {
       if (!isSet(now.title)) continue;
-      const before = prior.scenes.find((s) => s.title === now.title && s.layout === now.layout);
+      // What was there before a variable was set is no value.
+      const fresh = early && ownNames.has(now.title) && !wasSet.has(now.title);
+      const before = fresh ? undefined : prior.scenes.find((s) => s.title === now.title && s.layout === now.layout);
       if (LINKED_NODES.includes(now.layout) || now.layout === "RECURSION" || now.layout === "GRAPH") continue;
       if (!before) {
-        const isNew = !prior.vars.some((v) => v.name === now.title);
+        const isNew = fresh || !prior.vars.some((v) => v.name === now.title);
         if (!isNew) continue;
         const size = now.layout === "GRID" ? now.rows ?? 0 : now.cells.length;
         if (size && now.layout === "GRID" && now.cols) { texts.push(`${now.title} is a table with ${now.rows} rows and ${now.cols} columns.`); key = true; }
@@ -333,7 +374,7 @@ export function tell(result: Result): Moment[] {
     }
     if (ended) return { texts, why: "", key };
 
-    const old = new Map(own(prior).map((v) => [v.name, v.value]));
+    const old = new Map(own(prior).filter((v) => !early || wasSet.has(v.name)).map((v) => [v.name, v.value]));
     const watched = new Set(step.watches.map((w) => w.name));
     const moved: string[] = [], simple: string[] = [];
     let showSimple = false;
@@ -366,7 +407,7 @@ export function tell(result: Result): Moment[] {
       const spot = array?.pointers.find((p) => p.label === v.name)?.at;
       if (array && spot !== undefined && array.cells[spot]) {
         moved.push(`${v.name} ${was === undefined ? "starts at" : "moves to"} position ${spot} (value ${short(array.cells[spot].value, 16)})`);
-        why ||= because(assigned(line, v.name), prior, v.value);
+        why ||= because(assigned(line, v.name, language), prior, v.value);
         key = true;
         continue;
       }
@@ -374,8 +415,8 @@ export function tell(result: Result): Moment[] {
       const value = plain(v.value);
       if (value.length > 24 || /^[{<]|^0x|^[A-Z]\w+$/.test(value)) continue;
       simple.push(was === undefined ? `${v.name} is ${value}` : `${v.name} goes from ${plain(was)} to ${value}`);
-      why ||= because(assigned(line, v.name), prior, v.value);
-      showSimple ||= watched.has(v.name) || !step.scenes.length; // with nothing drawn, the values are the story
+      why ||= because(assigned(line, v.name, language), prior, v.value);
+      showSimple ||= !!v.member || watched.has(v.name) || !step.scenes.length; // with nothing drawn, the values are the story
     }
     if (moved.length) texts.push(join(moved.slice(0, 3)).replace(/^look/, "Look") + ".");
     if (simple.length) texts.push(join(simple.slice(0, 3)) + ".");
@@ -390,25 +431,32 @@ export function tell(result: Result): Moment[] {
     return true;
   }
 
-  function test(prior: Step, earlier?: Step): { text: string; why: string; key: boolean; checks?: Check[] } | null {
+  function test(prior: Step, step: Step, frame: Frame, earlier?: Step): { text: string; why: string; key: boolean; checks?: Check[] } | null {
     const c = condition(at(prior.line), language);
-    if (!c || (c.kind === "if" && earlier && leavesBlock(prior.line, earlier.line))) return null;
-    const w = workOut(c.code, values(prior), language);
-    if (!w) return null;
-    const yes = Array.isArray(w.value) ? w.value.length > 0 : !!w.value;
+    if (!c || prior.line === frame.back || (c.kind === "if" && earlier && leavesBlock(prior.line, earlier.line))) return null;
+    const work = (code: string, s = prior) => workOut(code, values(s), language, undefined, types(s));
+    const ran = wentIn(lines, prior.line, step.line, language, (code, after) => work(code, after ? step : prior)?.value);
+    const first = !frame.looped.has(prior.line);
+    if (c.kind === "while" && ran) frame.looped.add(prior.line);
+    const w = work(c.code);
+    // What the lines do not confirm is not told: a wrong reason is worse than none.
+    if (!w || ran === null || isTrue(w.value, language) !== ran) return null;
+    const yes = ran;
     // Worth a stop when it looks into the data, or ends a loop.
     const data = /[\[.]|->|\bin\b/.test(c.code.replace(/\.(size|length|len|empty|is_empty)\(\)/g, "")) && !/null|None|nil/i.test(c.code) && !/^(not |!)?[\w.>-]+$/.test(c.code);
     const objects = /^not \S+$/.test(w.text) || /\bnull\b/.test(w.text) || w.text === show(w.value) || !w.text.includes(" ");
     const words = (t: string) => t.replace(/ = /g, " equal to ").replace(/ ≠ /g, " different from ");
+    const ends = first ? "The loop does not start" : "The loop ends", now = first ? "" : " any more";
     const bare = /^\w+$/.test(c.code) ? `${c.code} is ${Array.isArray(w.value) ? "empty" : show(w.value)}` : "";
-    if (c.kind === "while" && !yes && bare) return { text: `The loop ends: ${bare}.`, why: "", key: true };
+    if (c.kind === "while" && !yes && bare) return { text: `${ends}: ${bare}.`, why: "", key: true };
     if (c.kind === "while")
-      return { text: yes ? "The loop goes on." : `The loop ends: ${objects ? c.code : w.deciding?.text ?? w.text} is not true any more.`, why: yes && !objects ? w.text : "", key: !yes };
+      return { text: yes ? "The loop goes on." : `${ends}: ${objects ? c.code : w.deciding?.text ?? w.text} is not true${now}.`, why: yes && !objects ? w.text : "", key: !yes };
     const end = yes ? "Yes." : "No.";
     const number = /^(!|not )?\s*([\w[\].>-]+)$/.exec(c.code); // "if (color[v])"
-    const held = number ? workOut(number[2], values(prior), language)?.value : undefined;
+    const held = number ? work(number[2])?.value : undefined;
     if (number && typeof held === "number") return { text: `Is ${number[2]} ${number[1] ? "zero" : "set"}? ${yes ? "Yes" : "No"}, it is ${held}.`, why: "", key: data };
     if (objects) return { text: `Is ${c.code} true? ${end}`, why: "", key: data };
+    if (w.joins === "mixed") return { text: `Is the whole condition true? ${end}`, why: "", key: data, checks: w.checks };
     if ((w.parts ?? 1) > 1 && !w.deciding)
       return { text: yes ? `${w.parts === 2 ? "Both" : `All ${w.parts}`} conditions are true.` : `${w.parts === 2 ? "Neither condition" : `None of the ${w.parts} conditions`} is true.`, why: "", key: data, checks: w.checks };
     return { text: `Is ${words(w.deciding?.text ?? w.text)}? ${end}`, why: w.checks?.length === 1 ? w.checks[0].code : "", key: data, checks: w.checks };
@@ -442,13 +490,23 @@ export function tell(result: Result): Moment[] {
         if (!frames.length) {
           const answer = result.answer ?? (step.returned && !/0x/.test(step.returned) && plain(step.returned) !== "null" ? step.returned : "");
           m = { text: answer ? `Finished. The answer is ${short(plain(answer), 80)}.` : "Finished.", key: true,
-                why: done.returnLine && step.returned ? because(returned(at(done.returnLine)), done.step, step.returned, done.answers) : "" };
+                why: done.returnLine && step.returned ? because(returned(at(done.returnLine), language), done.step, step.returned, done.answers) : "" };
           if (done.node) m.gave = { node: done.node, value: answer && answer.length <= 8 ? answer : null };
         } else {
           m = finish(done, step, frames[frames.length - 1]);
           // What the function's last line did shows only now.
           const last = changes(step, prior, done, undefined, true);
           if (last.key) m = { ...m, text: `${last.texts.join(" ")} ${m.text}`, key: true };
+          const caller = frames[frames.length - 1];
+          if (frames.length === depth) {
+            const before = new Map(own(caller.step).map((v) => [v.name, v.value]));
+            // What the caller's line did before the call: "n++; dfs(r, c);"
+            const line = at(caller.step.line);
+            const done = own(step).filter((v) => !v.member && caller.known.has(v.name) && before.has(v.name) && before.get(v.name) !== v.value && /^-?[\d.]+$/.test(v.value) && v.value !== step.returned && has(line, v.name));
+            if (done.length)
+              m = { ...m, text: `${m.text} ${join(done.map((v) => `${v.name} went from ${before.get(v.name)} to ${v.value}`))}.`, key: true };
+            caller.back = step.line === caller.step.line ? step.line : 0;
+          }
         }
         m.left = left;
       }
@@ -457,11 +515,12 @@ export function tell(result: Result): Moment[] {
     } else if (depth && prior) {
       const top = frames[depth - 1];
       const c = changes(step, prior, top, justReturned);
-      const t = test(prior, steps[i - 2]);
+      const t = prior.line === step.line ? null : test(prior, step, top, steps[i - 2]);
+      if (prior.line !== step.line) top.back = 0;
       if (prior.line !== step.line || c.texts.length) justReturned = undefined;
       if (c.key) top.acted = true;
       if (c.texts.length && (c.key || !t?.key)) m = { text: c.texts.slice(0, 3).join(" "), why: c.why, key: c.key };
-      else if (t && prior.line !== step.line) m = t;
+      else if (t) m = t;
       top.step = step;
       top.answers = prior.line === step.line ? top.answers : /\breturn\b/.test(at(step.line)) ? [] : top.answers;
       const grid = step.scenes.find((s) => s.layout === "GRID" && s.focusNames?.length === 2);
@@ -485,7 +544,20 @@ export function tell(result: Result): Moment[] {
       known: new Set(top?.known),
     });
   }
+  const last = out[out.length - 1];
+  if (last && result.ended) {
+    last.text = `${last.text} ${endingText(result)}`.trim();
+    last.line = result.ended.line || last.line;
+    last.key = true;
+  }
   return out;
+}
+
+function endingText({ ended, steps }: Result): string {
+  const where = ended!.line ? `on line ${ended!.line}` : "outside your answer";
+  if (ended!.how === "crashed") return `The program crashes ${where}: ${ended!.reason ?? "no reason was given"}${/[.!?]$/.test(ended!.reason ?? "") ? "" : "."}`;
+  if (ended!.how === "stalled") return `The program is still busy ${where}, so CRIX stopped waiting. Is it an endless loop?`;
+  return `CRIX stops after ${steps.length} steps. The program was not finished: try a smaller input.`;
 }
 
 // The steps to stop at: those that matter, or every one.

@@ -47,13 +47,61 @@ std::string number(const Json::Value& v, Base b, L lang) {
   }
   if (v.isDouble() && !v.isIntegral() && std::abs(v.asDouble()) >= 9.2e18) throw Json::LogicError("number too large");
   long long n = v.isNumeric() ? static_cast<long long>(v.asDouble()) : v.isString() ? std::atoll(v.asCString()) : 0;
+  if (v.isUInt64() && !v.isInt64()) return std::to_string(v.asLargestUInt()) + (lang == L::C || lang == L::CPP ? "ULL" : "");
   if (v.isIntegral()) n = v.asLargestInt();
   return std::to_string(n);
+}
+
+// Throws unless `v` is a value of type `t`, declared as `decl`.
+void check_fits(const Bound& a, const Json::Value& v, VType t, L lang) {
+  const std::string& decl = a.param.type;
+  auto refuse = [&](const std::string& wanted) {
+    std::string got = Json::FastWriter().write(v);
+    got.erase(std::remove(got.begin(), got.end(), '\n'), got.end());
+    if (got.size() > 60) got = got.substr(0, 57) + "...";
+    throw Misfit("'" + a.param.name + "' should be " + wanted + ", but the input has " + got);
+  };
+  if (v.isNull()) {
+    if (t.dims == 0 && (t.base == Base::LIST || t.base == Base::TREE)) return;
+    if (lang == L::PYTHON && (decl.empty() || decl.find("Optional") != std::string::npos || contains_word(decl, "None"))) return;
+    refuse("a value");
+  }
+  if (t.dims > 0) {
+    if (t.dims == 1 && t.base == Base::CHAR && v.isString()) return;
+    if (!v.isArray()) refuse("a list");
+    for (const Json::Value& e : v) check_fits(a, e, {t.base, t.dims - 1}, lang);
+    return;
+  }
+  auto is_node_value = [&](const Json::Value& e) { return e.isInt() || (t.base == Base::TREE && e.isNull()); };
+  switch (t.base) {
+    case Base::LIST:
+    case Base::TREE:
+      if (!v.isArray() || !std::all_of(v.begin(), v.end(), is_node_value))
+        refuse(t.base == Base::LIST ? "a list of whole numbers" : "a tree like [3,9,20,null,null,15,7]");
+      break;
+    case Base::BOOL:   if (!v.isBool() && !(v.isInt() && (v.asInt() == 0 || v.asInt() == 1))) refuse("true or false"); break;
+    case Base::DOUBLE: if (!v.isNumeric() || v.isBool()) refuse("a number"); break;
+    case Base::STRING: if (!v.isString()) refuse("a \"text\""); break;
+    case Base::CHAR:
+      if (!(v.isString() && v.asString().size() == 1) && !(v.isInt() && v.asInt() >= -128 && v.asInt() < 256)) refuse("one character");
+      break;
+    case Base::INT:
+    case Base::LONG: {
+      if (!v.isIntegral() || v.isBool()) refuse("a whole number");
+      // Python's have no limit; Go's int, size_t and usize are 64 bits wide.
+      const bool wide = t.base == Base::LONG || lang == L::PYTHON || lang == L::GO || contains_word(decl, "size_t") || contains_word(decl, "usize");
+      const bool is_unsigned = decl.find('u') != std::string::npos && (contains_word(decl, "unsigned") || contains_word(decl, "u32") || contains_word(decl, "uint32_t"));
+      if (!wide && !(is_unsigned ? v.isUInt() : v.isInt())) refuse("a number that fits in 32 bits");
+      break;
+    }
+    case Base::UNKNOWN: break;
+  }
 }
 
 constexpr long long NULL_SENTINEL = -1099511627776LL;
 
 std::string scalar(const Json::Value& v, Base b, L lang) {
+  if (v.isNull() && lang == L::PYTHON) return "None";
   switch (b) {
     case Base::BOOL: {
       const bool x = v.isBool() ? v.asBool() : v.isNumeric() ? v.asDouble() != 0 : v.asString() == "true";
@@ -88,6 +136,7 @@ std::string node_values(const Json::Value& v, L lang, bool tree) {
 // Literal of `v` with type `t` (not C). `decl` is the declared type text for
 // the outermost Go composite literal.
 std::string literal(const Json::Value& v, VType t, L lang, const std::string& go_type = "") {
+  if (v.isNull() && t.dims > 0 && lang == L::PYTHON) return "None";
   if (t.dims == 0) {
     if (t.base == Base::LIST || t.base == Base::TREE) {
       const bool tree = t.base == Base::TREE;
@@ -133,6 +182,7 @@ bool defines_type(const std::string& code_blank, const std::string& name, L lang
     case L::PYTHON: return code_blank.find("class " + name) != std::string::npos;
     case L::GO:     return code_blank.find("type " + name) != std::string::npos;
     default:        return code_blank.find("struct " + name + " {") != std::string::npos ||
+                           code_blank.find("struct " + name + ";") != std::string::npos ||
                            code_blank.find("struct " + name + "{") != std::string::npos ||
                            code_blank.find("struct " + name + "\n") != std::string::npos ||
                            code_blank.find("class " + name) != std::string::npos;
@@ -159,7 +209,11 @@ const char* CPP_TREE = R"(struct TreeNode {
 const char* CPP_BUILDERS = R"(const long long CRIX_NULL = -1099511627776LL;
 ListNode* crix_h_list(const vector<long long>& v) {
     ListNode* head = nullptr;
-    for (size_t i = v.size(); i-- > 0;) head = new ListNode((int)v[i], head);
+    for (size_t i = v.size(); i-- > 0;) {
+        ListNode* n = new ListNode((int)v[i]);
+        n->next = head;
+        head = n;
+    }
     return head;
 }
 TreeNode* crix_h_tree(const vector<long long>& v) {
@@ -182,12 +236,22 @@ const char* PY_PRELUDE = R"(import json
 
 def crix_h_env():
     import builtins, collections, heapq, math, bisect, itertools, functools, string, operator, re, typing
-    for m in (typing, collections, heapq, math, bisect, itertools, functools):
+    import copy, random, sys
+    for m in (typing, collections, heapq, math, bisect, itertools, functools, operator):
         for k in getattr(m, "__all__", [n for n in dir(m) if not n.startswith("_")]):
             if not hasattr(builtins, k):
                 setattr(builtins, k, getattr(m, k))
-    for m in (collections, heapq, math, bisect, itertools, functools, string, operator, re):
+    for m in (collections, heapq, math, bisect, itertools, functools, string, operator, re, copy, random, sys):
         setattr(builtins, m.__name__, m)
+    for m, names in ((copy, ("deepcopy",)), (random, ("randint", "randrange", "choice", "shuffle", "sample"))):
+        for k in names:
+            setattr(builtins, k, getattr(m, k))
+    try:
+        import sortedcontainers
+        for k in ("SortedList", "SortedDict", "SortedSet"):
+            setattr(builtins, k, getattr(sortedcontainers, k))
+    except ImportError:
+        pass
 
 crix_h_env()
 )";
@@ -207,7 +271,9 @@ const char* PY_TREE = R"(class TreeNode:
 const char* PY_BUILDERS = R"(def crix_h_list(vals):
     head = None
     for v in reversed(vals):
-        head = ListNode(v, head)
+        node = ListNode(v)
+        node.next = head
+        head = node
     return head
 
 def crix_h_tree(vals):
@@ -323,7 +389,7 @@ func crix_h_tree(v []int) *TreeNode {
 std::vector<std::string> go_imports(const std::string& blank) {
   static const std::vector<std::pair<const char*, const char*>> pkgs = {
       {"sort.", "sort"}, {"math.", "math"}, {"strings.", "strings"}, {"strconv.", "strconv"},
-      {"heap.", "container/heap"}, {"list.", "container/list"}, {"bits.", "math/bits"}, {"rand.", "math/rand"},
+      {"heap.", "container/heap"}, {"list.New", "container/list"}, {"bits.", "math/bits"}, {"rand.", "math/rand"},
       {"slices.", "slices"}, {"maps.", "maps"}, {"unicode.", "unicode"}, {"bytes.", "bytes"},
       {"utf8.", "unicode/utf8"}, {"cmp.", "cmp"}, {"reflect.", "reflect"}, {"regexp.", "regexp"},
       {"errors.", "errors"}, {"atomic.", "sync/atomic"}};
@@ -355,6 +421,136 @@ std::string joined(const std::vector<std::string>& parts) {
   return out;
 }
 
+// Builders only some inputs need, so that other harnesses stay as they are.
+const char* cycle_builder(L lang) {
+  switch (lang) {
+    case L::C: return R"(static void crix_h_cycle(struct ListNode* head, int pos) {
+    struct ListNode *back = head, *last = head;
+    for (; pos > 0; --pos) back = back->next;
+    while (last->next) last = last->next;
+    last->next = back;
+}
+)";
+    case L::CPP: return R"(void crix_h_cycle(ListNode* head, int pos) {
+    ListNode *back = head, *last = head;
+    for (; pos > 0; --pos) back = back->next;
+    while (last->next) last = last->next;
+    last->next = back;
+}
+)";
+    case L::PYTHON: return R"(def crix_h_cycle(head, pos):
+    back = last = head
+    for _ in range(pos):
+        back = back.next
+    while last.next:
+        last = last.next
+    last.next = back
+
+)";
+    case L::GO: return R"(func crix_h_cycle(head *ListNode, pos int) {
+	back, last := head, head
+	for ; pos > 0; pos-- {
+		back = back.Next
+	}
+	for last.Next != nil {
+		last = last.Next
+	}
+	last.Next = back
+}
+
+)";
+    case L::RUST: break;   // refused: a Box has one owner
+  }
+  return "";
+}
+
+const char* node_finder(L lang) {
+  switch (lang) {
+    case L::C: return R"(static struct TreeNode* crix_h_find(struct TreeNode* n, int val) {
+    if (!n || n->val == val) return n;
+    struct TreeNode* l = crix_h_find(n->left, val);
+    return l ? l : crix_h_find(n->right, val);
+}
+)";
+    case L::CPP: return R"(TreeNode* crix_h_find(TreeNode* n, int val) {
+    if (!n || n->val == val) return n;
+    TreeNode* l = crix_h_find(n->left, val);
+    return l ? l : crix_h_find(n->right, val);
+}
+)";
+    case L::PYTHON: return R"(def crix_h_find(n, val):
+    if n is None or n.val == val:
+        return n
+    return crix_h_find(n.left, val) or crix_h_find(n.right, val)
+
+)";
+    case L::GO: return R"(func crix_h_find(n *TreeNode, val int) *TreeNode {
+	if n == nil || n.Val == val {
+		return n
+	}
+	if l := crix_h_find(n.Left, val); l != nil {
+		return l
+	}
+	return crix_h_find(n.Right, val)
+}
+
+)";
+    case L::RUST: return R"(fn crix_h_find(n: &Option<Rc<RefCell<TreeNode>>>, val: i32) -> Option<Rc<RefCell<TreeNode>>> {
+    let node = n.as_ref()?;
+    if node.borrow().val == val { return Some(node.clone()); }
+    let left = crix_h_find(&node.borrow().left, val);
+    if left.is_some() { left } else { crix_h_find(&node.borrow().right, val) }
+}
+)";
+  }
+  return "";
+}
+
+std::string extra_builders(const std::vector<Bound>& args, L lang) {
+  std::string out;
+  if (std::any_of(args.begin(), args.end(), [](const Bound& a) { return a.cycle >= 0; })) out += cycle_builder(lang);
+  if (std::any_of(args.begin(), args.end(), [](const Bound& a) { return !a.node_of.empty(); })) out += node_finder(lang);
+  return out;
+}
+
+// The value of a parameter in the harness's main; not for C arrays.
+std::string value_of(const Bound& a, VType t, L lang, const std::string& go_type = "") {
+  if (!a.node_of.empty())
+    return std::string("crix_h_find(") + (lang == L::RUST ? "&" : "") + a.node_of + ", " + number(a.value, Base::INT, lang) + ")";
+  check_fits(a, a.value, t, lang);
+  return literal(a.value, t, lang, go_type);
+}
+
+std::string cycle_call(const Bound& a) {
+  return a.cycle < 0 ? "" : "crix_h_cycle(" + a.param.name + ", " + std::to_string(a.cycle) + ")";
+}
+
+// The answer, and what the harness defines around it. An own ListNode or TreeNode
+// must come before the builders that use it.
+std::string with_builders(const std::string& builders, const std::string& answer, bool own_types) {
+  return own_types ? answer + "\n" + builders : builders + "\n" + answer;
+}
+
+// A C or C++ answer may bring its own main().
+std::string with_own_main(const std::string& body, const std::string& blank, L lang) {
+  for (const FuncSig& f : find_functions(blank, lang))
+    if (f.name == "main") return "#define main crix_h_own_main\n" + body + "\n#undef main\n";
+  return body;
+}
+
+// An unannotated Python parameter: LeetCode's docstring tells its type, else how it is used.
+std::string python_type(const std::string& name, const std::string& code) {
+  const std::string mark = ":type " + name + ":";
+  if (const size_t at = code.find(mark); at != std::string::npos) {
+    const size_t from = at + mark.size();
+    return trim(code.substr(from, code.find('\n', from) - from));
+  }
+  const std::string n = normalize_name(name);
+  if (n.rfind("root", 0) == 0 && code.find(".left") != std::string::npos) return "TreeNode";
+  if ((n.rfind("head", 0) == 0 || n == "l1" || n == "l2" || n == "list1" || n == "list2") && code.find(".next") != std::string::npos) return "ListNode";
+  return "";
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Emitters
 // ─────────────────────────────────────────────────────────────────────────────
@@ -365,16 +561,20 @@ std::string emit_cpp(const HarnessSpec& spec, const std::string& blank, const Fu
   out << "// CRIX Arena Harness — auto-generated (C++)\n#include <bits/stdc++.h>\nusing namespace std;\n\n";
   if (!defines_type(blank, "ListNode", L::CPP)) out << CPP_LIST;
   if (!defines_type(blank, "TreeNode", L::CPP)) out << CPP_TREE;
-  out << CPP_BUILDERS << "\n";
+  const std::string builders = std::string(CPP_BUILDERS) + extra_builders(args, L::CPP) +
+      "__attribute__((constructor)) static void crix_h_unbuffered() { setvbuf(stdout, nullptr, _IONBF, 0); }\n"
+      "static const bool crix_h_cout = (cout << unitbuf, true);\n";
   const bool in_class = blank.find("class Solution") != std::string::npos || blank.find("struct Solution") != std::string::npos;
-  if (in_class) out << spec.function_body << "\n\n";
-  else out << "class Solution {\npublic:\n" << indent(spec.function_body, "    ") << "};\n\n";
+  const std::string answer = in_class ? with_own_main(spec.function_body, blank, L::CPP) + "\n\n"
+                                      : "class Solution {\npublic:\n" + indent(spec.function_body, "    ") + "};\n\n";
+  out << with_builders(builders, answer, defines_type(blank, "ListNode", L::CPP) || defines_type(blank, "TreeNode", L::CPP));
   out << "int main() {\n";
   for (const auto& a : args) {
     const VType t = canonical(a.param.type, L::CPP);
     if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return ""; }
     std::string decl = strip_type(a.param.type);
-    out << "    " << decl << " " << a.param.name << " = " << literal(a.value, t, L::CPP) << ";\n";
+    out << "    " << decl << " " << a.param.name << " = " << value_of(a, t, L::CPP) << ";\n";
+    if (a.cycle >= 0) out << "    " << cycle_call(a) << ";\n";
   }
   out << "    Solution sol;\n    ";
   if (strip_type(f.ret) != "void") out << "auto _result = ";
@@ -390,20 +590,23 @@ std::string emit_python(const HarnessSpec& spec, const std::string& blank, const
   out << "# CRIX Arena Harness — auto-generated (Python)\n" << PY_PRELUDE << "\n";
   if (!defines_type(blank, "ListNode", L::PYTHON)) out << PY_LIST;
   if (!defines_type(blank, "TreeNode", L::PYTHON)) out << PY_TREE;
-  out << PY_BUILDERS;
+  out << PY_BUILDERS << extra_builders(args, L::PYTHON);
   const bool in_class = blank.find("class Solution") != std::string::npos;
   if (in_class || !f.method) out << spec.function_body << "\n\n";
   else out << "class Solution:\n" << indent(spec.function_body, "    ") << "\n";
   // The driver runs in a function: at module level its locals would be every star-imported name.
   out << "def main():\n";
   for (const auto& a : args) {
-    VType t = canonical(a.param.type, L::PYTHON);
+    const std::string type = a.param.type.empty() ? python_type(a.param.name, spec.function_body) : a.param.type;
+    if (contains_word(type, "Node")) { error = "'" + a.param.name + "' is a Node: problems with their own Node class are not supported yet"; return ""; }
+    VType t = canonical(type, L::PYTHON);
     if (t.base == Base::UNKNOWN) t = a.input && !a.input->type.empty() ? canonical_spec(a.input->type) : infer_type(a.value);
     if (t.base == Base::UNKNOWN) t = infer_type(a.value);
     if (t.base == Base::UNKNOWN) { error = "unsupported parameter type for '" + a.param.name + "'"; return ""; }
-    out << "    " << a.param.name << " = " << literal(a.value, t, L::PYTHON) << "\n";
+    out << "    " << a.param.name << " = " << value_of(a, t, L::PYTHON) << "\n";
+    if (a.cycle >= 0) out << "    " << cycle_call(a) << "\n";
   }
-  out << "    _result = " << (f.method ? "Solution()." : "") << f.name << "(" << joined(names_of(args)) << ")\n";
+  out << "    _result = " << (f.method || f.solution ? "Solution()." : "") << f.name << "(" << joined(names_of(args)) << ")\n";
   out << "    print(\"__CRIX_OUTPUT__:\" + json.dumps(_result, default=str))\n\n";
   out << "if __name__ == \"__main__\":\n    main()\n";
   return out.str();
@@ -417,7 +620,7 @@ std::string emit_rust(const HarnessSpec& spec, const std::string& blank, const F
       << "use std::collections::*;\nuse std::rc::*;\nuse std::cell::*;\nuse std::cmp::*;\n\n";
   if (!defines_type(blank, "ListNode", L::RUST)) out << RS_LIST;
   if (!defines_type(blank, "TreeNode", L::RUST)) out << RS_TREE;
-  out << RS_BUILDERS << "\n";
+  out << RS_BUILDERS << extra_builders(args, L::RUST) << "\n";
   const bool impl = blank.find("impl Solution") != std::string::npos;
   if (impl && !defines_type(blank, "Solution", L::RUST)) out << "struct Solution;\n\n";
   out << spec.function_body << "\n\nfn main() {\n";
@@ -431,10 +634,10 @@ std::string emit_rust(const HarnessSpec& spec, const std::string& blank, const F
     if (decl.size() > 2 && decl.front() == '[' && decl.back() == ']') decl = "Vec<" + decl.substr(1, decl.size() - 2) + ">";
     const VType t = canonical(decl, L::RUST);
     if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return ""; }
-    out << "    let mut " << a.param.name << ": " << decl << " = " << literal(a.value, t, L::RUST) << ";\n";
+    out << "    let mut " << a.param.name << ": " << decl << " = " << value_of(a, t, L::RUST) << ";\n";
     pass.push_back(ref + a.param.name);
   }
-  out << "    let _result = " << (impl ? "Solution::" : "") << f.name << "(" << joined(pass) << ");\n}\n";
+  out << "    let _result = " << (impl ? "Solution::" : "") << f.name << "(" << joined(pass) << ");\n    std::hint::black_box(&_result);\n}\n";
   return out.str();
 }
 
@@ -446,14 +649,15 @@ std::string emit_go(const HarnessSpec& spec, const std::string& blank, const Fun
   out << ")\n\n";
   if (!defines_type(blank, "ListNode", L::GO)) out << GO_LIST;
   if (!defines_type(blank, "TreeNode", L::GO)) out << GO_TREE;
-  out << GO_BUILDERS << spec.function_body << "\n\nfunc main() {\n";
+  out << GO_BUILDERS << extra_builders(args, L::GO) << spec.function_body << "\n\nfunc main() {\n";
   for (const auto& a : args) {
     const VType t = canonical(a.param.type, L::GO);
     if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return ""; }
-    std::string lit = literal(a.value, t, L::GO, trim(a.param.type));
+    std::string lit = value_of(a, t, L::GO, trim(a.param.type));
     if (t.dims == 0 && t.base != Base::LIST && t.base != Base::TREE && t.base != Base::STRING && t.base != Base::BOOL)
       lit = trim(a.param.type) + "(" + lit + ")";   // int64(5), byte('a'), float64(2)
     out << "\t" << a.param.name << " := " << lit << "\n";
+    if (a.cycle >= 0) out << "\t" << cycle_call(a) << "\n";
   }
   const bool has_ret = !trim(f.ret).empty();
   out << "\t" << (has_ret ? "_result := " : "") << f.name << "(" << joined(names_of(args)) << ")\n";
@@ -497,12 +701,15 @@ std::string emit_c(const HarnessSpec& spec, const std::string& blank, const Func
   std::ostringstream out, body;
   out << "// CRIX Arena Harness — auto-generated (C)\n"
       << "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <stdbool.h>\n"
-      << "#include <limits.h>\n#include <math.h>\n#include <ctype.h>\n\n";
+      << "#include <limits.h>\n#include <math.h>\n#include <ctype.h>\n#include <stdint.h>\n\n";
   if (!defines_type(blank, "ListNode", L::C)) out << "struct ListNode {\n    int val;\n    struct ListNode *next;\n};\n";
   if (!defines_type(blank, "TreeNode", L::C))
     out << "struct TreeNode {\n    int val;\n    struct TreeNode *left;\n    struct TreeNode *right;\n};\n";
-  out << C_BUILDERS;
-  out << spec.function_body << "\n\nint main(void) {\n";
+  out << with_builders(std::string(C_BUILDERS) + extra_builders(args, L::C) +
+                           "__attribute__((constructor)) static void crix_h_unbuffered(void) { setvbuf(stdout, NULL, _IONBF, 0); }\n",
+                       with_own_main(spec.function_body, blank, L::C),
+                       defines_type(blank, "ListNode", L::C) || defines_type(blank, "TreeNode", L::C))
+      << "\n\nint main(void) {\n";
 
   auto elem_c = [](const Json::Value& e, Base b) {
     if (b == Base::CHAR) return quote(char_of(e), '\'');
@@ -540,6 +747,14 @@ std::string emit_c(const HarnessSpec& spec, const std::string& blank, const Func
       }
       continue;
     }
+    if (!args[i].node_of.empty()) {
+      body << "    struct TreeNode* " << name << " = " << value_of(args[i], {b, 0}, L::C) << ";\n";
+      continue;
+    }
+    const bool node = b == Base::LIST || b == Base::TREE;
+    if (b != Base::UNKNOWN)   // "char*" is a text, "char**" a list of them or a grid
+      check_fits(args[i], v, b == Base::CHAR && stars == 2 && v.isArray() && (v.empty() || v[0].isString()) ? VType{Base::STRING, 1}
+                                                                                                     : VType{b, stars - (node ? 1 : 0)}, L::C);
     // the size parameter that follows an array, if the input does not set it
     auto size_param = [&](size_t j, const std::string& suffix_a, const std::string& suffix_b) -> std::string {
       if (j >= args.size() || args[j].input) return "";
@@ -571,6 +786,7 @@ std::string emit_c(const HarnessSpec& spec, const std::string& blank, const Func
       if (stars == 1) {
         body << "    struct " << (b == Base::LIST ? "ListNode" : "TreeNode") << "* " << name << " = "
              << build(with_null(v)) << ";\n";
+        if (args[i].cycle >= 0) body << "    " << cycle_call(args[i]) << ";\n";
       } else {   // array of lists / trees
         body << "    struct " << (b == Base::LIST ? "ListNode" : "TreeNode") << "* " << name << "[] = {";
         for (Json::ArrayIndex k = 0; k < v.size(); ++k) body << (k ? ", " : "") << build(with_null(v[k]));

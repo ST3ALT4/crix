@@ -1,7 +1,6 @@
-// The headless summary (src/report) and the growth guess in it.
+// The headless summary (src/report).
 #include "check.h"
 #include "report/report.h"
-#include "runtime/complexity_estimator.h"
 
 #include <json/json.h>
 
@@ -41,44 +40,6 @@ ExecutionTrace trace(const std::vector<Vars> &steps, const std::string &fn = "f"
     t.steps.push_back(s);
   }
   return t;
-}
-
-int test_growth() {
-  auto o = [](const ExecutionTrace &t, const std::string &primary = "") { return estimate_complexity(t, primary).big_o; };
-  CHECK(o(ExecutionTrace()) == "O(1)");
-  CHECK(o(trace({{}})) == "O(1)");
-  CHECK(o(trace({{{"n", prim("5")}}})) == "O(1)");
-  CHECK(o(trace({{{"nums", array(5)}}})) == "O(n)");
-  CHECK(o(trace({{{"nums", array(1)}}})) == "O(1)" && o(trace({{{"nums", array(0)}}}), "nums") == "O(1)");   // too small to tell
-
-  const Vars window = {{"nums", array(8)}, {"Lo", prim("0")}, {"HI", prim("7")}, {"mid", prim("3")}};
-  CHECK(o(trace({window, window})) == "O(log n)");
-  CHECK(o(trace({window})) != "O(log n)");   // one look at the middle is no search
-
-  std::vector<Vars> pairs;
-  for (const char *j : {"1", "2", "1", "2", "1"}) pairs.push_back({{"nums", array(4)}, {"j", prim(j)}});
-  CHECK(o(trace(pairs)) == "O(n²)");
-  pairs = {{{"j", prim("'x'")}}, {{"j", prim("99999999999999999999")}}, {{"j", prim("")}}};   // not a number: ignored
-  CHECK(o(trace(pairs)) == "O(1)");
-
-  CHECK(o(trace({{{"n", prim("3")}}}, "fact", 3)) == "O(n)");
-  CHECK(o(trace({{{"n", prim("3")}}}, "partition", 3)) == "O(n log n)");
-  CHECK(o(trace({{{"n", prim("3")}}}, "partition", 1)) == "O(1)");   // called, but not recursive
-
-  RuntimeValue grid = array(2);
-  grid.elements = {array(3), array(3)};
-  CHECK(o(trace({{{"g", grid}}}), "g") == "O(m·n)");
-
-  // A string counts by its text; quotes that do not close must not harm.
-  CHECK(o(trace({{{"s", prim("\"abc\"", "str")}}}), "s") == "O(n)");
-  for (const char *odd : {"\"", "\"\"", "'", "", "0x10 \"ab"}) CHECK(!o(trace({{{"s", prim(odd, "str")}}}), "s").empty());
-
-  RuntimeValue p = prim("0x10");
-  p.kind = ValueKind::POINTER;
-  RuntimeValue null = prim("0x0");
-  null.kind = ValueKind::POINTER;
-  CHECK(o(trace({{{"cur", p}}})) == "O(n)" && o(trace({{{"cur", null}}})) == "O(1)");
-  return 0;
 }
 
 // What a function prints on stdout.
@@ -163,7 +124,7 @@ int test_summary() {
 }  // namespace
 
 int run_report_tests() {
-  if (test_growth() || test_summary()) return 1;
+  if (test_summary()) return 1;
   std::cout << "  report: all checks passed\n";
   return 0;
 }

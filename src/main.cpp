@@ -1,4 +1,5 @@
 #include <cstdlib>
+#include <fcntl.h>
 #include <iostream>
 #include <string>
 #include <unistd.h>
@@ -140,11 +141,11 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     }
   }
 
-  if (opts.stdio && !opts.file.empty()) {
-    std::cerr << "Error: with --stdio the answer comes in a message, not as a file.\n";
+  if (opts.stdio && !(opts.file.empty() && opts.input.empty() && opts.function.empty())) {
+    std::cerr << "Error: with --stdio the answer, its input and its function come in a message, not as options.\n";
     return EXIT_FAILURE;
   }
-  if (opts.stdio && opts.input.empty() && opts.function.empty()) return -1;
+  if (opts.stdio) return -1;
   if (argc == 1) usage(argv[0]);
   if (opts.file.empty()) {
     std::cerr << "Error: no answer file. Run with --help for usage.\n";
@@ -165,6 +166,10 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
   if (!opts.input.empty()) opts.answer.inputs = parse_example_inputs(opts.input);
   if (!opts.function.empty()) opts.answer.function_name = opts.function;
   if (opts.answer.inputs.empty()) {
+    if (!opts.input.empty()) {
+      std::cerr << "Error: cannot read the input '" << opts.input << "'. Write it like this: nums = [2,7,11,15], target = 9\n";
+      return EXIT_FAILURE;
+    }
     std::cerr << "Error: " << opts.file << " has no example input. Add --input=\"nums = [2,7,11,15], target = 9\"\n"
               << "or a line \"// input: ...\" in the file.\n";
     return EXIT_FAILURE;
@@ -196,15 +201,20 @@ int run_headless(const CliOptions& opts) {
     return EXIT_FAILURE;
   }
 
-  if (!opts.trace_json.empty() && export_trace_json(res.trace, opts.trace_json) && cfg.verbose)
-    std::cerr << "[crix] Exported trace JSON to: " << opts.trace_json << "\n";
+  if (!opts.trace_json.empty()) {
+    if (!export_trace_json(res.trace, opts.trace_json)) return EXIT_FAILURE;
+    if (cfg.verbose) std::cerr << "[crix] Exported trace JSON to: " << opts.trace_json << "\n";
+  }
 
   if (opts.format == "json") {
     report_summary_json(res.trace, res.plans, opts.file);
   } else {
     report_summary_table(res.trace, res.plans, opts.file);
   }
-
+  if (std::fflush(stdout) != 0 || std::ferror(stdout)) {
+    std::cerr << "Error: could not write the summary.\n";
+    return EXIT_FAILURE;
+  }
   return EXIT_SUCCESS;
 }
 
@@ -222,6 +232,9 @@ std::vector<std::string> engine_args(const CliOptions& opts) {
 } // namespace
 
 int main(int argc, char** argv) {
+  // Started without stdin, stdout or stderr: pipes to the debugger must not get their numbers.
+  for (int fd = 0; fd <= 2; ++fd)
+    if (fcntl(fd, F_GETFD) < 0) open("/dev/null", O_RDWR);
   CliOptions opts;
   if (int rc = parse_args(argc, argv, opts); rc >= 0) return rc;
 

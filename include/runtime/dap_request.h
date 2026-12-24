@@ -23,7 +23,9 @@ inline thread_local std::atomic<int> *t_dropped_responses = nullptr;
 // Requests are sent one at a time, so a dropped response answers the one waited for.
 template <typename T>
 dap::ResponseOrError<T> await_response(dap::future<dap::ResponseOrError<T>> f) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);   // an adapter that hangs
   while (f.wait_for(std::chrono::milliseconds(20)) == dap::future_status::timeout) {
+    if (std::chrono::steady_clock::now() > deadline) return dap::Error("the debug adapter does not answer");
     if (t_adapter_dead && t_adapter_dead->load()) return dap::Error("debug adapter stopped");
     if (t_dropped_responses && t_dropped_responses->exchange(0) > 0) {
       // It may have been for a request nobody waits for (a step): allow a late answer.

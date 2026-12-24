@@ -1,6 +1,7 @@
 // The whole program: the `crix` next to this test, driven as an editor and as
 // the web page drive it. Needs the installed model; skipped without a debugger.
 #include "check.h"
+#include "crix_process.h"
 #include "common/subprocess.h"
 #include "common/temp_files.h"
 #include "common/unique_fd.h"
@@ -26,56 +27,6 @@
 namespace {
 
 using Clock = std::chrono::steady_clock;
-
-// A running crix, spoken to in lines of JSON.
-class Crix {
-public:
-  explicit Crix(std::vector<std::string> args) {
-    args.insert(args.begin(), crix::exe_dir() + "/crix");
-    m_child = crix::Subprocess::spawn(args, true);
-  }
-
-  void send(const std::string &line) {
-    const std::string text = line + "\n";
-    if (write(m_child.stdin_fd(), text.data(), text.size()) != static_cast<ssize_t>(text.size())) std::cerr << "  crix does not listen\n";
-  }
-  void send(const char *line) { send(std::string(line)); }
-  void send(const Json::Value &m) { send(json_line(m)); }
-
-  // The next message of one of these types; null when it ends or takes too long.
-  Json::Value next(const std::set<std::string> &types, int seconds = 60) {
-    const auto until = Clock::now() + std::chrono::seconds(seconds);
-    for (;;) {
-      for (size_t nl; (nl = m_in.find('\n')) != std::string::npos;) {
-        Json::Value m;
-        const bool ok = parse_message(m_in.substr(0, nl), m);
-        m_in.erase(0, nl + 1);
-        if (!ok) return Json::Value();   // only messages may be printed
-        if (types.count(m["type"].asString())) return m;
-      }
-      pollfd p = {m_child.stdout_fd(), POLLIN, 0};
-      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
-      if (left <= 0 || poll(&p, 1, static_cast<int>(left)) <= 0) return Json::Value();
-      char buf[65536];
-      const ssize_t n = read(m_child.stdout_fd(), buf, sizeof buf);
-      if (n <= 0) return Json::Value();
-      m_in.append(buf, static_cast<size_t>(n));
-    }
-  }
-
-  void hang_up() { m_child.close_stdin(); }
-  void signal(int s) { kill(m_child.pid(), s); }
-  // The exit status, -1 if it is still there after a while.
-  int wait(std::chrono::milliseconds time = std::chrono::seconds(10)) {
-    const std::optional<int> status = m_child.wait_for_exit(time);
-    if (!status) return -1;
-    return WIFEXITED(*status) ? WEXITSTATUS(*status) : 256;
-  }
-
-private:
-  crix::Subprocess m_child;
-  std::string m_in;
-};
 
 Json::Value run_of(const std::string &language, const std::string &code, const std::string &input) {
   Json::Value m;
@@ -158,7 +109,7 @@ int test_c_runs() {
   if (!sensible(r)) return fails(r);
   // A crash ends the run where it happened; the steps up to there are kept.
   r = run("int f(int* nums, int numsSize) {\n    int* p = NULL;\n    int a = nums[0];\n    *p = a;\n    return a;\n}", "nums = [7]");
-  if (!sensible(r) || r.isMember("answer")) return fails(r);
+  if (!sensible(r) || r.isMember("answer") || r["ended"]["how"] != "crashed" || r["ended"]["line"] != 4) return fails(r);
   CHECK(r["steps"][r["steps"].size() - 1]["line"].asInt() == 4);
   // Two edits: one reached, one after the end.
   Json::Value m = run_of("c", "int f(int n) {\n    int a = 1;\n    int b = a + n;\n    return b;\n}", "n = 2");
@@ -190,7 +141,7 @@ int test_cpp_run() {
   Crix c({"--stdio", "--max-steps=60"});
   c.send(run_of("cpp", "class Solution {\npublic:\n    int f(int n) {\n        return f(n + 1);\n    }\n};", "n = 0"));   // never ends: cut
   Json::Value r = c.next(END);
-  if (!sensible(r) || r["steps"].size() > 60 || r.isMember("answer")) return fails(r);
+  if (!sensible(r) || r["steps"].size() > 60 || r.isMember("answer") || r["ended"]["how"] != "step limit") return fails(r);
   c.send(run_of("cpp", "class Solution {\npublic:\n    string f(string s, vector<string>& w) {\n        s += w[0];\n        return s;\n    }\n};", "s = \"\", w = [\"é\\\"\"]"));
   r = c.next(END);
   if (!sensible(r) || !r.isMember("answer") || r["answer"].asString().find("é") == std::string::npos) return fails(r);
@@ -260,10 +211,11 @@ int test_server() {
   Crix c({"--serve", "--stdio"});
   const Json::Value ready = c.next({"ready"}, 20);
   const std::string url = ready["url"].asString();
-  if (url.empty()) {
+  if (url.empty() && !std::filesystem::exists(crix::exe_dir() + "/../ui/dist/index.html")) {
     std::cout << "  skipped the server: the page is not built\n";
     return 0;
   }
+  if (url.empty()) return fails(ready);
   const size_t slash = url.find("/?token=");
   CHECK(url.rfind("http://127.0.0.1:", 0) == 0 && slash != std::string::npos);
   const std::string host = url.substr(7, slash - 7), token = url.substr(slash + 8);
@@ -295,11 +247,11 @@ int test_server() {
   c.send(show);
   CHECK(c.next({"pages"}, 10)["open"].asInt() == 1);
   // Page to editor and back.
-  CHECK(is(post("{\"type\":\"step\",\"step\":3,\"line\":2,\"text\":\"é\"}", token), "200"));
+  CHECK(is(post("{\"type\":\"step\",\"run\":0,\"step\":3,\"line\":2,\"text\":\"é\"}", token), "200"));
   CHECK(c.next({"step"}, 10)["text"] == "é");
   c.send(std::string("{\"type\":\"move\",\"by\":-1}"));
   CHECK(Http::read_until(page.get(), "\"move\"", 10).find("-1") != std::string::npos);
-  CHECK(is(post("{\"type\":\"rerun\",\"input\":\"n = 1\"}", token), "200"));   // nothing ran yet: ignored
+  CHECK(is(post("{\"type\":\"rerun\",\"input\":\"n = 1\"}", token), "409"));   // about no run
   CHECK(is(post("{\"type\":\"cancel\"}", token), "200"));
 
   // A run that is cancelled, one that is replaced by the next, and a rerun with another input.
@@ -314,9 +266,14 @@ int test_server() {
   Json::Value r = c.next(END);
   if (r["type"] != "result" || r["answer"] != "8") return fails(r);
   CHECK(Http::read_until(page.get(), "\"answer\":\"8\"", 20).find("\"answer\":\"8\"") != std::string::npos);
-  CHECK(is(post("{\"type\":\"rerun\",\"input\":\"n = -5\",\"code\":\"int f(int n) { return 666; }\"}", token), "200"));
+  // A page that still shows older code can neither run nor move anything.
+  const std::string number = r["run"].asString();
+  CHECK(r["run"].asInt() == 3);
+  CHECK(is(post("{\"type\":\"rerun\",\"run\":2,\"input\":\"n = 9\"}", token), "409"));
+  CHECK(is(post("{\"type\":\"step\",\"run\":2,\"step\":1,\"line\":1}", token), "409"));
+  CHECK(is(post("{\"type\":\"rerun\",\"run\":" + number + ",\"input\":\"n = -5\",\"code\":\"int f(int n) { return 666; }\"}", token), "200"));
   r = c.next(END);
-  if (r["answer"] != "-10") return fails(r);   // the page cannot send code
+  if (r["answer"] != "-10" || r["run"].asString() != number) return fails(r);   // the page cannot send code
   page.reset();
   // A page that opens late gets the last result.
   crix::UniqueFd late = http.open_socket();

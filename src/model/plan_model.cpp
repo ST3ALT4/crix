@@ -105,7 +105,10 @@ bool PlanModel::load(const std::string &model_dir, std::string &error) {
             std::to_string(plan::VERSION) + "; retrain the model";
     return false;
   }
-  if (meta["layouts"].size() != NUM_LAYOUTS || meta["displays"].size() != NUM_DISPLAYS) {
+  bool same = meta["layouts"].size() == NUM_LAYOUTS && meta["displays"].size() == NUM_DISPLAYS;
+  for (int i = 0; same && i < NUM_LAYOUTS; ++i) same = meta["layouts"][i] == layout_name(static_cast<Layout>(i));
+  for (int i = 0; same && i < NUM_DISPLAYS; ++i) same = meta["displays"][i] == display_name(static_cast<Display>(i));
+  if (!same) {
     error = dir + ": label sets differ from this build";
     return false;
   }

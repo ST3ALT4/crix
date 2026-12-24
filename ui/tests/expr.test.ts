@@ -53,11 +53,11 @@ test("parts of lines", () => {
   expect(condition("  } else if (a[i] < (b + 1)) { x(); }", "c")).toEqual({ kind: "if", code: "a[i] < (b + 1)" });
   expect(condition("while lo <= hi:", "python")).toEqual({ kind: "while", code: "lo <= hi" });
   expect(condition("if let Some(x) = y {", "rust")).toBeNull();
-  expect(assigned("int mid = left + 1;", "mid")).toBe("left + 1");
-  expect(assigned("best += x;  // sum", "best")).toBe("best + (x)");
-  expect(assigned("if (mid == 3) return;", "mid")).toBeNull();
-  expect(assigned("dp[i][j] = dp[i-1][j] + 1;", "dp")).toBe("dp[i-1][j] + 1");
-  expect(returned("if (!root) return 0;")).toBe("0");
+  expect(assigned("int mid = left + 1;", "mid", "cpp")).toBe("left + 1");
+  expect(assigned("best += x;  // sum", "best", "cpp")).toBe("best + (x)");
+  expect(assigned("if (mid == 3) return;", "mid", "cpp")).toBeNull();
+  expect(assigned("dp[i][j] = dp[i-1][j] + 1;", "dp", "cpp")).toBe("dp[i-1][j] + 1");
+  expect(returned("if (!root) return 0;", "cpp")).toBe("0");
   expect(parameters("int f(vector<int>& nums, int k = 2) {", "f", "cpp")).toEqual(["nums", "k"]);
   expect(parameters("def dfs(self, u: Dict[int, int], v=0):", "dfs", "python")).toEqual(["u", "v"]);
   expect(parameters("function<void(int)> go = [&](TreeNode* n, int d) {", "go", "cpp")).toEqual(["n", "d"]);

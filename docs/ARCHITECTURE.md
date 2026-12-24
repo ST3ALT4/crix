@@ -43,7 +43,7 @@ flowchart LR
 ### 2. Common Models & Tooling (`include/common/`, `src/common/`)
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
-| `trace_model.h`, `trace_model.cpp` | `ExecutionTrace`, `StepRecord`, `StepDelta`, `ArrayMutation`, `StackFrameInfo`, `RuntimeValue`, `compute_delta()`. |
+| `trace_model.h`, `trace_model.cpp` | `ExecutionTrace`, `StepRecord`, `StepDelta`, `ArrayMutation`, `StackFrameInfo`, `RuntimeValue`, `compute_delta()`; `RunEnding`: finished, crashed, stalled or cut at the step limit, and why. |
 | `compiler_helper.h`, `compiler_helper.cpp` | `prepare_target()`, `detect_dap_adapter()` — compiles C/C++/Rust/Go with debug info, in a folder of its own that goes with the `CompiledTarget`. |
 | `value_utils.h`, `value_utils.cpp` | String/number helpers: `parse_strict_int64`, `json_escape`, `to_lower`, `path_basename`, `has_dap_error`, `read_text_file`; `exe_dir()`, from which the model and the Python environment are found. |
 | `temp_files.h`, `temp_files.cpp` | `TempFile`, `TempDir` — deleted with their owner, and by `remove_all_temp_files()` when CRIX is interrupted. |
@@ -62,10 +62,11 @@ flowchart LR
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
 | `runtime_analyze.h`, `runtime_analyze.cpp` | `runtime_analyze_dap()`, `RuntimeConfig`, `MidRunOverride` — `Stepper` drives a `DebugSession` step by step and records `StepRecord`s (caller frames' locals merged in). Skips harness helper frames (`crix_h_*`). |
-| `debug_session.h`, `debug_session.cpp` | `DebugSession` — owns the adapter process, its watchdog, the connection and cppdap's session, and takes them down in order however a trace ends. `DebugTarget`: how a language and its adapter differ. |
+| `debug_session.h`, `debug_session.cpp` | `DebugSession` — owns the adapter process, its watchdog, the connection and cppdap's session, and takes them down in order however a trace ends. Tells a crash, with its reason, from a normal end. `DebugTarget`: how a language and its adapter differ; it also sets a breakpoint in each multi-line C++ lambda, because the debugger steps over the library code (`std::function`, `sort`) that calls it. |
 | `debug_adapter.h`, `debug_adapter.cpp` | The debug adapter as a process: its command line, Python hooks and Rust formatters, `connect_adapter()` (pipes, or TCP for dlv), `AdapterWatchdog` (memory limit). |
 | `dap_request.h` | `await_response()` — waits for an answer, and gives up when the adapter dies or drops one. |
-| `value_reader.h`, `value_reader.cpp` | `read_variable()` — a debugger variable as a `RuntimeValue`: unwraps Rust's smart pointers, leaves out Python code values and dunders, reads at most 256 children and none of an uninitialized container's garbage size. Also C's multi-dimensional variable-length arrays and return values. |
+| `value_reader.h`, `value_reader.cpp` | `read_variable()` — a debugger variable as a `RuntimeValue`: unwraps Rust's smart pointers, leaves out Python code values and dunders, reads at most 256 children (`RuntimeValue::total` says how many there are) and none of an uninitialized container's garbage size. Also C's multi-dimensional variable-length arrays and return values. |
+| `rust_values.h`, `rust_values.cpp` | `settle_rust_values()` — the debugger goes on showing Rust variables that were moved or dropped; they keep their last real value. For the display, after planning. |
 | `live_locals.h`, `live_locals.cpp` | `LiveLocals` — which C / C++ / Rust locals are initialized yet. |
 | `mid_run_edit.h`, `mid_run_edit.cpp` | `write_value()` — changes a value of the running program (`setVariable`, or an assignment behind a plain C pointer); `recorded_value()` reads it back. |
 | `dap_types.h`, `dap_types.cpp` | `CrixLaunchRequest`; `load_dap_types()` — describes every DAP message type before a session starts, because cppdap does that lazily and without a lock (it corrupted the heap about once in 40 runs). |
@@ -73,8 +74,7 @@ flowchart LR
 | `plan_features.h`, `plan_features.cpp` | `plan::function_inputs()` — the model's exact integer inputs (see "Render-plan model"). The only feature code: training reads these numbers from `crix-features --plan-inputs`. |
 | `render_plan.h` | `Layout`, `Display`, `VarPlan`, `FunctionPlan` (the model's decisions for one function), `RenderPlan` (one step's view of them). |
 | `plan_model.h`, `plan_model.cpp` | `PlanModel` — loads `plan.json` and `function.onnx`; `plan_functions()` decides once per function, `step_plans()` looks each step's variables up in those decisions. `default_dir()`: `$CRIX_MODEL_DIR`, `<exe>/../models/plan`, `./models/plan`. |
-| `complexity_estimator.h`, `complexity_estimator.cpp` | `estimate_complexity()` — heuristic Big-O estimation. |
-| `harness_generator.h`, `harness_generator.cpp` | `load_answer()`, `generate_harness()`, `parse_example_inputs()` — read an answer file and wrap a pasted LeetCode answer (C, C++, Python, Rust, Go) with the problem's example input line: entry function chosen by parameter names, literals emitted from the signature's types. |
+| `harness_generator.h`, `harness_generator.cpp` | `load_answer()`, `generate_harness()`, `parse_example_inputs()` — read an answer file and wrap a pasted LeetCode answer (C, C++, Python, Rust, Go) with the problem's example input line: entry function chosen by parameter names, literals emitted from the signature's types. `pos` makes a list cyclic; `p` and `q` are found in the tree by value. An input that does not fit is refused with a reason (`Misfit`), as are `Node` problems and class designs such as LRUCache. |
 | `harness_code.h`, `harness_code.cpp` | Reads the answer without a compiler: `find_functions()`, parameters and `canonical()` types. |
 | `harness_emit.h`, `harness_emit.cpp` | `emit_harness()` — the program text per language: literals, `ListNode` / `TreeNode` builders, LeetCode's C size / return-size conventions. |
 
@@ -96,9 +96,10 @@ flowchart LR
 | `tests/test_visual_scene.cpp` | Changed cells and windows from a plan, caller-frame variables, companion and empty structures. |
 | `tests/test_server.cpp`, `ui/tests/` | Messages, HTTP parsing, edits; the page's sentences, expressions and layouts. |
 | `tests/test_fact_extractor.cpp`, `tests/test_program_graph.cpp` | Facts; program graphs from clangd, gopls, pyright and rust-analyzer (skips missing servers). |
-| `tests/test_common.cpp`, `tests/test_report.cpp` | Debugger texts, child processes, temporary files, deltas and trace JSON; the headless summary and the growth guess. |
+| `tests/test_common.cpp`, `tests/test_report.cpp` | Debugger texts, child processes, temporary files, deltas and trace JSON; the headless summary. |
 | `tests/test_structure_graph.cpp` | Empty, cyclic, ragged, cut-off and unreadable structures in every layout. |
 | `tests/test_app.cpp` | The built `crix` end to end: options, `--stdio` and `--serve` messages, errors, crashes, endless runs, edits, cancelling, no files left behind. |
+| `tests/test_answers.cpp`, `tests/fixtures/answers.json` | Answers whose result, crash or refusal is known, run by the real `crix`. Add a case when a wrong result turns up. |
 | `editors/nvim/test/run.lua` | The Neovim plugin in a real Neovim, with a stand-in for the page. |
 | `tests/test_plan_model.cpp` | Refusal without a model, plan helpers, structure graphs per layout, name-free model inputs. |
 | `tools/crix_features.cpp` | `crix-features`: traces a program (or a LeetCode testcase with `--arena=`) and dumps per step the model inputs (`--plan-inputs`), labeller values (`--values`) and, with `--model=DIR`, raw and smoothed predictions. |
@@ -111,7 +112,7 @@ flowchart LR
 
 For every variable the model decides, **once per function**, what CRIX draws (`model/data/LABELING.md`): a **layout** (SCALAR, ARRAY, GRID, LINKED_LIST, BINARY_TREE, NARY_TREE, GRAPH, STACK, QUEUE, HEAP, MAP_SET), a **display** (STRUCTURE, NODE_MARKER, INDEX_MARKER, RANGE_BOUND, WATCH, HIDE), a **target** for markers (which structure they point into) and a **primary** score. A variable of a caller is drawn as its own function decided. There is no rule-based fallback: without a model CRIX refuses to run.
 
-**Status:** the staged GCN is trained (3 seeds, chosen on validation) and installed in `models/plan` (`function.onnx`, `plan.json`). On the LeetCode test split, against the labeller's labels: layout F1 0.950 (common layouts), display F1 0.896, target accuracy 0.812, primary accuracy 0.926. On the 27 plain programs it is weaker (layout F1 0.678, display F1 0.738).
+**Status:** the staged GCN is trained (3 seeds, chosen on validation) and installed in `models/plan` (`function.onnx`, `plan.json`). On the LeetCode test split, against the labeller's labels: layout F1 0.950 (common layouts), display F1 0.896, target accuracy 0.812, primary accuracy 0.926 (0.877 without the harness's own `main`, which is always easy). On the 27 plain programs it is weaker (layout F1 0.678, display F1 0.738).
 
 **Known gap:** Go lists and trees are drawn incompletely. `value_reader.cpp` stops following Go pointers after two levels, and Delve gives deeper nodes only as addresses. Following them changes the model's inputs, so it needs the Go programs traced again and the model retrained.
 
@@ -145,12 +146,12 @@ python3 evaluate.py runs/CHOSEN/best.pt --baseline runs/v2_predictions.json
 
 ### How a Step Is Shown
 1. `result_message()` in `engine.cpp` builds a `VisualScene` for every step and sends them all as one JSON `result`.
-2. `App.svelte` passes it through `withGraphs()` and `tell()`: one sentence per step, and which steps are worth a stop.
+2. `App.svelte` passes it through `withGraphs()` and `tell()`: one sentence per step, and which steps are worth a stop. A condition is worked out by `expr.ts` and only told if the line that ran next agrees (`wentIn()`); otherwise the sentence leaves it out.
 3. `SceneView.svelte` draws the step's scenes with `Cells`, `Grid` or `Linked`; CSS transitions move what changed place.
 4. The page tells the server where it is (`step`), which passes it on to the editor.
 
 ### How Changing a Value Works
 1. A click on a value sends `rerun` with the input and all edits: step of the whole trace, name, literal.
-2. `server.cpp` adds the code of the last `run` and gives it to the engine; a page can never send code.
+2. `server.cpp` adds the code of the last `run` and gives it to the engine; a page can never send code. Every `run` has a number, and a `step` or `rerun` about an older one is refused (409).
 3. `runtime_analyze_dap()` writes the value just before that step's line runs, reads the frame again and records a `MidRunEdit` with what the program then holds.
 4. The new `result` lists the edits; the page returns to the step.

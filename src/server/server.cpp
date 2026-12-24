@@ -5,6 +5,7 @@
 #include "common/value_utils.h"
 #include "server/engine.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <fcntl.h>
@@ -95,6 +96,7 @@ public:
   int run() {
     signal(SIGPIPE, SIG_IGN);
     const crix::ScopedSignals stopping({SIGINT, SIGTERM, SIGHUP}, [](int) { g_stop = 1; });   // stop the engine first
+    m_exe = exe_path();   // now: once crix is rebuilt, the link names a deleted file
     m_html = load_page();
     if (m_html.empty()) {
       std::cerr << "Error: the web page is not built. Install bun and rebuild, or run: cd ui && bun install && bun build.ts\n";
@@ -116,8 +118,8 @@ public:
       if (m_cfg.open) open_in_browser(url);
     }
     if (!m_cfg.first_run.empty()) {
-      parse_message(m_cfg.first_run, m_run);
-      start(m_cfg.first_run);
+      Json::Value first;
+      if (parse_message(m_cfg.first_run, first)) new_code(first);
     }
     while (!g_stop && step()) {}
     stop_engine();   // while a signal still only asks for it
@@ -143,14 +145,16 @@ private:
   bool step() {
     std::vector<pollfd> fds = {{m_listen.get(), POLLIN, 0},
                                {m_cfg.editor ? STDIN_FILENO : -1, POLLIN, 0},
-                               {m_engine.stdout_fd(), POLLIN, 0}};
+                               {m_engine.stdout_fd(), POLLIN, 0},
+                               {m_editor_out.empty() ? -1 : STDOUT_FILENO, POLLOUT, 0}};
     for (const Client &c : m_clients)
       fds.push_back({c.fd.get(), static_cast<short>(c.out.empty() ? POLLIN : POLLIN | POLLOUT), 0});
     // The timeout covers a signal that arrives just before poll().
     const int ready = poll(fds.data(), fds.size(), 1000);
     if (ready <= 0) return ready == 0 || errno == EINTR;
 
-    size_t i = 3;
+    if (fds[3].revents) write_editor();
+    size_t i = 4;
     for (Client &c : m_clients) {
       const short got = fds[i++].revents;
       if (got & (POLLIN | POLLHUP | POLLERR)) read_client(c);
@@ -212,9 +216,9 @@ private:
     } else if (r.method == "POST" && r.path == "/message") {
       Json::Value m;
       const bool ok = parse_message(r.body, m);
-      if (ok) from_page(m);
-      c.out = ok ? http_response("200 OK", "application/json", "{}")
-                 : http_response("400 Bad Request", "text/plain", "not a JSON message\n");
+      c.out = !ok            ? http_response("400 Bad Request", "text/plain", "not a JSON message\n")
+              : from_page(m) ? http_response("200 OK", "application/json", "{}")
+                             : http_response("409 Conflict", "text/plain", "The code has changed since this run.\n");
     } else {
       c.out = http_response("404 Not Found", "text/plain", "not found\n");
     }
@@ -231,10 +235,31 @@ private:
   }
 
   void to_editor(const std::string &line) {
-    if (m_cfg.editor) std::cout << line << "\n" << std::flush;
+    if (m_cfg.editor) m_editor_out += line + "\n";
   }
 
-  void from_page(const Json::Value &m) {
+  // Only what fits: an editor that does not read must not hold up the page.
+  void write_editor() {
+    size_t at = 0;
+    pollfd p = {STDOUT_FILENO, POLLOUT, 0};
+    do {   // a pipe that is ready takes this much without blocking
+      const ssize_t n = write(STDOUT_FILENO, m_editor_out.data() + at, std::min<size_t>(m_editor_out.size() - at, 4096));
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) {   // it has gone; stdin will tell
+        at = m_editor_out.size();
+        break;
+      }
+      at += static_cast<size_t>(n);
+    } while (at < m_editor_out.size() && poll(&p, 1, 0) > 0);
+    m_editor_out.erase(0, at);
+  }
+
+  // Whether a message is about the code CRIX has now, not about an older run a page still shows.
+  bool is_current(const Json::Value &m) const { return m["run"].isUInt() && m["run"].asUInt() == m_run_number; }
+
+  // False if it came too late.
+  bool from_page(const Json::Value &m) {
+    if ((m["type"] == "step" || m["type"] == "rerun") && !is_current(m)) return false;
     if (m["type"] == "step") {
       m_last_step = json_line(m);
       to_editor(m_last_step);
@@ -243,11 +268,18 @@ private:
     } else if (m["type"] == "rerun") {
       rerun(m);
     }
+    return true;
+  }
+
+  void new_code(const Json::Value &run) {
+    m_run = run;
+    m_run["run"] = ++m_run_number;
+    start(json_line(m_run));
   }
 
   // The page chooses the input and the edits, never the code.
   void rerun(const Json::Value &m) {
-    if (!m_run.isObject()) return;
+    if (!m_run.isObject() || !is_current(m)) return;
     Json::Value run = m_run;
     if (m["input"].isString() && !m["input"].asString().empty()) run["input"] = m["input"];
     run["edits"] = m["edits"].isArray() ? m["edits"] : Json::Value(Json::arrayValue);
@@ -261,8 +293,7 @@ private:
       return;
     }
     if (m["type"] == "run") {
-      m_run = m;
-      start(json_line(m));
+      new_code(m);
     } else if (m["type"] == "rerun") {   // from a page inside the editor
       rerun(m);
     } else if (m["type"] == "cancel") {
@@ -299,7 +330,7 @@ private:
   void start(const std::string &run) {
     if (m_busy) stop_engine();   // the new run replaces it
     if (!m_engine.ok()) {
-      std::vector<std::string> argv = {exe_path()};
+      std::vector<std::string> argv = {m_exe};
       argv.insert(argv.end(), m_cfg.engine_args.begin(), m_cfg.engine_args.end());
       m_engine = crix::Subprocess::spawn(argv);
     }
@@ -350,6 +381,7 @@ private:
     m["type"] = "error";
     m["stage"] = stage;
     m["message"] = text;
+    m["run"] = m_run_number;
     const std::string line = json_line(m);
     to_pages(line);
     to_editor(line);
@@ -362,13 +394,14 @@ private:
   }
 
   const ServerConfig &m_cfg;
-  std::string m_html, m_token, m_host;
+  std::string m_exe, m_html, m_token, m_host;
   crix::UniqueFd m_listen;
   std::list<Client> m_clients;
   crix::Subprocess m_engine;
   Json::Value m_run;   // the last `run` from the editor or the command line
+  unsigned m_run_number = 0;   // its number; reruns keep it, as their code is the same
   bool m_busy = false;
-  std::string m_engine_in, m_editor_in;
+  std::string m_engine_in, m_editor_in, m_editor_out;
   std::string m_last, m_last_step;
 };
 

@@ -22,6 +22,7 @@ export interface Scene {
   focus?: number;
   compare?: [number, number];
   cells: Cell[];
+  total?: number; // when only the first values were read
   pointers: Pointer[];
   null?: boolean; // linked structures: the variable points nowhere
   rows?: number;
@@ -40,6 +41,7 @@ export interface Value {
   type?: string;
   changed?: boolean;
   outer?: boolean; // of the caller, not of the function running now
+  member?: boolean; // set by the page: a field of this / self
 }
 
 export interface Step {
@@ -72,13 +74,15 @@ export interface Result {
   input?: string;
   first?: number;
   edits?: Edit[];
+  ended?: { how: "crashed" | "stalled" | "step limit"; line: number; reason?: string }; // absent when it finished
+  run?: number; // the code it ran; see docs/PROTOCOL.md
   steps: Step[];
 }
 
 export type Message =
   | { type: "hello"; editor: boolean }
-  | { type: "stage"; stage: string }
-  | { type: "error"; stage: string; message: string }
+  | { type: "stage"; stage: string; run?: number }
+  | { type: "error"; stage: string; message: string; run?: number }
   | { type: "step"; step: number }
   | { type: "move"; by: number }
   | Result;

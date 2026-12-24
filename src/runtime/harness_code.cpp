@@ -1,5 +1,6 @@
 #include "runtime/harness_code.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <set>
@@ -21,7 +22,7 @@ std::string trim(const std::string& s) {
 
 bool is_ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-std::string blank_comments(const std::string& s, L lang) {
+std::string blank_comments(const std::string& s, L lang, bool literals) {
   std::string out = s;
   const bool py = lang == L::PYTHON;
   size_t i = 0;
@@ -49,8 +50,8 @@ std::string blank_comments(const std::string& s, L lang) {
       const char q = c;
       ++i;
       while (i < s.size() && s[i] != q && s[i] != '\n') {
-        if (s[i] == '\\' && i + 1 < s.size()) { out[i] = ' '; ++i; }
-        out[i] = ' ';
+        if (s[i] == '\\' && i + 1 < s.size()) { if (literals) out[i] = ' '; ++i; }
+        if (literals) out[i] = ' ';
         ++i;
       }
       ++i;
@@ -117,7 +118,7 @@ std::string strip_type(std::string t) {
   return trim(t);
 }
 
-static bool contains_word(const std::string& s, const std::string& w) {
+bool contains_word(const std::string& s, const std::string& w) {
   for (size_t p = s.find(w); p != std::string::npos; p = s.find(w, p + 1)) {
     const bool l = p == 0 || !is_ident_char(s[p - 1]);
     const bool r = p + w.size() >= s.size() || !is_ident_char(s[p + w.size()]);
@@ -141,9 +142,10 @@ static std::vector<Param> parse_params(const std::string& inner, L lang, bool& h
     if (p.empty()) continue;
     if (lang == L::PYTHON) {
       if (p[0] == '*' || p == "/") continue;
-      p = trim(p.substr(0, p.find('=')));
+      const size_t eq = p.find('=');
+      p = trim(p.substr(0, eq));
       const size_t colon = p.find(':');
-      Param pr{trim(p.substr(0, colon)), colon == std::string::npos ? "" : trim(p.substr(colon + 1))};
+      Param pr{trim(p.substr(0, colon)), colon == std::string::npos ? "" : trim(p.substr(colon + 1)), eq != std::string::npos};
       if (pr.name == "self" || pr.name == "cls") { has_self = true; continue; }
       out.push_back(pr);
     } else if (lang == L::RUST) {
@@ -162,6 +164,8 @@ static std::vector<Param> parse_params(const std::string& inner, L lang, bool& h
       out.push_back({name, type});
     } else {   // C / C++: type then name, maybe "name[]"
       if (p == "void") continue;
+      const size_t eq = p.find('=');
+      p = trim(p.substr(0, eq));
       std::string arr;
       while (!p.empty() && p.back() == ']') {
         const size_t lb = p.rfind('[');
@@ -175,14 +179,74 @@ static std::vector<Param> parse_params(const std::string& inner, L lang, bool& h
       while (b > 0 && is_ident_char(p[b - 1])) --b;
       std::string name = p.substr(b, e - b), type = trim(p.substr(0, b)) + p.substr(e) + arr;
       if (type.empty()) continue;   // unnamed parameter
-      out.push_back({name, trim(type)});
+      out.push_back({name, trim(type), eq != std::string::npos});
     }
   }
   return out;
 }
 
-std::vector<FuncSig> find_functions(const std::string& code, L lang) {
-  const std::string s = blank_comments(code, lang);
+// Python: past the last line of the block whose first line starts at or after `head`.
+static size_t block_end(const std::string& s, size_t head) {
+  auto indent_at = [&](size_t line) {
+    const size_t c = s.find_first_not_of(" \t", line);
+    return c == std::string::npos || s[c] == '\n' || s[c] == '\r' ? std::string::npos : c - line;   // npos: a blank line
+  };
+  const size_t before = s.rfind('\n', head);
+  const size_t own = indent_at(before == std::string::npos ? 0 : before + 1);
+  size_t nl = s.find('\n', head);
+  while (nl != std::string::npos) {
+    const size_t in = indent_at(nl + 1);
+    if (nl + 1 < s.size() && in != std::string::npos && in <= own) return nl;
+    nl = s.find('\n', nl + 1);
+  }
+  return s.size();
+}
+
+// Marks the functions LeetCode could call: those of its Solution, or the outermost ones.
+static void mark_entries(std::vector<FuncSig>& fns, const std::string& s, L lang) {
+  size_t from = std::string::npos, to = s.size();
+  for (const char* head : {"class Solution", "struct Solution", "impl Solution"}) {
+    if ((head[0] == 'i') != (lang == L::RUST) || (lang != L::CPP && lang != L::PYTHON && lang != L::RUST)) continue;
+    for (size_t p = s.find(head); p != std::string::npos && from == std::string::npos; p = s.find(head, p + 1)) {
+      const size_t e = p + std::strlen(head);
+      if (e < s.size() && is_ident_char(s[e])) continue;
+      const size_t open = lang == L::PYTHON ? e : s.find_first_of("{;", e);
+      if (open == std::string::npos || s[open] == ';') continue;
+      from = open;
+      to = lang == L::PYTHON ? block_end(s, p) : std::min(match_close(s, open), s.size());
+    }
+  }
+  bool any_pub = false;
+  for (FuncSig& f : fns) {
+    const bool nested = std::any_of(fns.begin(), fns.end(), [&](const FuncSig& o) { return o.pos < f.pos && f.pos < o.end; });
+    if (from != std::string::npos) {
+      f.solution = f.pos > from && f.pos < to && !nested;
+      f.entry = f.solution;
+      if (f.entry && lang == L::CPP) {   // the last access label before it
+        size_t open = s.rfind("public:", f.pos);
+        if (open == std::string::npos || open < from) open = 0;
+        for (const char* closed : {"private:", "protected:"}) {
+          const size_t c = s.rfind(closed, f.pos);
+          if (c != std::string::npos && c > from && c > open) f.entry = false;
+        }
+        if (!open && s.compare(s.rfind("Solution", from) - 6, 5, "class") == 0) f.entry = false;
+      }
+      if (f.entry && lang == L::RUST) any_pub |= f.pos >= 4 && s.compare(f.pos - 4, 4, "pub ") == 0;
+    } else {   // inside nothing: no open bracket, or no indentation, before it
+      const size_t line = s.rfind('\n', f.pos);
+      f.entry = !nested && (lang == L::PYTHON ? f.pos == (line == std::string::npos ? 0 : line + 1) || f.method
+                                              : std::count(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(f.pos), '{') ==
+                                                    std::count(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(f.pos), '}'));
+      if (f.method && lang == L::PYTHON && s.find("class ") != std::string::npos) f.entry = false;   // of some other class
+    }
+  }
+  if (any_pub)
+    for (FuncSig& f : fns) f.entry = f.entry && s.compare(f.pos - 4, 4, "pub ") == 0;
+}
+
+std::vector<FuncSig> find_functions(const std::string& original, L lang) {
+  const std::string s = blank_comments(original, lang);
+  const std::string code = blank_comments(original, lang, false);   // types and defaults may hold literals
   std::vector<FuncSig> out;
   auto word_at = [&](size_t i, const char* w) {
     const size_t n = std::strlen(w);
@@ -225,6 +289,8 @@ std::vector<FuncSig> find_functions(const std::string& code, L lang) {
       if (wh != std::string::npos) ret = trim(ret.substr(0, wh));
       f.ret = ret;
       f.pos = i;
+      f.body = close;
+      f.end = lang == L::PYTHON ? block_end(s, i) : body == std::string::npos ? close : std::min(match_close(s, body), s.size());
       out.push_back(f);
       i = close;
     } else if ((lang == L::C || lang == L::CPP) && s[i] == '(' && i > 0) {
@@ -239,10 +305,21 @@ std::vector<FuncSig> find_functions(const std::string& code, L lang) {
       if (close == std::string::npos) continue;
       size_t after = close;   // must open a body: ") {", ") const {", ") override {"
       while (after < s.size() && (std::isspace(static_cast<unsigned char>(s[after])) || is_ident_char(s[after]))) ++after;
+      std::string trailing;   // "auto f(int n) -> int {"
+      if (lang == L::CPP && s.compare(after, 2, "->") == 0) {
+        const size_t open = s.find_first_of("{;", after);
+        if (open == std::string::npos) continue;
+        trailing = trim(code.substr(after + 2, open - after - 2));
+        after = open;
+      }
       if (after >= s.size() || s[after] != '{') continue;
-      // return type: back to the previous statement boundary
+      // return type: back to the previous statement boundary, or on the line above
       size_t r = b;
       while (r > 0 && std::string(";{}\n").find(s[r - 1]) == std::string::npos) --r;
+      if (trim(s.substr(r, b - r)).empty()) {
+        while (r > 0 && std::isspace(static_cast<unsigned char>(s[r - 1]))) --r;
+        while (r > 0 && std::string(";{}\n:").find(s[r - 1]) == std::string::npos) --r;
+      }
       std::string ret = trim(code.substr(r, b - r));
       const size_t colon = ret.rfind(':');   // "public: int f(" / "Foo::f("
       if (colon != std::string::npos && (colon == 0 || ret[colon - 1] != ':') &&
@@ -251,11 +328,42 @@ std::vector<FuncSig> find_functions(const std::string& code, L lang) {
       if (ret.empty() || ret.find('=') != std::string::npos || ret.find('(') != std::string::npos) continue;  // a call
       bool self = false;
       f.params = parse_params(code.substr(i + 1, close - i - 2), lang, self);
-      f.ret = ret;
+      f.ret = trailing.empty() ? ret : trailing;
       f.pos = b;
+      f.body = close;
+      f.end = std::min(match_close(s, after), s.size());
       out.push_back(f);
       i = close - 1;
     }
+  }
+  mark_entries(out, s, lang);
+  return out;
+}
+
+std::vector<int> lambda_lines(const std::string& code) {
+  const std::string s = blank_comments(code, L::CPP);
+  const std::vector<FuncSig> fns = find_functions(code, L::CPP);
+  std::vector<int> out;
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] != '[') continue;
+    // One that sets a global runs before the program's main.
+    if (std::none_of(fns.begin(), fns.end(), [i](const FuncSig &f) { return f.body <= i && i < f.end; })) continue;
+    size_t before = i;   // after a name or a bracket it is an index
+    while (before > 0 && std::isspace(static_cast<unsigned char>(s[before - 1]))) --before;
+    if (before > 0 && (s[before - 1] == ')' || s[before - 1] == ']' ||
+                       (is_ident_char(s[before - 1]) && (before < 6 || s.compare(before - 6, 6, "return") != 0))))
+      continue;
+    size_t at = match_close(s, i);
+    if (at == std::string::npos) break;
+    at = s.find_first_not_of(" \t\r\n", at);
+    if (at == std::string::npos || s[at] != '(') continue;
+    at = match_close(s, at);
+    if (at == std::string::npos) break;
+    const size_t open = s.find_first_of("{;,)", at);   // "mutable", "-> int"
+    if (open == std::string::npos || s[open] != '{') continue;
+    const size_t first = s.find_first_not_of(" \t\r\n", open + 1);
+    if (first == std::string::npos || s[first] == '}' || s.find('\n', open) > first) continue;
+    out.push_back(1 + static_cast<int>(std::count(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(first), '\n')));
   }
   return out;
 }
@@ -271,8 +379,8 @@ Base scalar_base(const std::string& t) {
   for (const char* w : {"double", "float", "f64", "f32", "float64", "float32"}) if (contains_word(t, w)) return Base::DOUBLE;
   for (const char* w : {"bool"}) if (contains_word(t, w)) return Base::BOOL;
   for (const char* w : {"char", "byte", "rune", "u8"}) if (contains_word(t, w)) return Base::CHAR;
-  for (const char* w : {"long", "i64", "int64", "u64", "uint64", "int64_t"}) if (contains_word(t, w)) return Base::LONG;
-  for (const char* w : {"int", "i32", "usize", "u32", "isize", "int32", "uint", "uint32", "size_t", "unsigned", "short"})
+  for (const char* w : {"long", "i64", "int64", "u64", "uint64", "int64_t", "uint64_t"}) if (contains_word(t, w)) return Base::LONG;
+  for (const char* w : {"int", "i32", "usize", "u32", "isize", "int32", "uint", "uint32", "size_t", "unsigned", "short", "int32_t", "uint32_t"})
     if (contains_word(t, w)) return Base::INT;
   return Base::UNKNOWN;
 }
@@ -289,7 +397,7 @@ VType canonical(const std::string& declared, L lang) {
   v.base = scalar_base(t);
   switch (lang) {
     case L::CPP:    v.dims = count_of(t, "vector<"); break;
-    case L::PYTHON: v.dims = count_of(t, "List[") + count_of(t, "list["); break;
+    case L::PYTHON: v.dims = count_of(t, "List[") + count_of(t, "list[") + count_of(t, "Sequence["); break;
     case L::RUST:   v.dims = count_of(t, "Vec<") + count_of(t, "[") ; break;
     case L::GO:     v.dims = count_of(t, "[]"); break;
     default: break;

@@ -161,13 +161,16 @@ bool indexes_grid(const std::string &code, const std::string &grid, const std::s
   return it->second;
 }
 
-Json::Value scene_json(const VisualScene &s, const std::string &code) {
+// `lows`: which variable is the lower bound of each structure's window. Once the
+// two have crossed, as when a search is over, there is no window left.
+Json::Value scene_json(const VisualScene &s, const std::string &code, std::map<std::string, std::string> &lows, const StepRecord &step) {
   Json::Value j;
   j["title"] = s.title;
   j["type"] = s.type_name;
   j["layout"] = layout_name(s.graph.layout);
   const StructureGraph &g = s.graph;
-  if (g.window_start >= 0 && g.window_end >= 0) {
+  const bool crossed = !g.window_low.empty() && lows.emplace(s.title, g.window_low).first->second != g.window_low;
+  if (g.window_start >= 0 && g.window_end >= 0 && !crossed) {
     j["window"].append(Json::Int64(g.window_start));
     j["window"].append(Json::Int64(g.window_end));
   }
@@ -179,28 +182,27 @@ Json::Value scene_json(const VisualScene &s, const std::string &code) {
   if (g.grid_rows > 0) {
     j["rows"] = g.grid_rows;
     j["cols"] = g.grid_cols;
-    if (!g.focus_row_name.empty()) {
-      // The markers come in the debugger's order, which need not be row, column.
-      const std::string &r = g.focus_row_name, &c = g.focus_col_name;
-      const bool swap = indexes_grid(code, s.title, c, r) && !indexes_grid(code, s.title, r, c);
-      // Two indexes, but not of one cell (a neighbour list: "for v in graph[u]").
-      if (swap || indexes_grid(code, s.title, r, c)) {
-        j["focusRow"] = Json::Int64(swap ? g.focus_col : g.focus_row);
-        j["focusCol"] = Json::Int64(swap ? g.focus_row : g.focus_col);
-        j["focusNames"].append(swap ? c : r);
-        j["focusNames"].append(swap ? r : c);
-      } else {
-        for (const auto &[name, row] : {std::pair(r, g.focus_row), std::pair(c, g.focus_col)}) {
-          if (j.isMember("focusRow") || !indexes_grid(code, s.title, name, "")) continue;
-          j["focusRow"] = Json::Int64(row);
-          j["focusNames"].append(name);
-        }
+    // Which markers are its row and column shows in the code: there may be more of them.
+    for (const auto &[row, r] : g.grid_markers)
+      for (const auto &[col, c] : g.grid_markers) {
+        if (row == col || j.isMember("focusRow") || !indexes_grid(code, s.title, row, col)) continue;
+        j["focusRow"] = Json::Int64(r);
+        j["focusCol"] = Json::Int64(c);
+        j["focusNames"].append(row);
+        j["focusNames"].append(col);
       }
+    // Indexes, but not of one cell (a neighbour list: "for v in graph[u]").
+    for (const auto &[row, r] : g.grid_markers) {
+      if (j.isMember("focusRow") || !indexes_grid(code, s.title, row, "")) continue;
+      j["focusRow"] = Json::Int64(r);
+      j["focusNames"].append(row);
     }
   }
   // A null pointer comes as one node with the variable's name for id and label.
   if (is_linked(g.layout) && g.edges.empty() && !g.nodes.empty() && g.nodes[0].id == s.title && g.nodes[0].label == s.title)
     j["null"] = true;
+  for (const auto &[name, value] : step.variables)
+    if (name == s.title && value.total > value.elements.size()) j["total"] = Json::UInt64(value.total);
   j["cells"] = Json::arrayValue;
   for (const VisualNode &n : s.nodes) {
     Json::Value c;
@@ -334,19 +336,28 @@ std::string answer_text(const RuntimeValue &v) {
   if (v.type_name.empty() && v.raw_value.empty() && v.elements.empty()) return "";
   const RuntimeValue *node = &v;
   std::string list;
+  std::map<std::string, std::string> seen;   // address -> value
   for (int i = 0; i < 200; ++i) {
+    // The debugger may show a node it meets again without its fields.
+    if (const auto again = seen.find(node->raw_value); again != seen.end()) {
+      list += " → back to " + again->second;
+      break;
+    }
     const RuntimeValue *next = nullptr, *val = nullptr;
     for (const auto &[name, f] : node->fields) {
       if (name == "next") next = &f;
       if (name == "val") val = &f;
     }
     if (!next || !val) break;
+    if (node->raw_value.find("0x") != std::string::npos) seen.emplace(node->raw_value, val->to_string());
     list += (list.empty() ? "" : " → ") + val->to_string();
     node = next;
   }
   if (!list.empty()) return list;
   if (v.type_name == "dict" && v.raw_value.rfind("{", 0) == 0) return v.raw_value;   // its keys look like fields
-  return v.fields.empty() && v.raw_value.rfind("0x", 0) != 0 ? readable(v.to_string()) : "";
+  if (!v.fields.empty() || v.raw_value.rfind("0x", 0) == 0) return "";
+  const std::string text = readable(v.to_string());
+  return v.total > v.elements.size() ? text + " and more: " + std::to_string(v.total) + " values" : text;
 }
 
 Json::Value edit_json(const MidRunEdit &e) {
@@ -375,23 +386,29 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   for (const MidRunEdit &e : res.edits) m["edits"].append(edit_json(e));
   if (const std::string text = answer_text(res.answer); !text.empty()) m["answer"] = text;
   const std::string harness_file = crix::path_basename(res.source_path);
+  if (const RunEnding &end = res.trace.ending; end.how != RunEnding::FINISHED) {
+    m["ended"]["how"] = ending_name(end.how);
+    m["ended"]["line"] = res.trace.steps.empty() ? 0 : answer_line(res.trace.steps.back().line, line_offset, lines);
+    if (!end.reason.empty()) m["ended"]["reason"] = end.reason;
+  }
+  std::map<std::string, std::string> lows;
   m["steps"] = Json::arrayValue;
   for (size_t i = 0; i < res.trace.steps.size(); ++i) {
     const StepRecord &s = res.trace.steps[i];
     const VisualScene scene = build_visual_scene(s, i < res.plans.size() ? res.plans[i] : RenderPlan{});
     size_t depth = s.call_stack.size();   // the answer's own calls, not the harness's below them
-    while (depth > 0 && s.call_stack[depth - 1].name.find(res.entry_function) == std::string::npos) --depth;
+    while (depth > 0 && facts::base_function_name(s.call_stack[depth - 1].name) != res.entry_function) --depth;
     Json::Value j;
     j["line"] = answer_line(s.line, line_offset, lines);
     j["function"] = short_function(s.function_name);
     if (!s.return_value.empty()) j["returned"] = readable(s.return_value);
-    if (!s.stdout_chunk.empty()) j["stdout"] = s.stdout_chunk;
+    if (!s.stdout_chunk.empty()) j["stdout"] = in_answer_terms(s.stdout_chunk, res.source_path, line_offset, lines);
     j["scenes"] = Json::arrayValue;   // the main structure first
     if (scene.recursion) {
       if (depth > 1) j["scenes"].append(calls_json(s, depth));
     } else if (!scene.is_empty) {
-      j["scenes"].append(scene_json(scene, answer.function_body));
-      for (const VisualScene &c : scene.companions) j["scenes"].append(scene_json(c, answer.function_body));
+      j["scenes"].append(scene_json(scene, answer.function_body, lows, s));
+      for (const VisualScene &c : scene.companions) j["scenes"].append(scene_json(c, answer.function_body, lows, s));
     }
     j["watches"] = Json::arrayValue;
     for (const VisualProperty &w : scene.watches) {
@@ -447,6 +464,7 @@ public:
           buf.erase(0, nl + 1);
           if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
           Json::Value msg;
+          m_run = Json::nullValue;
           if (!parse_message(line, msg)) fail("message", "not a JSON message");
           else if (msg["type"] == "run") run(msg);
           else fail("message", "unknown message type");
@@ -474,7 +492,8 @@ private:
     return true;
   }
 
-  void send(const Json::Value &v) {
+  void send(Json::Value v) {
+    if (m_run.isUInt()) v["run"] = m_run;
     const std::string line = json_line(v) + "\n";
     for (size_t at = 0; at < line.size();) {
       const ssize_t n = write(m_out.get(), line.data() + at, line.size() - at);
@@ -493,6 +512,7 @@ private:
   }
 
   void run(const Json::Value &msg) {
+    m_run = msg["run"];
     HarnessSpec answer;
     std::string err;
     if (!answer_from_message(msg, answer, err)) return fail("input", err);
@@ -526,6 +546,7 @@ private:
   PlanModel m_model;
   std::string m_model_error;
   crix::UniqueFd m_in, m_out;
+  Json::Value m_run;   // the number the server gave the run under way
 };
 
 }  // namespace

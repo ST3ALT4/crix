@@ -2,11 +2,13 @@
 // answers in every language are wrapped, compiled and run. A toolchain that is
 // not installed skips its cases.
 #include "check.h"
+#include "runtime/harness_code.h"
 #include "common/subprocess.h"
 #include "common/temp_files.h"
 #include "runtime/harness_generator.h"
 #include "common/compiler_helper.h"
 
+#include <tuple>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -406,6 +408,21 @@ int run_harness_gen_tests() {
     CHECK(!build_harness_source(spec, fn, err).empty());
   }
 
+  {
+    HarnessSpec spec;
+    std::string fn, err;
+    spec.inputs = parse_example_inputs("n = 1");
+    for (const auto &[lang, code, why] : {std::tuple{HarnessLanguage::GO, "package main\n\nfunc f(n int) int {\n\treturn n\n}\n", "package"},
+                                          std::tuple{HarnessLanguage::GO, "func f(n int) int {\n\treturn n\n}\nfunc main() {\n}\n", "own main"},
+                                          std::tuple{HarnessLanguage::RUST, "fn f(n: i32) -> i32 { n }\nfn main() {}\n", "own main"}}) {
+      spec.language = lang;
+      spec.function_body = code;
+      CHECK(build_harness_source(spec, fn, err).empty() && err.find(why) != std::string::npos);
+    }
+  }
+  // Lambdas the debugger must be told to stop in.
+  CHECK(crix::harness::lambda_lines("int t = [] () {\n  return 1;\n}();\nint f(int n) {\n  int a[3] = {};\n  auto g = [&](int k) -> int {\n    // why\n    return a[k];\n  };\n"
+                     "  auto h = [](int k) { return k; };\n  return g(a[0]) + h(n);\n}\n") == std::vector<int>{8});
   if (test_example_lines() || test_signatures() || test_odd_values()) return 1;
 
   // Compilers take their time: a few at once.

@@ -7,7 +7,7 @@
   import { groupOf, groups as groupsOf, LINKED } from "./linked";
   import { clampStep, stepDuration } from "./playback";
   import { STAGES, type Edit, type Message, type Result, type Scene, type Value } from "./protocol";
-  import { stops as stopsOf, tell as tellStory } from "./story";
+  import { stops as stopsOf, tell as tellStory, withMembers } from "./story";
 
 
   let received = $state.raw<Result | null>(null);
@@ -22,6 +22,7 @@
   let running = $state(false);
   let error = $state("");
   let connected = $state(false);
+  let current = $state<number | undefined>(); // the code CRIX has now
   let editor = $state(true);
   let showCode = $state(false);
   let everyLine = $state(false);
@@ -34,6 +35,8 @@
 
   const steps = $derived(result?.steps ?? []);
   const step = $derived(steps[at]);
+  // The editor sent other code since: this result can be looked at, not changed.
+  const outdated = $derived(!!received && received.run !== current);
   const story = $derived(result ? tellStory(result) : []);
   const now = $derived(story[at]);
   const stops = $derived(stopsOf(story, everyLine));
@@ -56,8 +59,8 @@
   const early = $derived(["c", "cpp", "rust"].includes(result?.language ?? ""));
   const vars = $derived.by(() => {
     const drawn = new Set((step?.scenes ?? []).flatMap((s) => [s.title, ...(s.nodes ?? []).flatMap((n) => n.pointers ?? [])]));
-    return (step?.vars ?? []).filter((v) => !v.outer && !drawn.has(v.name) && v.name !== "this" && v.name !== "self" && v.name !== "_"
-      && (!early || now?.known.has(v.name)) && !/^([{<]|\[\[|0x0*[1-9a-f])/.test(v.value));
+    return withMembers(step?.vars ?? []).filter((v) => !v.outer && !drawn.has(v.name) && v.name !== "_"
+      && (!early || v.member || now?.known.has(v.name)) && !/^([{<]|\[\[|0x0*[1-9a-f])/.test(v.value));
   });
   const calls = $derived(now?.calls ?? []);
   // In another call the same names hold other values: that is not a change.
@@ -76,6 +79,7 @@
   });
 
   function receive(m: Message) {
+    if (m.type === "stage" || m.type === "error" || m.type === "result") current = m.run;
     if (m.type === "hello") {
       editor = m.editor;
       showCode = !m.editor;
@@ -123,7 +127,7 @@
     told = -1;
     while (told !== at) {
       told = at;
-      await post({ type: "step", step: at, line: now?.line ?? 0, text: now?.text ?? "" });
+      if (!outdated) await post({ type: "step", run: received?.run, step: at, line: now?.line ?? 0, text: now?.text ?? "" });
     }
     telling = false;
   }
@@ -134,23 +138,29 @@
     editing = { name, old, typed: old.replace(/^(['"])(.*)\1$/s, "$2"), error: "" };
   }
   const editElement = (scene: Scene, index: number | string, value: string) => {
-    if (running || !result || !step || !calls.length || (early && !now?.known.has(scene.title))) return null;
+    if (running || outdated || !result || !step || !calls.length || (early && !now?.known.has(scene.title))) return null;
     const name = elementName(scene, step, result.language, index, value);
     // The cells of a text are bare characters.
     const bare = /string|char/.test(scene.type) && !/^'/.test(value) && !/vector|Vec|list/.test(scene.type);
     return name && (() => edit(name, bare ? `'${value}'` : value));
   };
-  function rerun(input: string, edits: { step: number; name: string; value: string }[], step: number) {
+  async function rerun(input: string, edits: { step: number; name: string; value: string }[], step: number) {
+    if (outdated) return;
     returnTo = step;
     editing = null;
     running = true;
     status = "Running again…";
-    post({ type: "rerun", input, edits });
+    const problem = await post({ type: "rerun", run: received?.run, input, edits });
+    if (problem) {
+      running = false;
+      error = problem;
+      returnTo = -1;
+    }
   }
   function saveEdit(e: SubmitEvent) {
     e.preventDefault();
     if (!editing || !result) return;
-    const v = literal(editing.typed, editing.old, result.language);
+    const v = literal(editing.typed, editing.old, result.language, step?.vars.find((v) => v.name === editing!.name.replace(/\[.*/, ""))?.type);
     if ("error" in v) editing.error = v.error;
     else if (v.value === editing.old) editing = null;
     else rerun(result.input ?? "", withEdit(result.edits ?? [], (result.first ?? 0) + at, editing.name, v.value), at);
@@ -213,6 +223,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === "SELECT") return;
+    if (e.key === " " && (e.target as HTMLElement).closest("button, [role=button]")) return; // it presses that
     if ((e.target as HTMLElement).matches("input:not([type=range])")) {
       if (e.key === "Escape") { editing = null; inputTyped = null; }
       return;
@@ -236,7 +247,7 @@
 <svelte:window {onkeydown} />
 
 {#snippet value(v: Value)}
-  {#if !running && step?.line && canEdit(v.value, result?.language ?? "")}
+  {#if !running && !outdated && !v.member && step?.line && canEdit(v.value, result?.language ?? "")}
     <button class="value" onclick={() => edit(v.name, v.value)} title="Change it and run from here">{readable(v.value)}</button>
   {:else}{readable(v.value)}{/if}
 {/snippet}
@@ -263,10 +274,11 @@
     <form class="input" onsubmit={saveInput}>
       <label for="example">Example input</label>
       <input id="example" bind:value={inputTyped} use:focus autocomplete="off" spellcheck="false" />
-      <button class="play" disabled={running || !inputTyped.trim()}>Run</button>
+      <button class="play" disabled={running || outdated || !inputTyped.trim()}>Run</button>
     </form>
   {/if}
   {#if error}<pre class="error" role="alert">{error}</pre>{/if}
+  {#if outdated && !running}<p class="outdated">Below is the run before your last change to the code. It cannot be edited.</p>{/if}
 
   {#if step}
     <main class={{ stale: running || !!error }}>
@@ -331,7 +343,7 @@
                 {#if e.applied}
                   <span><code>{e.name} = {e.after || e.value}</code>{e.before ? ` (was ${e.before})` : ""}</span>
                 {:else}<span><code>{e.name}</code> could not be set to <code>{e.value}</code></span>{/if}
-                <button disabled={running} onclick={() => undo(e)} title="Run without this change and those after it">Undo</button>
+                <button disabled={running || outdated} onclick={() => undo(e)} title="Run without this change and those after it">Undo</button>
               </li>
             {/each}
           </ul>
@@ -387,6 +399,7 @@
   .count { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .error { margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--error); border-radius: 7px; color: var(--error);
            white-space: pre-wrap; max-height: 40vh; overflow: auto; flex: none; }
+  .outdated { margin: 10px 16px 0; color: var(--dim); }
   .empty { margin: auto; color: var(--dim); }
   main { flex: 1; min-height: 0; display: flex; }
   .stale { opacity: 0.45; }

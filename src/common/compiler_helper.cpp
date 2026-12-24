@@ -65,7 +65,7 @@ CompiledTarget prepare_target(const std::string &input_path) {
       cmd = "clang++ -std=c++20 -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
       break;
     case crix::SourceLanguage::RUST:
-      cmd = "rustc --edition 2021 -g \"" + input_path + "\" -o \"" + out_bin + "\"";
+      cmd = std::string("rustc --crate-name ") + RUST_CRATE + " --edition 2021 -g \"" + input_path + "\" -o \"" + out_bin + "\"";
       break;
     case crix::SourceLanguage::GO:
       cmd = "go build -gcflags=\"all=-N -l\" -o \"" + out_bin + "\" \"" + input_path + "\"";

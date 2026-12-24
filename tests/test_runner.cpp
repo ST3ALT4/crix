@@ -14,6 +14,7 @@ int run_structure_graph_tests();
 int run_report_tests();
 int run_server_tests();
 int run_app_tests();
+int run_answers_tests();
 
 struct Suite {
   const char *name;
@@ -43,6 +44,7 @@ int main(int argc, char **argv) {
       {"report", run_report_tests},
       {"server", run_server_tests},
       {"app", run_app_tests},
+      {"answers", run_answers_tests},
   };
 
   int passed = 0;

@@ -199,8 +199,21 @@ RuntimeValue expand(Expansion &ex, const dap::Variable &wrapped, int depth, cons
     child_req.count = MAX_CHILDREN;
     auto child_res = await_response(ex.session->send(child_req));
 
-    const std::vector<dap::Variable> kids =
+    std::vector<dap::Variable> kids =
         child_res.error ? std::vector<dap::Variable>{} : real_variables(child_res.response.variables);
+    // debugpy puts the items after the 100th into an entry "more".
+    while (kids.size() > 100 && kids.back().name == "more") {
+      dap::VariablesRequest rest;
+      rest.variablesReference = kids.back().variablesReference;
+      kids.pop_back();
+      const auto res = await_response(ex.session->send(rest));
+      if (res.error) break;
+      const std::vector<dap::Variable> more = real_variables(res.response.variables);
+      kids.insert(kids.end(), more.begin(), more.end());
+    }
+    size_t total = kids.size();
+    if (sz != std::string::npos) total = std::max<size_t>(total, std::strtoull(rv.raw_value.c_str() + sz + 5, nullptr, 10));
+    if (kids.size() > MAX_CHILDREN) kids.resize(MAX_CHILDREN);
     if (!kids.empty()) {
       bool is_array = false;
       if (rv.type_name.find('[') != std::string::npos ||
@@ -217,6 +230,7 @@ RuntimeValue expand(Expansion &ex, const dap::Variable &wrapped, int depth, cons
 
       if (is_array) {
         rv.kind = ValueKind::ARRAY;
+        if (total > kids.size()) rv.total = total;
         for (const auto &c : kids) {
           rv.elements.push_back(expand(ex, c, depth + 1, current_base_type));
         }

@@ -9,6 +9,7 @@
 #include "runtime/value_reader.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <map>
 #include <unordered_set>
@@ -125,12 +126,20 @@ public:
         m_source(crix::path_basename(session.target().source)), m_return_types(session.target().return_types()),
         m_live(session.target().shows_uninitialized() ? config.graph : nullptr, m_rust) {}
 
-  // Until the program ends, or max_steps. False if the adapter stopped answering.
-  bool run() {
+  // Until the program ends, crashes or hangs, or max_steps.
+  RunEnding run() {
+    const std::vector<StepRecord> &steps = m_result.trace.steps;
     int outside = 0;   // stops in a row outside the traced file
-    while (m_result.trace.steps.size() < m_config.max_steps) {
-      const Stop stop = m_debug.wait_for_stop();
-      if (stop.kind != Stop::STOPPED) return stop.kind != Stop::STALLED;
+    while (steps.size() < m_config.max_steps) {
+      // A slow start is the machine's; a line that takes long is the answer's.
+      const Stop stop = m_debug.wait_for_stop(std::chrono::seconds(steps.empty() ? 60 : 20));
+      m_output += stop.output;
+      if (stop.kind != Stop::STOPPED) {
+        if (stop.kind == Stop::CRASHED) record_crash(stop.thread);
+        if (!steps.empty()) m_result.trace.steps.back().stdout_chunk += m_output;
+        if (stop.kind == Stop::STALLED) return {RunEnding::STALLED, ""};
+        return {stop.reason.empty() ? RunEnding::FINISHED : RunEnding::CRASHED, stop.reason};
+      }
 
       dap::StackTraceRequest st_req;
       st_req.threadId = stop.thread;
@@ -142,7 +151,7 @@ public:
       const std::vector<dap::StackFrame> &frames = st_res.response.stackFrames;
       const dap::Source source = frames[0].source.value({});
       if (!is_user_source(source.name.value(""), source.path.value(""), m_source)) {
-        if (++outside > 30) return true;   // lost in the runtime's startup or shutdown
+        if (++outside > 30) return {};   // lost in the runtime's startup or shutdown
         skip<dap::StepOutRequest>(stop.thread);
         continue;
       }
@@ -154,11 +163,11 @@ public:
         continue;
       }
       outside = 0;
-      record(frames, stop.output);
+      record(frames);
       m_direct = true;
       m_debug.advance<dap::StepInRequest>(stop.thread);
     }
-    return true;
+    return {RunEnding::STEP_LIMIT, ""};
   }
 
 private:
@@ -170,7 +179,24 @@ private:
     m_debug.advance<Request>(thread);
   }
 
-  void record(const std::vector<dap::StackFrame> &frames, const std::string &output) {
+  // The state it crashed in, seen from the answer's innermost function.
+  void record_crash(int64_t thread) {
+    dap::StackTraceRequest req;
+    req.threadId = thread;
+    const auto res = await_response(m_session->send(req));
+    if (res.error) return;
+    std::vector<dap::StackFrame> frames = res.response.stackFrames;
+    const auto user = std::find_if(frames.begin(), frames.end(), [&](const dap::StackFrame &f) {
+      const dap::Source source = f.source.value({});
+      return is_user_source(source.name.value(""), source.path.value(""), m_source);
+    });
+    if (user == frames.end() || user->name.find("crix_h_") != std::string::npos) return;
+    frames.erase(frames.begin(), user);
+    m_direct = false;
+    record(frames);
+  }
+
+  void record(const std::vector<dap::StackFrame> &frames) {
     std::vector<StepRecord> &steps = m_result.trace.steps;
     const dap::StackFrame &top = frames[0];
     StepRecord rec;
@@ -180,12 +206,14 @@ private:
     rec.line = static_cast<int>(top.line);
     rec.col = static_cast<int>(top.column);
     rec.function_name = top.name;
-    rec.stdout_chunk = output;
+    rec.stdout_chunk = std::exchange(m_output, {});
 
-    // Return registers hold a call's value only if nothing ran since it ended.
+    // Return registers hold a call's value only if nothing ran since it ended:
+    // not when the debugger had to go on to the caller's next line.
     if (!steps.empty() && m_direct) {
       const StepRecord &prev = steps.back();
-      if (prev.call_stack.size() == frames.size() + 1 && prev.call_stack[1].name == top.name)
+      if (prev.call_stack.size() == frames.size() + 1 && prev.call_stack[1].name == top.name &&
+          (m_python || prev.call_stack[1].line == rec.line))
         rec.return_value = read_return_value(m_session, top.id, prev.function_name, m_python, m_return_types);
     }
 
@@ -229,6 +257,7 @@ private:
   const std::string m_source;   // base name of the traced file
   const std::map<std::string, std::string> m_return_types;
   LiveLocals m_live;
+  std::string m_output;         // printed since the last recorded step
   bool m_direct = false;        // the last recorded step is the one just before this stop
 };
 
@@ -247,9 +276,10 @@ RuntimeResult runtime_analyze_dap(
   result.error_message = session.start();
   if (!result.error_message.empty()) return result;
 
-  const bool answered = Stepper(session, config, result).run();
+  result.trace.ending = Stepper(session, config, result).run();
   result.error_message = session.finish();
-  if (result.error_message.empty() && !answered) result.error_message = "The debug adapter stopped answering.";
+  if (result.error_message.empty() && result.trace.steps.empty() && result.trace.ending.how == RunEnding::STALLED)
+    result.error_message = "The debug adapter stopped answering.";
   result.success = result.error_message.empty();
   return result;
 }

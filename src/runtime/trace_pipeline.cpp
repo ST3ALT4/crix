@@ -2,6 +2,7 @@
 #include "common/compiler_helper.h"
 #include "common/language.h"
 #include "common/value_utils.h"
+#include "runtime/rust_values.h"
 
 #include <algorithm>
 #include <iostream>
@@ -37,16 +38,20 @@ void annotate_scopes(ExecutionTrace &trace, const ProgramGraph &g) {
 void keep_answer_steps(TracePipelineResult &r) {
   auto &steps = r.trace.steps;
   auto inside = [&](const StepRecord &s) {
-    if (s.function_name.find(r.entry_function) != std::string::npos) return true;
-    for (const auto &f : s.call_stack)
-      if (f.name.find(r.entry_function) != std::string::npos) return true;
-    return false;
+    return facts::base_function_name(s.function_name) == r.entry_function ||
+           std::any_of(s.call_stack.begin(), s.call_stack.end(),
+                       [&](const StackFrameInfo &f) { return facts::base_function_name(f.name) == r.entry_function; });
   };
   size_t first = 0, last = steps.size();
   while (first < steps.size() && !inside(steps[first])) ++first;
   if (first == steps.size()) return;
   while (!inside(steps[last - 1])) --last;
+  if (last < steps.size()) r.trace.ending = {};   // what the harness did later is not the answer's
   last = std::min(last + 1, steps.size());
+  for (size_t i = last; i < steps.size(); ++i)    // printed at last, when buffers are emptied
+    steps[last - 1].stdout_chunk += steps[i].stdout_chunk;
+  std::string &printed = steps[last - 1].stdout_chunk;
+  printed.resize(std::min(printed.size(), printed.find("__CRIX_OUTPUT__:")));   // the harness's own line
   for (size_t i = last - 1; i < steps.size(); ++i)   // the harness keeps it in _result
     for (const auto &v : steps[i].variables)
       if (v.first == "_result") r.answer = v.second;
@@ -124,6 +129,7 @@ TracePipelineResult run_trace_pipeline(
     out.function_plans = cfg.model->plan_functions(out.trace, out.step_facts);
     out.plans = step_plans(out.trace, out.function_plans);
     prepare_for_display(out.trace);
+    if (crix::language_from_path(cfg.source_path) == crix::SourceLanguage::RUST) settle_rust_values(out.trace, source);
   }
   if (!cfg.entry_function.empty()) keep_answer_steps(out);
   return out;

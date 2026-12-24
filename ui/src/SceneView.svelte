@@ -30,6 +30,7 @@
   <h2>{scenes.map((s) => s.title).join(", ")} <span>{kind ?? ""}</span>
     {#if asTable !== null}<button onclick={() => ontable(!asTable)}>{asTable ? "Show as graph" : "Show as table"}</button>{/if}
   </h2>
+  {#if scene.total}<p class="note">Only the first {scene.cells.length || scene.rows} of {scene.total} values are shown.</p>{/if}
   {#if CELL_LAYOUTS.includes(scene.layout)}
     {#if scene.cells.length}<Cells {scene} {extent} onedit={(i, value) => onedit(scene, i, value)} />
     {:else}<p class="note">{scene.type.includes("*") ? "allocated memory, length not known" : "empty"}</p>{/if}

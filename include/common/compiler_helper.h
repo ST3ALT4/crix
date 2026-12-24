@@ -7,6 +7,10 @@
 #include <string>
 
 // A program ready to run. A compiled binary is deleted with it.
+// The crate of every Rust answer: debuggers put it into type names, which must
+// not change from run to run (the render-plan model reads them).
+inline constexpr const char *RUST_CRATE = "crix_answer";
+
 struct CompiledTarget {
   std::string binary_path;   // for Python, the source itself
   std::string source_path;

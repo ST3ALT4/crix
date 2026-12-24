@@ -24,19 +24,19 @@ export function elementName(scene: Scene, step: Step, language: string, index: n
 }
 
 // What was typed as a literal of the same kind as the old value.
-export function literal(typed: string, old: string, language: string): { value: string } | { error: string } {
+export function literal(typed: string, old: string, language: string, type = ""): { value: string } | { error: string } {
   const t = typed.trim();
   if (t.length > 200) return { error: "That is too long." };
   if (NUMBER.test(old)) {
     if (!NUMBER.test(t)) return { error: "Type a number." };
-    return old.includes(".") || language === "python" || !t.includes(".") ? { value: t } : { error: "Type a whole number." };
+    return old.includes(".") || /double|float|f64|f32/.test(type) || language === "python" || !t.includes(".") ? { value: t } : { error: "Type a whole number." };
   }
   if (TRUTH.test(old)) {
     if (!TRUTH.test(t)) return { error: "Type true or false." };
     const v = t.toLowerCase();
     return { value: language === "python" ? v[0].toUpperCase() + v.slice(1) : v };
   }
-  const inner = QUOTED.test(t) ? t.slice(1, -1) : t.replace(/[\\'"]/g, "\\$&");
+  const inner = QUOTED.test(t) ? t.slice(1, -1) : t.replace(/\\[nrt0\\'"]|[\\'"]/g, (c) => (c.length > 1 ? c : `\\${c}`));
   const one = language !== "python"; // a single character
   if (one && !/^(\\.|[^\\])$/u.test(inner)) return { error: "Type one character." };
   return { value: old[0] === '"' ? `"${inner}"` : `'${inner}'` };

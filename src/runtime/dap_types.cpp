@@ -71,6 +71,7 @@ void load_dap_types() {
   static const bool loaded = [] {
     dap::TypeOf<dap::array<dap::any>>::type();
     visit_requests<dap::InitializeRequest, dap::CrixLaunchRequest, dap::SetFunctionBreakpointsRequest,
+                   dap::SetExceptionBreakpointsRequest, dap::SetBreakpointsRequest,
                    dap::ConfigurationDoneRequest, dap::StackTraceRequest, dap::ScopesRequest, dap::VariablesRequest,
                    dap::EvaluateRequest, dap::ReadMemoryRequest, dap::SetVariableRequest, dap::NextRequest,
                    dap::StepInRequest, dap::StepOutRequest, dap::DisconnectRequest>();

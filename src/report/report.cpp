@@ -1,7 +1,6 @@
 #include "report/report.h"
 #include "common/trace_model.h"
 #include "common/value_utils.h"
-#include "runtime/complexity_estimator.h"
 #include "visualizer/structure_graph.h"
 
 #include <iostream>
@@ -28,7 +27,9 @@ bool export_trace_json(const ExecutionTrace& trace, const std::string& output_pa
     return false;
   }
   out << trace.to_json();
-  return true;
+  out.close();
+  if (!out) std::cerr << "Failed to write " << output_path << ".\n";
+  return !out.fail();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -135,11 +136,10 @@ static size_t select_peak_plan_step(const ExecutionTrace& trace) {
   return static_cast<size_t>(best_idx);
 }
 
-// Structure/complexity headline computed at the trace's richest step.
+// The main structure, as it was at the trace's richest step.
 struct TraceHeadline {
   RenderPlan plan;
   std::string primary_var;
-  ComplexityHint complexity;
   StructureGraph graph;
 };
 
@@ -152,7 +152,6 @@ static TraceHeadline analyze_headline(const ExecutionTrace& trace, const std::ve
     h.primary_var = h.plan.vars[static_cast<size_t>(h.plan.primary)].name;
     h.graph       = build_structure_graph(peak_step, h.plan, h.plan.primary);
   }
-  h.complexity  = estimate_complexity(trace, h.primary_var);
   return h;
 }
 
@@ -184,12 +183,12 @@ void report_summary_table(const ExecutionTrace& trace, const std::vector<RenderP
   }
 
   const TraceHeadline head = analyze_headline(trace, plans);
-  const ComplexityHint& cx = head.complexity;
   const StructureGraph& g  = head.graph;
 
   std::printf("\nCRIX Summary — %s (%zu steps, %zu vars)\n",
               filepath.c_str(), trace.steps.size(), snap.size());
-  std::printf("  Complexity : %s (%s)\n", cx.big_o.c_str(), cx.reasoning.c_str());
+  if (trace.ending.how != RunEnding::FINISHED)
+    std::printf("  Ended      : %s%s%s\n", ending_name(trace.ending.how), trace.ending.reason.empty() ? "" : ": ", trace.ending.reason.c_str());
   if (!g.description.empty()) {
     std::printf("  Structure  : %s\n", g.description.c_str());
   }
@@ -244,15 +243,14 @@ void report_summary_json(const ExecutionTrace& trace, const std::vector<RenderPl
   const TraceHeadline head = analyze_headline(trace, plans);
   const RenderPlan&     plan    = head.plan;
   const std::string&    bestVar = head.primary_var;
-  const ComplexityHint& cx      = head.complexity;
   const StructureGraph& g       = head.graph;
 
   std::printf("{\n  \"file\": ");
   json_str(filepath);
   std::printf(",\n  \"mode\": \"trace-summary\",\n");
   std::printf("  \"total_steps\": %zu,\n", trace.steps.size());
-  std::printf("  \"complexity\": "); json_str(cx.big_o); std::printf(",\n");
-  std::printf("  \"complexity_reason\": "); json_str(cx.reasoning); std::printf(",\n");
+  std::printf("  \"ended\": "); json_str(ending_name(trace.ending.how)); std::printf(",\n");
+  if (!trace.ending.reason.empty()) { std::printf("  \"ended_reason\": "); json_str(trace.ending.reason); std::printf(",\n"); }
   std::printf("  \"primary_var\": "); json_str(bestVar); std::printf(",\n");
   std::printf("  \"primary_structure\": "); json_str(g.description); std::printf(",\n");
   std::printf("  \"plan\": [\n");

@@ -64,13 +64,19 @@ def language_of(prog: str) -> str:
 
 def _trace_one(src: str, out_jsonl: str, max_steps: int) -> Tuple[str, bool, str]:
     exe = os.path.join(REPO, "build", "crix-features")
+    part = out_jsonl + ".part"   # whole or not there: --incremental trusts what is there
     try:
-        with open(out_jsonl, "w") as out:
+        with open(part, "w") as out:
             r = subprocess.run([exe, f"--max-steps={max_steps}", "--plan-inputs", "--values", src],
                                cwd=REPO,
                                env=tool_env(), stdout=out, stderr=subprocess.PIPE, text=True, timeout=600)
+        if r.returncode == 0:
+            os.replace(part, out_jsonl)
+        else:
+            os.remove(part)
         return src, r.returncode == 0, r.stderr.strip()[-200:]
     except subprocess.TimeoutExpired:
+        os.remove(part)
         return src, False, "timeout"
 
 

@@ -17,7 +17,7 @@
       {@const edit = onedit?.(i, cell.value)}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <g role={edit ? "button" : undefined} tabindex={edit ? 0 : undefined} onclick={edit}
-         onkeydown={edit ? (e) => { if (e.key === "Enter") { e.preventDefault(); edit(); } } : undefined}
+         onkeydown={edit ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); edit(); } } : undefined}
          class={["cell", { editable: !!edit, changed: cell.changed, focus: scene.focus === i, compared: compared(i) }]}
          style:transform="translate({at.cells[i].x}px, {at.cells[i].y}px)">
         <title>{cell.label} {cell.value}{cell.prev ? ` (was ${cell.prev})` : ""}{edit ? ", click to change" : ""}</title>

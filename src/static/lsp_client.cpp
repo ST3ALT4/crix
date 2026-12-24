@@ -153,6 +153,8 @@ void LspClient::handle(const Json::Value &msg) {
 
 bool LspClient::wait(int id, Json::Value &response, int timeout_ms) {
   if (id < 0) return false;
+  using clock = std::chrono::steady_clock;
+  const auto deadline = clock::now() + std::chrono::milliseconds(timeout_ms);
   while (true) {
     auto it = responses_.find(id);
     if (it != responses_.end()) {
@@ -161,7 +163,8 @@ bool LspClient::wait(int id, Json::Value &response, int timeout_ms) {
       return true;
     }
     Json::Value msg;
-    if (!child_.ok() || !read_message(msg, timeout_ms)) return false;
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now()).count();
+    if (left <= 0 || !child_.ok() || !read_message(msg, static_cast<int>(left))) return false;
     handle(msg);
   }
 }

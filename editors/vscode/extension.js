@@ -104,6 +104,7 @@ function openTab() {
       if (last) toPage(last);
       if (lastStep) toPage(lastStep);
     } else if (m.type === "step") {
+      if (m.run !== last?.run) return; // about older code
       lastStep = m;
       mark();
     } else if (m.type === "rerun" || m.type === "cancel") toCrix(m);

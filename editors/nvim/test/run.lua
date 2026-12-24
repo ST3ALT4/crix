@@ -10,14 +10,14 @@ local crix = require("crix")
 local PAGE = [[
 import sys, json, urllib.request as u
 host, tok = sys.argv[1].split("/?token=")
-at = 0; steps = []
+at = 0; steps = []; run = 0
 def tell():
-    m = {"type": "step", "step": at, "line": steps[at]["line"], "text": f"step {at}"}
+    m = {"type": "step", "run": run, "step": at, "line": steps[at]["line"], "text": f"step {at}"}
     u.urlopen(u.Request(host + "/message", json.dumps(m).encode(), {"X-Crix-Token": tok}))
 for l in u.urlopen(f"{host}/events?token={tok}"):
     if not l.startswith(b"data:"): continue
     m = json.loads(l[5:])
-    if m["type"] == "result": steps = m["steps"]; at = 0; tell()
+    if m["type"] == "result": steps = m["steps"]; run = m["run"]; at = 0; tell()
     elif m["type"] == "move" and steps: at = max(0, min(len(steps) - 1, at + m["by"])); tell()
 ]]
 

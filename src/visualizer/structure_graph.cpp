@@ -110,7 +110,8 @@ std::string payload(const Fields &fields) {
   for (const auto &f : fields) {
     if (f.second.kind != ValueKind::PRIMITIVE || nullish(f.second)) continue;
     const std::string s = f.second.to_string();
-    if (!s.empty() && !crix::has_dap_error(s)) return s;
+    const bool object = s[0] == '<' && s.find(" object at 0x") != std::string::npos;   // Python: a link, not a value
+    if (!s.empty() && !object && !crix::has_dap_error(s)) return s;
   }
   return "";
 }
@@ -170,7 +171,14 @@ struct Builder {
     const RuntimeValue &v = unwrap(raw);
     g.nodes.push_back(make_node(id, address(raw), v.type_name, payload(v.fields), depth == 0));
     int slot = 0;
+    // A node may link elsewhere too (to its parent): then left and right go by their names.
+    auto side_named = [](const std::string &f) { return crix::to_lower(f) == "left" ? 0 : crix::to_lower(f) == "right" ? 1 : -1; };
+    const bool named = binary && std::count_if(v.fields.begin(), v.fields.end(), [&](const auto &f) { return side_named(f.first) >= 0; }) == 2;
     for (const auto &[fname, f] : v.fields) {
+      if (named) {
+        if (side_named(fname) < 0) continue;
+        slot = side_named(fname);
+      }
       if (slot >= max_children) break;
       if (f.kind == ValueKind::ARRAY && !binary) {   // children: [...]
         for (size_t i = 0; i < f.elements.size() && slot < max_children; ++i) {
@@ -233,13 +241,17 @@ struct Builder {
     }
     std::unordered_set<std::string> moved(step.delta.modified_vars.begin(), step.delta.modified_vars.end());
     std::vector<int64_t> bounds, cursors;
+    std::vector<std::string> bound_names;
     std::unordered_map<int64_t, std::vector<std::string>> at;
     for (int m : plan.markers_of(var_index)) {
       const auto &[mname, mval] = step.variables[static_cast<size_t>(m)];
       int64_t k = 0;
       if (!as_int(mval, k)) continue;
       const Display d = plan.vars[static_cast<size_t>(m)].display;
-      if (d == Display::RANGE_BOUND && k >= -1 && k <= static_cast<int64_t>(count)) bounds.push_back(k);
+      if (d == Display::RANGE_BOUND && k >= -1 && k <= static_cast<int64_t>(count)) {
+        bounds.push_back(k);
+        bound_names.push_back(mname);
+      }
       if (k < 0 || k >= static_cast<int64_t>(count)) continue;
       at[k].push_back(mname);
       if (d == Display::INDEX_MARKER) {
@@ -250,6 +262,8 @@ struct Builder {
     if (bounds.size() >= 2) {
       g.window_start = std::max<int64_t>(0, *std::min_element(bounds.begin(), bounds.end()));
       g.window_end = std::min<int64_t>(static_cast<int64_t>(count) - 1, *std::max_element(bounds.begin(), bounds.end()));
+      const auto low = std::min_element(bounds.begin(), bounds.end());
+      if (*low != *std::max_element(bounds.begin(), bounds.end())) g.window_low = bound_names[static_cast<size_t>(low - bounds.begin())];
     }
     if (g.compare_a == -1 && cursors.size() >= 2 && cursors[0] != cursors[1]) {
       g.compare_a = cursors[0];
@@ -281,8 +295,7 @@ struct Builder {
     if (idx.size() >= 2) {
       g.focus_row = idx[0].first;
       g.focus_col = idx[1].first;
-      g.focus_row_name = idx[0].second;
-      g.focus_col_name = idx[1].second;
+      for (const auto &[value, marker] : idx) g.grid_markers.emplace_back(marker, value);
     }
     std::unordered_set<size_t> mutated_rows;
     for (const auto &m : step.delta.array_mutations)

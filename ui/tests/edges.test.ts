@@ -64,17 +64,17 @@ describe("expressions", () => {
 describe("lines of code", () => {
   test("without what is looked for", () => {
     for (const line of ["", "if", "while", "if (", "if ()", "ifx (a)", "// if (a) {", "for (;;) {", "} else {", "notif (a)"]) expect(condition(line, "cpp")).toBeNull();
-    for (const line of ["", "return", "return;", "returned = 3", "x = 1"]) expect(returned(line)).toBeNull();
-    for (const line of ["", "x", "x == 3", "xy = 3", "a.x = 3", "x <= 3", "x != 3"]) expect(assigned(line, "x")).toBeNull();
+    for (const line of ["", "return", "return;", "returned = 3", "x = 1"]) expect(returned(line, "cpp")).toBeNull();
+    for (const line of ["", "x", "x == 3", "xy = 3", "a.x = 3", "x <= 3", "x != 3"]) expect(assigned(line, "x", "cpp")).toBeNull();
   });
   test("with comments, strings and other signs around", () => {
     expect(condition("if (a[(i + 1) % n] == ')' && b == \"(\") { // go", "cpp")?.code).toBe("a[(i + 1) % n] == ')' && b == \"(\"");
     expect(condition("    elif a >= b:  # note: this", "python")).toEqual({ kind: "if", code: "a >= b" });
     expect(condition("while !q.is_empty() {", "rust")).toEqual({ kind: "while", code: "!q.is_empty()" });
-    expect(returned("    return a + b  # sum")).toBe("a + b");
-    expect(returned("  if (x) { return y; }")).toBe("y");
-    expect(returned("    return {a, b};")).toBe("{a, b}");
-    expect(assigned("x -= 2", "x")).toBe("x - (2)");
+    expect(returned("    return a + b  # sum", "python")).toBe("a + b");
+    expect(returned("  if (x) { return y; }", "cpp")).toBe("y");
+    expect(returned("    return {a, b};", "cpp")).toBe("{a, b}");
+    expect(assigned("x -= 2", "x", "python")).toBe("x - (2)");
   });
   test("parameters of functions that are not there, or have none", () => {
     expect(parameters("def f():\n    pass", "f", "python")).toEqual([]);
@@ -107,7 +107,7 @@ describe("the story", () => {
     expect(change("STACK", [], ["1"])).toBe("Put 1 on top of xs.");
     expect(change("STACK", ["1"], [])).toBe("Take 1 off the top of xs. xs is empty now.");
     expect(change("QUEUE", ["1", "2"], ["2"])).toBe("Take 1 from the front of xs.");
-    expect(change("QUEUE", ["1", "1"], ["1"])).toMatch(/^Take 1 from the /);
+    expect(change("QUEUE", ["1", "1"], ["1"])).toBe("Take 1 from the front of xs.");
     expect(change("QUEUE", ["1"], ["0", "1"])).toBe("0 joins the front of xs.");
     expect(change("ARRAY", ["1", "2", "3"], ["1", "3"])).toBe("Remove 2 from xs.");
     expect(change("ARRAY", ["1", "2"], [])).toBe("xs is empty now.");
@@ -228,7 +228,7 @@ describe("drawing", () => {
     expect(changedCells(steps, 1, steps[1].scenes[0]).has("0,0")).toBe(false);
   });
   test("graphs from empty and broken neighbour lists", () => {
-    const code = "for v in g[u]:\n    q.append(v)\n";
+    const code = "u = q.popleft()\nfor v in g[u]:\n    q.append(v)\n";
     const table = (values: string[]) => run(code, [step(1, { u: "0" }, { scenes: [cells("g", "MAP_SET", values)] })]);
     expect(walks(table([])).size).toBe(0);
     expect(walks(table(["0: []"])).size).toBe(0); // no links at all: a table says more

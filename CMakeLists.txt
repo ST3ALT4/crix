@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(crix LANGUAGES CXX)
 
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -23,7 +27,7 @@ else()
     elseif(TARGET cppdap)
         set(CRIX_CPPDAP_TARGET cppdap)
     else()
-        set(CRIX_CPPDAP_TARGET cppdap)
+        message(FATAL_ERROR "cppdap not found: run git submodule update --init, or install it")
     endif()
 endif()
 
@@ -43,7 +47,7 @@ else()
     if(JSONCPP_FOUND)
         set(CRIX_JSONCPP_TARGET PkgConfig::JSONCPP)
     else()
-        set(CRIX_JSONCPP_TARGET jsoncpp)
+        message(FATAL_ERROR "jsoncpp not found: run git submodule update --init, or install it")
     endif()
 endif()
 
@@ -70,8 +74,8 @@ add_library(crix_core STATIC
     src/runtime/mid_run_edit.cpp
     src/runtime/pipe_stream.cpp
     src/runtime/runtime_analyze.cpp
+    src/runtime/rust_values.cpp
     src/runtime/value_reader.cpp
-    src/runtime/complexity_estimator.cpp
     src/runtime/harness_code.cpp
     src/runtime/harness_emit.cpp
     src/runtime/harness_generator.cpp
@@ -140,6 +144,7 @@ add_executable(crix-test
     tests/test_structure_graph.cpp
     tests/test_report.cpp
     tests/test_app.cpp
+    tests/test_answers.cpp
 )
 target_compile_definitions(crix-test PRIVATE CRIX_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_compile_options(crix-test PRIVATE -Wall -Wextra -UNDEBUG)   # the tests use assert()
@@ -152,7 +157,7 @@ target_compile_options(crix-features PRIVATE -Wall -Wextra)
 target_link_libraries(crix-features PRIVATE crix_core)
 # One test per suite, for "ctest -j".
 foreach(suite common harness_gen compiler_and_trace visual_scene fact_extractor program_graph plan_model tracing
-              structure_graph report server app)
+              structure_graph report server app answers)
     add_test(NAME ${suite} COMMAND crix-test --filter=${suite} WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endforeach()
 find_program(NVIM_EXECUTABLE nvim)

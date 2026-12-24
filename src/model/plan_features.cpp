@@ -1,5 +1,6 @@
 #include "model/plan_features.h"
 
+#include "common/compiler_helper.h"
 #include "common/value_utils.h"
 
 #include <algorithm>
@@ -374,7 +375,8 @@ void add_type(const std::string &type, std::vector<int32_t> &out) {
   int n = 0;
   for (const std::string &l : lex_type(type)) {
     if (n == TYPE_LEN) break;
-    out.push_back(lexeme_id(l));
+    // The training programs' crates were named after files that start with a number.
+    out.push_back(l == RUST_CRATE ? LEX_NUM_BIG : lexeme_id(l));
     ++n;
   }
   for (; n < TYPE_LEN; ++n) out.push_back(LEX_PAD);

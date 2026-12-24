@@ -23,8 +23,8 @@ const rows = [[1, 2], [3], [3], []];
 test("neighbour lists become a graph in every language's loop", () => {
   const steps = [step(1, {}, [grid("g", rows), queue("q", ["0"])])];
   expect(walks(result(bfs, steps)).get("g")).toEqual({ here: ["u"], next: ["v"], queue: "q", matrix: false });
-  for (const [language, code] of [["cpp", "for (int v : g[u]) dfs(v);"], ["cpp", "for (const auto& v : g[u]) { seen[v] = 1; }"],
-    ["rust", "for &v in &g[u as usize] { q.push_back(v); }"], ["rust", "for v in g[u].iter() { if seen[*v] {} dfs(v); }"], ["go", "for _, v := range g[u] { dfs(v) }"]])
+  for (const [language, code] of [["cpp", "for (int v : g[u]) dfs(v);"], ["cpp", "for (const auto& v : g[u]) { seen[v] = 1; dfs(v, u); }"],
+    ["rust", "while let Some(u) = q.pop_front() { for &v in &g[u as usize] { q.push_back(v); } }"], ["rust", "for v in g[u].iter() { if seen[*v] {} dfs(v); }"], ["go", "for _, v := range g[u] { dfs(v) }"]])
     expect(walks(result(code, steps, language)).get("g")?.here).toEqual(["u"]);
 });
 
@@ -34,6 +34,12 @@ test("ordinary grids stay tables", () => {
   const total = "for x in g[r]:\n    total += x\n";
   expect(walks(result(total, [step(1, {}, [grid("g", [[1, 0], [0, 1]])])])).size).toBe(0);
   expect(walks(result(bfs, [step(1, {}, [grid("g", [[10, 20], [30, 40]])])])).size).toBe(0); // no such nodes
+});
+
+test("values that are only collected or compared are no nodes", () => {
+  for (const code of ["for i in range(n):\n    for j in range(n):\n        if m[i][j] == 1:\n            cols.append(j)\n",
+    "for r in range(n):\n    for v in m[r]:\n        best = max(best, v)\n"])
+    expect(walks(result(code, [step(1, {}, [grid("m", [[0, 1], [1, 1]])])])).size).toBe(0);
 });
 
 test("a 0/1 matrix connects i and j", () => {

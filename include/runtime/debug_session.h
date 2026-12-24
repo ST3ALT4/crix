@@ -20,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 // The program being traced and how its language and adapter differ.
 struct DebugTarget {
@@ -35,6 +36,9 @@ struct DebugTarget {
   }
   // The function to stop at first, "" = the first line.
   std::string entry() const;
+  // Lines to stop at besides: a C++ lambda called by library code (std::function)
+  // is not stepped into, as the debugger steps over the library.
+  std::vector<int> stops() const;
   // Return types of the program's functions, where they are needed to read a register.
   std::map<std::string, std::string> return_types() const;
 };
@@ -53,12 +57,13 @@ public:
   std::string start();
 
   struct Stop {
-    enum Kind { STOPPED, ENDED, STALLED } kind;
-    int64_t thread = 0;
+    enum Kind { STOPPED, CRASHED, ENDED, STALLED } kind;
+    int64_t thread = 0;   // of STOPPED and CRASHED
     std::string output;   // printed since the last stop
+    std::string reason;   // of a crash. A program that ended by itself (ENDED) may have crashed too
   };
   // Until the program stops or ends, or its adapter dies or no longer answers.
-  Stop wait_for_stop();
+  Stop wait_for_stop(std::chrono::seconds patience);
 
   // Lets a stopped thread go on: NextRequest, StepInRequest or StepOutRequest.
   template <typename Request> void advance(int64_t thread) {
@@ -83,6 +88,9 @@ private:
     bool is_terminated = false;
     int64_t stopped_tid = 0;
     std::string accumulated_stdout;
+    std::string recent;              // the end of all output: lldb-dap does not tell stderr apart
+    std::string fault;               // why it stopped, if not for a step or breakpoint
+    std::optional<int64_t> exit_code;
   };
 
   void register_event_handlers();

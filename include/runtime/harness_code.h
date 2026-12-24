@@ -14,8 +14,11 @@ std::string trim(const std::string& s);
 bool is_ident_char(char c);
 
 // Comments and string/char literal contents replaced by spaces (same length), so
-// scanning for declarations never matches inside them.
-std::string blank_comments(const std::string& s, HarnessLanguage lang);
+// scanning for declarations never matches inside them. `literals` = false keeps those.
+std::string blank_comments(const std::string& s, HarnessLanguage lang, bool literals = true);
+
+// Whether `w` occurs in `s` as a whole word.
+bool contains_word(const std::string& s, const std::string& w);
 
 // Splits on `sep` at nesting depth 0 ((), [], {}, and <> except in "->"), outside "strings".
 std::vector<std::string> split_top(const std::string& s, char sep);
@@ -32,17 +35,24 @@ int count_of(const std::string& s, const std::string& w);
 struct Param {
   std::string name;
   std::string type;  // declared type text, as written ("" when unannotated)
+  bool optional = false;   // it has a default value
 };
 
 struct FuncSig {
   std::string name;
   std::string ret;
   std::vector<Param> params;
-  bool method = false;   // Python: takes self
-  size_t pos = 0;
+  bool method = false;     // Python: takes self
+  bool solution = false;   // directly in `class Solution` / `impl Solution`
+  bool entry = false;      // LeetCode could call it: public there or, without a Solution, not inside anything
+  size_t pos = 0, body = 0, end = 0;   // body: after the parameters; end: past its last character
 };
 
 std::vector<FuncSig> find_functions(const std::string& code, HarnessLanguage lang);
+
+// The first line inside each C++ lambda that is in a function and whose body has
+// lines of its own, from 1.
+std::vector<int> lambda_lines(const std::string& code);
 
 enum class Base { INT, LONG, DOUBLE, BOOL, CHAR, STRING, LIST, TREE, UNKNOWN };
 

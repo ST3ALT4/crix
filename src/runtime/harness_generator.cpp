@@ -6,11 +6,13 @@
 
 #include <json/json.h>
 
-#include <climits>
+#include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <set>
 #include <sstream>
+#include <utility>
 
 using namespace crix::harness;
 
@@ -41,74 +43,141 @@ bool parse_value(const std::string& text, Json::Value& out) {
 // Input binding
 // ─────────────────────────────────────────────────────────────────────────────
 
+// LeetCode's C: "<x>Size", "<x>ColSize" and "return..." are filled by the harness.
+bool filled_by_harness(const Param& p, L lang) {
+  const std::string n = normalize_name(p.name);
+  auto ends = [&](const char* with) { return n.size() > std::strlen(with) && n.compare(n.size() - std::strlen(with), std::string::npos, with) == 0; };
+  return lang == L::C && (ends("size") || ends("sizes") || n.rfind("return", 0) == 0);
+}
+
 // Picks the entry function: `wanted` by name (Rust snake_case matches too), else
-// the function whose parameters match the most input names.
-const FuncSig* pick_entry(const std::vector<FuncSig>& fns, const HarnessSpec& spec) {
-  const FuncSig* best = nullptr;
-  int best_score = INT_MIN;
+// the one whose parameters match the most input names. A function that another
+// one calls is a helper; of equals, the last one is LeetCode's.
+const FuncSig* pick_entry(const std::vector<FuncSig>& fns, const HarnessSpec& spec, const std::string& blank) {
+  if (!spec.function_name.empty()) {
+    const FuncSig* named = nullptr;
+    for (const FuncSig& f : fns)
+      if (normalize_name(f.name) == normalize_name(spec.function_name) && (!named || (f.entry && !named->entry))) named = &f;
+    return named;
+  }
   std::set<std::string> in_names;
   for (const auto& in : spec.inputs) in_names.insert(normalize_name(in.name));
-  for (const auto& f : fns) {
-    if (f.name == "main" || f.name.rfind("crix_h_", 0) == 0 || f.name == "new" || f.name == "__init__" ||
+  auto is_helper = [&](const FuncSig& f) {
+    return std::any_of(fns.begin(), fns.end(), [&](const FuncSig& o) {
+      return o.entry && o.name != f.name && contains_word(blank.substr(o.body, o.end - o.body), f.name);
+    });
+  };
+  const FuncSig* best = nullptr;
+  std::pair<bool, int> best_score;
+  for (const FuncSig& f : fns) {
+    if (!f.entry || f.name == "main" || f.name.rfind("crix_h_", 0) == 0 || f.name == "new" || f.name == "__init__" ||
         f.name == "ListNode" || f.name == "TreeNode")
       continue;
-    if (!spec.function_name.empty()) {
-      if (normalize_name(f.name) == normalize_name(spec.function_name)) return &f;
-      continue;
-    }
-    // +2 per parameter an input fills, -1 per one nothing fills (C's "<x>Size",
-    // "<x>ColSize" and "return..." parameters are filled by the harness)
+    // +2 per parameter an input fills, -1 per one nothing fills
     int score = 0;
     size_t matched = 0, open = 0;
     for (const auto& p : f.params) {
-      const std::string n = normalize_name(p.name);
-      if (in_names.count(n)) { score += 2; ++matched; }
-      else if (!(spec.language == L::C && (n.size() > 4 && (n.compare(n.size() - 4, 4, "size") == 0 ||
-                                                              n.compare(n.size() - 5, 5, "sizes") == 0 ||
-                                                              n.rfind("return", 0) == 0))))
-        { score -= 1; ++open; }
+      if (in_names.count(normalize_name(p.name))) { score += 2; ++matched; }
+      else if (!p.optional && !filled_by_harness(p, spec.language)) { score -= 1; ++open; }
     }
+    const bool fits = matched + open <= spec.inputs.size();
     // No name in common: then the inputs are taken in order, if their number fits.
     if (!matched) score = f.params.empty() ? -1 : open == spec.inputs.size() ? 0 : -100 - static_cast<int>(open);
-    if (score > best_score) { best_score = score; best = &f; }
+    const std::pair<bool, int> rank{fits && !is_helper(f), score};
+    if (!best || rank >= best_score) { best_score = rank; best = &f; }
   }
   return best;
 }
 
-// Binds inputs to parameters by name, else by position when the counts match.
+bool builds(const Bound& b, Base base, L lang) {
+  const VType t = lang == L::C ? VType{scalar_base(b.param.type), 0} : canonical(b.param.type, lang);
+  return b.input && t.base == base && t.dims == 0 && b.value.isArray();
+}
+
+// Inputs that are no parameters but say how to build one: the `pos` of a linked list's cycle.
+bool bind_extra(const TestInput& in, std::vector<Bound>& out, std::string& error, L lang) {
+  if (normalize_name(in.name) != "pos") return false;
+  Json::Value pos;
+  const auto list = std::find_if(out.begin(), out.end(), [&](const Bound& b) { return builds(b, Base::LIST, lang); });
+  if (list == out.end() || !parse_value(in.value, pos) || !pos.isInt()) return false;
+  if (pos.asInt() >= static_cast<int>(list->value.size())) error = "pos = " + in.value + " is outside the list";
+  else if (lang == L::RUST && pos.asInt() >= 0) error = "a Box list in Rust cannot have a cycle";
+  else list->cycle = pos.asInt();
+  return true;
+}
+
+// "p = 5" for a TreeNode: the node of that value in the tree among the inputs.
+bool bind_node(Bound& b, const std::vector<Bound>& out, std::string& error, L lang) {
+  if (!b.input || !b.value.isInt() || !contains_word(b.param.type, "TreeNode")) return true;
+  const auto tree = std::find_if(out.begin(), out.end(), [&](const Bound& o) { return builds(o, Base::TREE, lang); });
+  if (tree == out.end()) return true;   // the type check refuses it
+  if (std::none_of(tree->value.begin(), tree->value.end(), [&](const Json::Value& v) { return v == b.value; })) {
+    error = "there is no node " + b.input->value + " in " + tree->param.name;
+    return false;
+  }
+  b.node_of = tree->param.name;
+  return true;
+}
+
+// Binds inputs to parameters by name, else in order when as many are left of both.
+// Nothing is left out or made up: an answer that runs on other data teaches something wrong.
 bool bind(const FuncSig& f, const HarnessSpec& spec, std::vector<Bound>& out, std::string& error, L lang) {
-  std::vector<bool> used(spec.inputs.size(), false);
-  for (const auto& p : f.params) {
-    Bound b{p, nullptr, Json::Value()};
-    for (size_t i = 0; i < spec.inputs.size(); ++i) {
-      if (!used[i] && normalize_name(spec.inputs[i].name) == normalize_name(p.name)) {
-        b.input = &spec.inputs[i];
-        used[i] = true;
+  std::vector<const TestInput*> left;
+  for (const TestInput& i : spec.inputs) left.push_back(&i);
+  auto fill = [&](Bound& b, size_t i) {
+    b.input = left[i];
+    left.erase(left.begin() + static_cast<std::ptrdiff_t>(i));
+    if (parse_value(b.input->value, b.value)) return true;
+    error = "cannot parse value of '" + b.input->name + "': " + b.input->value;
+    return false;
+  };
+  for (const Param& p : f.params) {
+    out.emplace_back().param = p;
+    for (size_t i = 0; i < left.size(); ++i)
+      if (normalize_name(left[i]->name) == normalize_name(p.name)) {
+        if (!fill(out.back(), i)) return false;
         break;
       }
-    }
-    out.push_back(b);
   }
-  std::vector<size_t> free_inputs;
-  for (size_t i = 0; i < spec.inputs.size(); ++i) if (!used[i]) free_inputs.push_back(i);
-  size_t k = 0;
-  for (auto& b : out) {
-    if (b.input) continue;
-    if (lang == L::C) continue;   // C size / out parameters are filled by emit_c
-    if (k < free_inputs.size()) b.input = &spec.inputs[free_inputs[k++]];
+  for (size_t i = left.size(); i-- > 0;)
+    if (bind_extra(*left[i], out, error, lang)) left.erase(left.begin() + static_cast<std::ptrdiff_t>(i));
+  if (!error.empty()) return false;
+
+  auto needs = [&](const Bound& b) { return !b.input && !filled_by_harness(b.param, lang); };
+  auto open = [&](bool optional) {
+    return static_cast<size_t>(std::count_if(out.begin(), out.end(), [&](const Bound& b) { return needs(b) && (optional || !b.param.optional); }));
+  };
+  // C's sizes may have any name: there, only the inputs decide.
+  if (!left.empty() && (left.size() == open(true) || left.size() == open(false) || (lang == L::C && left.size() == out.size()))) {
+    const bool all = left.size() != open(false);
+    for (Bound& b : out)
+      if (!left.empty() && needs(b) && (all || !b.param.optional) && !fill(b, 0)) return false;
   }
-  for (auto& b : out) {
-    if (!b.input) {
-      if (lang == L::C) continue;
+  if (!left.empty()) {
+    error = "the input has '" + left[0]->name + "', but " + f.name + " has no parameter for it";
+    return false;
+  }
+  while (!out.empty() && !out.back().input && out.back().param.optional) out.pop_back();   // the default stands
+  for (Bound& b : out) {
+    if (!b.input && lang != L::C) {
       error = "no input for parameter '" + b.param.name + "' of " + f.name;
       return false;
     }
-    if (!parse_value(b.input->value, b.value)) {
-      error = "cannot parse value of '" + b.input->name + "': " + b.input->value;
+    if (contains_word(b.param.type, "Node")) {
+      error = "'" + b.param.name + "' is a Node: problems with their own Node class (graphs, N-ary trees, random pointers) are not supported yet";
       return false;
     }
+    if (!bind_node(b, out, error, lang)) return false;
   }
   return true;
+}
+
+// Why no function can be called.
+std::string no_entry(const HarnessSpec& spec, const std::vector<FuncSig>& fns, const std::string& blank) {
+  if (!spec.function_name.empty()) return "function '" + spec.function_name + "' not found";
+  if (!fns.empty() && (contains_word(blank, "class") || contains_word(blank, "impl")))
+    return "there is no function of a Solution to call. Problems where you design a class (LRUCache, Trie) are not supported yet";
+  return "no function found in the code";
 }
 
 } // namespace
@@ -124,15 +193,25 @@ std::map<std::string, std::string> function_return_types(const std::string& code
 }
 
 std::string build_harness_source(const HarnessSpec& spec, std::string& function_name, std::string& error) {
+  error.clear();
   if (spec.function_body.empty()) {
     error = "function_body is empty";
     return "";
   }
   const std::string blank = blank_comments(spec.function_body, spec.language);
   const std::vector<FuncSig> fns = find_functions(spec.function_body, spec.language);
-  const FuncSig* f = pick_entry(fns, spec);
+  const bool go = spec.language == HarnessLanguage::GO, rust = spec.language == HarnessLanguage::RUST;
+  if ((go || rust) && std::any_of(fns.begin(), fns.end(), [](const FuncSig& f) { return f.name == "main" && f.entry; })) {
+    error = "leave out your own main: crix adds one that calls your function";
+    return "";
+  }
+  if (go && blank.compare(std::min(blank.size(), blank.find_first_not_of(" \t\r\n")), 8, "package ") == 0) {
+    error = "leave out the package and import lines: crix adds them";
+    return "";
+  }
+  const FuncSig* f = pick_entry(fns, spec, blank);
   if (!f) {
-    error = spec.function_name.empty() ? "no function found in the code" : "function '" + spec.function_name + "' not found";
+    error = no_entry(spec, fns, blank);
     return "";
   }
   function_name = f->name;
@@ -140,6 +219,9 @@ std::string build_harness_source(const HarnessSpec& spec, std::string& function_
   try {   // jsoncpp throws when a value is not what the type asks for
     if (!bind(*f, spec, args, error, spec.language)) return "";
     return emit_harness(spec, blank, *f, args, error);
+  } catch (const Misfit& e) {
+    error = e.what();
+    return "";
   } catch (const Json::Exception&) {
     error = "an input value does not fit the type of its parameter in " + f->name;
     return "";

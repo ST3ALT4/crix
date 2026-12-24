@@ -80,15 +80,18 @@ def trace(src: str, out: str, max_steps: int = 400) -> bool:
     if os.path.exists(out) and os.path.getsize(out) > 0:
         return True
     exe = os.path.join(REPO, "build", "crix-features")
+    part = out + ".part"      # whole or not there, also when this is interrupted
     try:
-        with open(out, "w") as f:
+        with open(part, "w") as f:
             r = subprocess.run([exe, f"--max-steps={max_steps}", "--values", "--plan-inputs", src], cwd=REPO, env=tool_env(),
                                stdout=f, stderr=subprocess.DEVNULL, timeout=600)
         ok = r.returncode == 0
     except subprocess.TimeoutExpired:
         ok = False
-    if not ok and os.path.exists(out):
-        os.remove(out)
+    if ok:
+        os.replace(part, out)
+    else:
+        os.remove(part)
     return ok
 
 
@@ -1185,6 +1188,8 @@ def process(prog: str, lab: dict, cache: str) -> Optional[Tuple[str, Dict[str, d
     if not trace(src, tpath):
         return None
     idx = scip_index(src, ipath)
+    if idx is None:       # labels without it would be worse, and look the same
+        return None
     steps, functions = [], []
     with open(tpath) as f:
         for line in f:

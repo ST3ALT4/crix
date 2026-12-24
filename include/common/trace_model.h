@@ -19,6 +19,7 @@ struct RuntimeValue {
   std::string raw_value;
   std::vector<RuntimeValue> elements; // for arrays
   std::vector<std::pair<std::string, RuntimeValue>> fields; // for structs
+  size_t total = 0;                   // how many elements there are, if they were not all read
 
   std::string to_string() const;
 };
@@ -61,8 +62,16 @@ struct StepRecord {
   std::unordered_map<std::string, std::string> var_scope_names;  // varname → scope
 };
 
+// How a run ended. Anything but FINISHED leaves the trace short.
+struct RunEnding {
+  enum How { FINISHED, CRASHED, STALLED, STEP_LIMIT } how = FINISHED;
+  std::string reason;   // of a crash, in words
+};
+const char *ending_name(RunEnding::How how);   // "finished", "crashed", "stalled", "step limit"
+
 struct ExecutionTrace {
   std::string source_file;
+  RunEnding ending;
   std::vector<StepRecord> steps;
 
   std::string to_json() const;

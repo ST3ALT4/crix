@@ -11,7 +11,26 @@ export interface Walk {
   matrix: boolean;
 }
 
-const word = (s: string) => new RegExp(`(^|\\W)${s}(\\W|$)`);
+// What stands before "(" without being a function of the answer.
+const LANGUAGE = /^(if|elif|for|while|switch|return|and|or|not|in|range|len|max|min|abs|int|float|str|bool|ord|chr|sum|print|println|printf|sorted|set|list|tuple|dict|Some|Ok|append|swap|to_string|make_pair|pair)$/;
+
+// Whether the code goes on to node `v`: hands it to one of its own functions, or
+// puts it where the current nodes `here` come from. Otherwise it is only a value.
+function goesTo(code: string, v: string, here: string[]): boolean {
+  const from = new Set<string>();
+  for (const u of here)
+    for (const source of [`\\b${u}\\b[^=\\n]*=[^\\n=]*?(\\w+)\\s*(?:(?:\\.|->)\\s*(?:front|top|back|pop\\w*|Pop\\w*)\\s*\\(|\\[\\s*(?:0|-1|len))`, `\\b${u}\\s+in\\s+(\\w+)`, `\\b${u}\\s*:\\s*(\\w+)\\s*\\)`, `\\b${u}\\s*:=\\s*range\\s+(\\w+)`])
+      for (const m of code.matchAll(new RegExp(source, "g"))) from.add(m[1]);
+  for (const s of [...from]) // "level = next_level"
+    for (const m of code.matchAll(new RegExp(`\\b${s}\\s*=\\s*(?:std::move\\(\\s*)?(\\w+)\\)?\\s*;?\\s*$|\\bswap\\(\\s*${s}\\s*,\\s*(\\w+)`, "gm"))) from.add(m[1] ?? m[2]);
+  for (const m of code.matchAll(/(?:(\w+)\s*(?:\.|->)\s*)?(\w+)\s*[({]((?:[^(){}]|\([^()]*\))*)[)}]/g)) {
+    if (!m[3].split(/[,(){}]/).some((a) => a.trim().replace(/^&/, "").replace(/ as \w+$/, "") === v)) continue;
+    if (m[1] && from.has(m[1]) && /append|push|add|insert|emplace|offer|put/i.test(m[2])) return true;
+    if (m[2] === "append" && from.has(m[3].split(",")[0].trim())) return true; // Go
+    if (!m[1] || /^(self|this)$/.test(m[1])) if (!LANGUAGE.test(m[2])) return true;
+  }
+  return false;
+}
 
 function walkOf(code: string, title: string, queues: string[]): Walk | null {
   const t = title.replace(/[^\w]/g, "\\$&");
@@ -20,9 +39,8 @@ function walkOf(code: string, title: string, queues: string[]): Walk | null {
   const row = `&?\\b${t}\\s*(?:\\[\\s*(\\w+)(?:\\s+as\\s+usize)?\\s*\\]|\\.get\\(\\s*&?(\\w+)[^)]*\\))(?:\\.iter\\(\\)|\\.clone\\(\\))?\\s*[:){]`;
   for (const loop of [`for\\s+&?(\\w+)\\s+in\\s+${row}`, `for\\s*\\([^:;()]*?(\\w+)\\s*:\\s*${row}`, `for\\s+\\w+\\s*,\\s*(\\w+)\\s*:=\\s*range\\s+${row}`])
     for (const m of code.matchAll(new RegExp(loop, "g"))) {
-      // The neighbour is used as a node: an index, looked up, or passed on.
-      const v = m[1], rest = code.slice(m.index + m[0].length);
-      if (!new RegExp(`\\[\\s*${v}\\b|\\b${v}\\s+(not\\s+)?in\\b|[(,]\\s*&?${v}\\s*[,)]`).test(rest)) continue;
+      const v = m[1];
+      if (!goesTo(code, v, [m[2] ?? m[3]])) continue;
       here.add(m[2] ?? m[3]);
       next.add(v);
     }
@@ -30,8 +48,7 @@ function walkOf(code: string, title: string, queues: string[]): Walk | null {
     // graph[i][j] says whether i and j are connected; then j alone is passed on.
     if (new RegExp(`\\b${t}\\s*\\[[^\\]]*\\]\\s*\\[[^\\]]*\\]\\s*=[^=]`).test(code)) return null;
     for (const m of code.matchAll(new RegExp(`\\b${t}\\s*\\[\\s*(\\w+)\\s*\\]\\s*\\[\\s*(\\w+)\\s*\\]`, "g"))) {
-      const calls = [...code.matchAll(/(\w+)\s*\(([^()]*)\)/g)];
-      if (!calls.some((c) => !/^(range|len|max|min|abs|if|while|for|int|print)$/.test(c[1]) && c[2].split(",").some((a) => a.trim() === m[2]) && !word(m[1]).test(c[2]))) continue;
+      if (m[1] === m[2] || !goesTo(code, m[2], [m[1]])) continue;
       here.add(m[1]);
       next.add(m[2]);
       matrix = true;
@@ -113,7 +130,8 @@ function asGraph(scene: Scene, step: Step, walk: Walk): Scene {
   }
   return {
     ...scene, layout: "GRAPH", edges, walk,
-    nodes: nodes.map((n) => ({ ...n, pointers: [...new Set([...(n.pointers ?? []), ...(on.get(n.id) ?? [])])] })),
+    nodes: nodes.map((n) => ({ ...n, // The walk's own variables are placed here, not where the engine saw their number.
+      pointers: [...new Set([...(n.pointers ?? []).filter((p) => !walk.here.includes(p) && !walk.next.includes(p)), ...(on.get(n.id) ?? [])])] })),
   };
 }
 

@@ -3,6 +3,16 @@
 #include <sstream>
 #include <algorithm>
 
+const char *ending_name(RunEnding::How how) {
+  switch (how) {
+    case RunEnding::FINISHED:   return "finished";
+    case RunEnding::CRASHED:    return "crashed";
+    case RunEnding::STALLED:    return "stalled";
+    case RunEnding::STEP_LIMIT: return "step limit";
+  }
+  return "";
+}
+
 std::string RuntimeValue::to_string() const {
   if (kind == ValueKind::ARRAY) {
     // Summarize char arrays as strings instead of element-by-element
@@ -150,12 +160,18 @@ bool deque_items(const RuntimeValue &v, RuntimeValue &out) {
 }
 
 // A std::string comes as its text and its insides: only the text is of
-// interest. Goes into lists and structs; true if anything changed.
+// interest. An empty
+// container comes as "size=0". Goes into lists and structs; true if anything changed.
 bool keep_only_text(RuntimeValue &v) {
   const std::string &r = v.raw_value;
   if (v.kind == ValueKind::STRUCT && r.size() >= 2 && r.front() == '"' && r.back() == '"') {
     v.kind = ValueKind::PRIMITIVE;
     v.fields.clear();
+    return true;
+  }
+  if (r == "size=0" && v.elements.empty() && v.fields.empty() && v.kind != ValueKind::ARRAY) {   // an empty container
+    v.kind = ValueKind::ARRAY;
+    v.raw_value.clear();
     return true;
   }
   bool any = false;
