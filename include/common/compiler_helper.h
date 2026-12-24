@@ -42,6 +42,9 @@ struct CompiledTarget {
 
 CompiledTarget prepare_target(const std::string &input_path);
 
+// The Python that has debugpy, else "python3".
+std::string python_program();
+
 std::string detect_dap_adapter(const std::string &source_path);
 
 #endif // COMPILER_HELPER_H

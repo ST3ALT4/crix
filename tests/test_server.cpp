@@ -1,16 +1,9 @@
 // The messages of `crix --stdio` and the HTTP side of `crix --serve`.
+#include "check.h"
 #include "server/engine.h"
 #include "server/server.h"
 
 #include <iostream>
-
-#define CHECK(cond)                                                        \
-  do {                                                                     \
-    if (!(cond)) {                                                         \
-      std::cerr << "  check failed: " #cond " (line " << __LINE__ << ")\n"; \
-      return 1;                                                            \
-    }                                                                      \
-  } while (0)
 
 int run_server_tests() {
   {   // an answer survives the trip through a run message

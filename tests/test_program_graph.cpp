@@ -1,6 +1,7 @@
 // Program graph (src/static/program_graph.cpp): resolve() on a hand-built
 // graph, and one real language-server session per installed server over the
 // model/data/real_programs/. A server that is not on PATH is skipped, not failed.
+#include "check.h"
 #include "common/subprocess.h"
 #include "static/program_graph.h"
 #include "common/trace_model.h"
@@ -11,14 +12,6 @@
 #include <sstream>
 #include <string>
 #include <unistd.h>
-
-#define CHECK(cond)                                                        \
-  do {                                                                     \
-    if (!(cond)) {                                                         \
-      std::cerr << "  check failed: " #cond " (line " << __LINE__ << ")\n"; \
-      return 1;                                                            \
-    }                                                                      \
-  } while (0)
 
 namespace {
 

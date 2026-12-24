@@ -1,26 +1,24 @@
 // Harnesses (src/runtime/harness_generator.cpp): real LeetCode-style
 // answers in every language are wrapped, compiled and run. A toolchain that is
 // not installed skips its cases.
+#include "check.h"
 #include "common/subprocess.h"
+#include "common/temp_files.h"
 #include "runtime/harness_generator.h"
 #include "common/compiler_helper.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <thread>
 #include <unistd.h>
-
-#define CHECK(cond)                                                        \
-  do {                                                                     \
-    if (!(cond)) {                                                         \
-      std::cerr << "  check failed: " #cond " (line " << __LINE__ << ")\n"; \
-      return 1;                                                            \
-    }                                                                      \
-  } while (0)
+#include <vector>
 
 namespace {
 
@@ -55,6 +53,10 @@ int check_case(const Case &c) {
   GeneratedHarness h = generate_harness(spec);
   if (!h.success) std::cerr << "  " << c.expect_fn << ": " << h.error << "\n";
   CHECK(h.success);
+  struct Cleanup {
+    const std::string &path;
+    ~Cleanup() { crix::remove_temp_file(path); }
+  } cleanup{h.source_path};
   CHECK(h.function_name == c.expect_fn);
 
   int status = 0;
@@ -73,8 +75,7 @@ int check_case(const Case &c) {
     std::cerr << "  " << c.expect_fn << ": expected '" << c.expect_output << "' in:\n" << out << "\n";
     return 1;
   }
-  std::cout << "  " << c.expect_fn << " (" << c.tool << ") ok\n";
-  std::remove(h.source_path.c_str());
+  std::cout << std::string("  ") + c.expect_fn + " (" + c.tool + ") ok\n";
   return 0;
 }
 
@@ -201,6 +202,148 @@ const Case CASES[] = {
      "s = \"A man, a plan\"", "is_palindrome", ""},
 };
 
+// Inputs at the edges. The answers check what they get: exit code 3 = wrong.
+const Case EDGES[] = {
+    {HarnessLanguage::C, "gcc", "int f(int* nums, int numsSize, int k) {\n    if (numsSize != 0 || k != INT_MIN) exit(3);\n    return 0;\n}", "nums = [], k = -2147483648", "f", ""},
+    {HarnessLanguage::C, "gcc",
+     "int f(int** grid, int gridSize, int* gridColSize) {\n    if (gridSize != 3 || gridColSize[0] != 2 || gridColSize[1] != 0 || grid[2][0] != -5) exit(3);\n    return 0;\n}",
+     "grid = [[1,2],[],[-5]]", "f", ""},
+    {HarnessLanguage::C, "gcc", "int f(int** grid, int gridSize, int* gridColSize) {\n    if (gridSize != 0) exit(3);\n    return 0;\n}", "grid = []", "f", ""},
+    {HarnessLanguage::C, "gcc", "bool f(char* s, char c, double x, bool b) {\n    if (strcmp(s, \"a\\\"b\\\\, =\") || c != '\\'' || x != 2 || !b) exit(3);\n    return b;\n}",
+     "s = \"a\\\"b\\\\, =\", c = \"'\", x = 2, b = true", "f", ""},
+    {HarnessLanguage::C, "gcc", "int f(char** strs, int strsSize) {\n    if (strsSize != 2 || strs[0][0] || strcmp(strs[1], \"ab\")) exit(3);\n    return 0;\n}", "strs = [\"\",\"ab\"]", "f", ""},
+    {HarnessLanguage::C, "gcc",
+     "struct ListNode* f(struct ListNode** lists, int listsSize) {\n    if (listsSize != 3 || lists[0]->next->val != 4 || lists[1] || lists[2]->next) exit(3);\n    return NULL;\n}",
+     "lists = [[1,4],[],[2]]", "f", ""},
+    {HarnessLanguage::C, "gcc", "int f(struct TreeNode* root, struct ListNode* head) {\n    if (root || head) exit(3);\n    return 0;\n}", "root = [], head = []", "f", ""},
+    {HarnessLanguage::CPP, "g++",
+     "class Solution {\npublic:\n    int f(vector<string>& a, vector<vector<string>>& b, vector<vector<int>>& c, string s) {\n"
+     "        if (a != vector<string>{\"\", \"x\"} || b.size() != 1 || b[0].size() != 2 || c.size() != 1 || !c[0].empty() || !s.empty()) exit(3);\n        return 0;\n    }\n};",
+     "a = [\"\",\"x\"], b = [[\"p\",\"q\"]], c = [[]], s = \"\"", "f", ""},
+    {HarnessLanguage::CPP, "g++",
+     "class Solution {\npublic:\n    long long f(vector<ListNode*>& lists, TreeNode* root, long long k, double x, vector<double> xs, const vector<bool>& b) {\n"
+     "        if (lists.size() != 2 || lists[0] || lists[1]->val != -1 || root->left || root->right->left->val != 0) exit(3);\n"
+     "        if (k != -9007199254740993LL || x != -0.5 || xs != vector<double>{1, 2.5} || b.size() != 2 || !b[0]) exit(3);\n        return k;\n    }\n};",
+     "lists = [[],[-1]], root = [1,null,2,0], k = -9007199254740993, x = -0.5, xs = [1,2.5], b = [true,false]", "f", ""},
+    {HarnessLanguage::CPP, "g++", "class Solution {\npublic:\n    int f(string s, vector<vector<char>>& board) {\n        if (s != \"tab\\there\\r\\n\" || board[0][1] != '\\\\' || board[0][0] != '.') exit(3);\n        return 0;\n    }\n};",
+     "s = \"tab\\there\\r\\n\", board = [[\".\",\"\\\\\"]]", "f", ""},
+    {HarnessLanguage::PYTHON, "python3", "class Solution:\n    def f(self, a, b, c, d, e):\n        return [a, b, c, d, e]\n",
+     "a = [], b = \"it's \\\"q\\\" é\\n\", c = -1.5, d = false, e = [[1],[]]", "f", "__CRIX_OUTPUT__:[[], \"it's \\\"q\\\" \\u00e9\\n\", -1.5, false, [[1], []]]"},
+    {HarnessLanguage::PYTHON, "python3",
+     "class Solution:\n    def f(self, root: Optional[TreeNode], head: Optional[ListNode], n: int) -> bool:\n        return root is None and head is None and n == 10 ** 18\n",
+     "root = [], head = [], n = 1000000000000000000", "f", "__CRIX_OUTPUT__:true"},
+    {HarnessLanguage::PYTHON, "python3",   // names in a docstring are no functions
+     "class Solution:\n    \"\"\"\n    Like def nums(nums, k): but \"better\".\n    def g(self, nums, k):\n    \"\"\"\n    def f(self, nums: List[int], k: int) -> int:\n        return k\n",
+     "nums = [1], k = 4", "f", "__CRIX_OUTPUT__:4"},
+    {HarnessLanguage::GO, "go",
+     "func f(a [][]string, b []byte, x float64, k int64, ok bool, s string) []int {\n\tif len(a) != 2 || len(a[1]) != 0 || string(b) != \"a'\" || x != 2 || k != -5 || !ok || s != \"\" {\n\t\tpanic(\"wrong\")\n\t}\n\treturn []int{}\n}",
+     "a = [[\"x\",\"y\"],[]], b = [\"a\",\"'\"], x = 2, k = -5, ok = true, s = \"\"", "f", "__CRIX_OUTPUT__:[]"},
+    {HarnessLanguage::GO, "go", "func f(root *TreeNode, lists []*ListNode) {\n\tif root != nil || len(lists) != 2 || lists[0] != nil || lists[1].Val != -3 {\n\t\tpanic(\"wrong\")\n\t}\n}",
+     "root = [], lists = [[],[-3]]", "f", ""},
+    {HarnessLanguage::RUST, "rustc",
+     "impl Solution {\n    pub fn f(a: Vec<Vec<char>>, b: Vec<String>, x: f64, k: i64, head: Option<Box<ListNode>>, lists: Vec<Option<Box<ListNode>>>) -> bool {\n"
+     "        assert!(a == vec![vec!['\\'', '\\\\'], vec![]] && b == [\"\", \"q\\\"\"] && x == 2.0 && k == -5 && head.is_none());\n"
+     "        assert!(lists.len() == 2 && lists[0].is_none());\n        true\n    }\n}",
+     "a = [[\"'\",\"\\\\\"],[]], b = [\"\",\"q\\\"\"], x = 2, k = -5, head = [], lists = [[],[1]]", "f", ""},
+    {HarnessLanguage::RUST, "rustc", "impl Solution {\n    pub fn f(nums: &mut Vec<i32>, root: Option<Rc<RefCell<TreeNode>>>) {\n        assert!(nums.is_empty() && root.is_none());\n        nums.push(1);\n    }\n}",
+     "nums = [], root = []", "f", ""},
+};
+
+// Whatever is typed as a value of whatever type: source or an error, never a crash.
+int test_odd_values() {
+  const std::vector<std::pair<HarnessLanguage, std::vector<std::string>>> types = {
+      {HarnessLanguage::C, {"int x", "double x", "bool x", "char x", "char* x", "int* x, int xSize", "char** x, int xSize", "int** x, int xSize, int* xColSize",
+                            "struct ListNode* x", "struct TreeNode* x", "struct ListNode** x, int xSize", "bool* x, int xSize", "double* x, int xSize", "FILE* x"}},
+      {HarnessLanguage::CPP, {"int x", "double x", "bool x", "char x", "string x", "vector<int>& x", "vector<vector<char>>& x", "vector<string> x", "ListNode* x",
+                              "TreeNode* x", "vector<TreeNode*> x", "vector<bool> x", "vector<double> x", "Foo x"}},
+      {HarnessLanguage::PYTHON, {"x", "x: int", "x: float", "x: bool", "x: str", "x: List[int]", "x: List[List[str]]", "x: Optional[ListNode]", "x: Optional[TreeNode]", "x: Foo"}},
+      {HarnessLanguage::RUST, {"x: i32", "x: f64", "x: bool", "x: char", "x: String", "x: Vec<i32>", "x: Vec<Vec<char>>", "x: Option<Box<ListNode>>",
+                               "x: Option<Rc<RefCell<TreeNode>>>", "x: Vec<f64>", "x: Foo"}},
+      {HarnessLanguage::GO, {"x int", "x float64", "x bool", "x byte", "x string", "x []int", "x [][]byte", "x *ListNode", "x *TreeNode", "x []float64", "x Foo"}}};
+  const char *values[] = {"", "null", "[]", "[null]", "[[]]", "[[null]]", "{}", "{\"a\":1}", "[{\"a\":1}]", "1", "-1.5", "1e400", "99999999999999999999999", "[99999999999999999999999]",
+                          "true", "\"\"", "\"abc\"", "[\"a\"]", "[1,\"a\",null,true,[2]]", "[[1],2]", "'a'", "[1,2", "]", "\"", "nan", "[1.5]", "\"\xff\"", "[true]"};
+  for (const auto &[lang, params] : types)
+    for (const std::string &p : params)
+      for (const char *v : values) {
+        HarnessSpec spec;
+        spec.language = lang;
+        spec.function_body = lang == HarnessLanguage::PYTHON ? "def f(" + p + "):\n    pass\n"
+                             : lang == HarnessLanguage::RUST ? "fn f(" + p + ") {}\n"
+                             : lang == HarnessLanguage::GO   ? "func f(" + p + ") {}\n"
+                                                             : "void f(" + p + ") {}\n";
+        spec.inputs = {{"x", "", v}};
+        std::string fn, err;
+        try {
+          CHECK(build_harness_source(spec, fn, err).empty() == !err.empty());
+        } catch (const std::exception &e) {
+          std::cerr << "  f(" << p << ") with x = " << v << ": " << e.what() << "\n";
+          return 1;
+        }
+      }
+  return 0;
+}
+
+int test_example_lines() {
+  auto count = [](const std::string &s) { return parse_example_inputs(s).size(); };
+  CHECK(count("") == 0 && count("   \n ") == 0 && count("Input:") == 0 && count("[1,2]") == 0 && count("= 3") == 0);
+  auto in = parse_example_inputs("nums = [1,2],\r\nk = 3\r\n");   // pasted from Windows
+  CHECK(in.size() == 2 && in[0].value == "[1,2]" && in[1].value == "3");
+  in = parse_example_inputs("board = [\r\n  [1,\r\n 2],\n  [3]\n]\nk = 3");
+  CHECK(in.size() == 2 && in[1].value == "3");
+  HarnessSpec spec;
+  spec.language = HarnessLanguage::PYTHON;
+  spec.function_body = "def f(board, k):\n    pass\n";
+  spec.inputs = in;
+  std::string fn, err;
+  CHECK(build_harness_source(spec, fn, err).find("board = [[1, 2], [3]]") != std::string::npos);
+  in = parse_example_inputs("s = \"a = 1, b = 2\", t = \"]\", u = \"\\\\\", v = 1");   // signs inside strings
+  CHECK(in.size() == 4 && in[0].value == "\"a = 1, b = 2\"" && in[1].value == "\"]\"" && in[2].value == "\"\\\\\"" && in[3].value == "1");
+  in = parse_example_inputs("nums=[1],k=2");
+  CHECK(in.size() == 2 && in[0].name == "nums" && in[1].value == "2");
+  in = parse_example_inputs("input: a = 1, 2, 3");
+  CHECK(in.size() == 1 && in[0].value == "1, 2, 3");
+
+  CHECK(example_in_comment("").empty() && example_in_comment("// input:").empty() && example_in_comment("int input = 3;").empty());
+  CHECK(example_in_comment("x\r\n\t//Input:  k = 1 \r\n// input: k = 2\r\n") == "k = 1");   // the first one
+  CHECK(example_in_comment("# input: k = 1") == "k = 1");
+  return 0;
+}
+
+int test_signatures() {
+  auto entry = [](HarnessLanguage l, const std::string &code, const std::string &input, const std::string &name = "") {
+    HarnessSpec s;
+    s.language = l;
+    s.function_body = code;
+    s.function_name = name;
+    s.inputs = parse_example_inputs(input);
+    std::string fn, err;
+    return build_harness_source(s, fn, err).empty() ? "error: " + err : fn;
+  };
+  using H = HarnessLanguage;
+  // comments, strings, calls, constructors and lambdas are not the entry
+  CHECK(entry(H::CPP, "// int g(int k) { }\n/* int h(int k) { } */\nclass Solution {\npublic:\n    Solution() {}\n    int f(int k) {\n        auto go = [&](int k) { return k; };\n"
+                      "        if (k) { return go(k); }\n        return 0;\n    }\n};", "k = 1") == "f");
+  CHECK(entry(H::C, "static int help(int a, int b) { return a; }\nint f(int k)\n{\n    return help(k, 1);\n}", "k = 1") == "f");
+  CHECK(entry(H::PYTHON, "def f(k: int = 3, *args) -> int:\n    s = 'def g(k):'\n    return k", "k = 1") == "f");
+  CHECK(entry(H::GO, "func (s *S) k(k int) {}\nfunc f(a, b int, s string) {}", "a = 1, b = 2, s = \"x\"") == "f");
+  CHECK(entry(H::RUST, "impl Solution {\n    fn f<T: Ord>(mut k: i32) -> i32 { k }\n}", "k = 1") == "f");
+  // a wanted name, also in the other spelling; one that is not there
+  CHECK(entry(H::RUST, "fn a(k: i32) {}\nfn two_sum(k: i32) {}", "k = 1", "twoSum") == "two_sum");
+  CHECK(entry(H::RUST, "fn a(k: i32) {}", "k = 1", "b") == "error: function 'b' not found");
+  // names that differ are filled in order; too few inputs are an error
+  CHECK(entry(H::PYTHON, "def f(a, b):\n    pass\n", "x = 1, y = 2") == "f");
+  CHECK(entry(H::PYTHON, "def f(a, b):\n    pass\n", "a = 1").find("'b'") != std::string::npos);
+  for (const char *none : {"", "x = 3\n", "def", "def f", "def f(", "def f(a", "class Solution:\n    pass\n"}) CHECK(entry(H::PYTHON, none, "a = 1").rfind("error: ", 0) == 0);
+  for (const char *none : {"int", "int f(", "int f(int a", "int f(int a)", "int f(int a);", "}{", "/*", "\"", "'", "int main() { return 0; }"})
+    CHECK(entry(H::CPP, none, "a = 1").rfind("error: ", 0) == 0);
+
+  for (const auto &[name, ok] : std::vector<std::pair<const char *, bool>>{{"C", true}, {"C++", true}, {"Python", true}, {"RS", true}, {"golang", false}, {"", false}, {"java", false}}) {
+    H l;
+    CHECK(harness_language_from_name(name, l) == ok);
+  }
+  return 0;
+}
+
 }  // namespace
 
 int run_harness_gen_tests() {
@@ -267,8 +410,21 @@ int run_harness_gen_tests() {
     CHECK(!build_harness_source(spec, fn, err).empty());
   }
 
-  for (const Case &c : CASES)
-    if (check_case(c)) return 1;
+  if (test_example_lines() || test_signatures() || test_odd_values()) return 1;
+
+  // Compilers take their time: a few at once.
+  std::vector<const Case *> all;
+  for (const Case &c : CASES) all.push_back(&c);
+  for (const Case &c : EDGES) all.push_back(&c);
+  std::atomic<size_t> next{0};
+  std::atomic<int> failed{0};
+  std::vector<std::thread> workers;
+  for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); ++i)
+    workers.emplace_back([&] {
+      for (size_t k; (k = next++) < all.size();) failed += check_case(*all[k]);
+    });
+  for (auto &w : workers) w.join();
+  if (failed) return 1;
   std::cout << "[Test] All HarnessGenerator tests passed successfully!\n";
   return 0;
 }

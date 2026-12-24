@@ -142,9 +142,10 @@ An answer file is the code as you would submit it. Its input may stand in a comm
 
 ## Tests
 
-Run the unit test binary (`harness_gen`, `compiler_and_trace`, `visual_scene`, `fact_extractor`, `program_graph`, `plan_model`, `tracing`, `server`) via CTest or directly:
-
 ```bash
-ctest --test-dir build --output-on-failure
-./build/crix-test
+ctest --test-dir build --output-on-failure -j4   # everything: C++ suites, the page, the Neovim plugin
+./build/crix-test --filter=harness_gen           # one C++ suite
+cd ui && bun test                                # the page alone
 ```
+
+The suites are `common`, `harness_gen`, `compiler_and_trace`, `visual_scene`, `fact_extractor`, `program_graph`, `plan_model`, `tracing`, `structure_graph`, `report`, `server` and `app` (the built `crix`, driven as an editor and as the page do). Cases whose compiler, debugger or language server is not installed are skipped.

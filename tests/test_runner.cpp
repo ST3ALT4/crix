@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 
+int run_common_tests();
 int run_harness_gen_tests();
 int run_compiler_and_trace_tests();
 int run_visual_scene_tests();
@@ -9,7 +10,10 @@ int run_fact_extractor_tests();
 int run_program_graph_tests();
 int run_plan_model_tests();
 int run_tracing_tests();
+int run_structure_graph_tests();
+int run_report_tests();
 int run_server_tests();
+int run_app_tests();
 
 struct Suite {
   const char *name;
@@ -27,6 +31,7 @@ int main(int argc, char **argv) {
   }
 
   std::vector<Suite> suites = {
+      {"common", run_common_tests},
       {"harness_gen", run_harness_gen_tests},
       {"compiler_and_trace", run_compiler_and_trace_tests},
       {"visual_scene", run_visual_scene_tests},
@@ -34,7 +39,10 @@ int main(int argc, char **argv) {
       {"program_graph", run_program_graph_tests},
       {"plan_model", run_plan_model_tests},
       {"tracing", run_tracing_tests},
+      {"structure_graph", run_structure_graph_tests},
+      {"report", run_report_tests},
       {"server", run_server_tests},
+      {"app", run_app_tests},
   };
 
   int passed = 0;

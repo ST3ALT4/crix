@@ -87,6 +87,10 @@ flowchart LR
 | `tests/test_visual_scene.cpp` | Changed cells and windows from a plan, caller-frame variables, companion and empty structures. |
 | `tests/test_server.cpp`, `ui/tests/` | Messages, HTTP parsing, edits; the page's sentences, expressions and layouts. |
 | `tests/test_fact_extractor.cpp`, `tests/test_program_graph.cpp` | Facts; program graphs from clangd, gopls, pyright and rust-analyzer (skips missing servers). |
+| `tests/test_common.cpp`, `tests/test_report.cpp` | Debugger texts, child processes, temporary files, deltas and trace JSON; the headless summary and the growth guess. |
+| `tests/test_structure_graph.cpp` | Empty, cyclic, ragged, cut-off and unreadable structures in every layout. |
+| `tests/test_app.cpp` | The built `crix` end to end: options, `--stdio` and `--serve` messages, errors, crashes, endless runs, edits, cancelling, no files left behind. |
+| `editors/nvim/test/run.lua` | The Neovim plugin in a real Neovim, with a stand-in for the page. |
 | `tests/test_plan_model.cpp` | Refusal without a model, plan helpers, structure graphs per layout, name-free model inputs. |
 | `tools/crix_features.cpp` | `crix-features`: traces a program (or a LeetCode testcase with `--arena=`) and dumps per step the model inputs (`--plan-inputs`), labeller values (`--values`) and, with `--model=DIR`, raw and smoothed predictions. |
 | `model/plan/` | The render-plan model: `features.py` (sizes + dump loading), `model.py` (the staged GCN), `train.py`, `compare.py` (trains three seeds, picks one), `export_onnx.py`, `evaluate.py`, `test_parity.py`. |

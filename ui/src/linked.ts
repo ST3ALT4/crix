@@ -308,7 +308,7 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
   for (const [id, n] of nodes) {
     n.links.forEach((l, k) => {
       const a = place.get(id)!, b = place.get(l.to);
-      if (!b) return;
+      if (!b || !nodes.has(l.to)) return; // cut off: a long list ends where the trace does
       const both = l.to !== id && pairs.has(`${l.to}>${id}`);
       if (graph && both && order.get(l.to)! < order.get(id)! && nodes.get(l.to)!.links.some((x) => x.to === id)) return; // one line for the two directions
       const ax = a.x + w / 2, ay = a.y + h / 2, bx = b.x + w / 2, by = b.y + h / 2;

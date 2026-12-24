@@ -1,10 +1,13 @@
 #include "runtime/harness_generator.h"
+#include "common/temp_files.h"
 #include "common/value_utils.h"
 
 #include <json/json.h>
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -61,6 +64,11 @@ std::string blank_comments(const std::string& s, L lang) {
         ++i;
       }
       if (i < s.size()) { out[i] = ' '; if (i + 1 < s.size()) out[i + 1] = ' '; i += 2; }
+    } else if (py && (c == '"' || c == '\'') && s.compare(i, 3, std::string(3, c)) == 0) {   // docstring
+      const size_t close = s.find(std::string(3, c), i + 3);
+      const size_t end = close == std::string::npos ? s.size() : close + 3;
+      for (; i < end; ++i)
+        if (s[i] != '\n') out[i] = ' ';
     } else if (c == '"' || (c == '\'' && lang != L::RUST)) {
       // Rust lifetimes ('a) make ' unreliable; its char literals hold no delimiters that matter here.
       const char q = c;
@@ -381,6 +389,7 @@ std::string quote(const std::string& s, char q = '"') {
     if (c == '\\' || c == q) { o += '\\'; o += c; }
     else if (c == '\n') o += "\\n";
     else if (c == '\t') o += "\\t";
+    else if (c == '\r') o += "\\r";
     else o += c;
   }
   return o + q;
@@ -401,6 +410,7 @@ std::string number(const Json::Value& v, Base b, L lang) {
     if (lang == L::RUST && s.find_first_of(".eE") == std::string::npos) s += ".0";
     return s;
   }
+  if (v.isDouble() && !v.isIntegral() && std::abs(v.asDouble()) >= 9.2e18) throw Json::LogicError("number too large");
   long long n = v.isNumeric() ? static_cast<long long>(v.asDouble()) : v.isString() ? std::atoll(v.asCString()) : 0;
   if (v.isIntegral()) n = v.asLargestInt();
   return std::to_string(n);
@@ -705,7 +715,7 @@ struct Bound {
 // the function whose parameters match the most input names.
 const FuncSig* pick_entry(const std::vector<FuncSig>& fns, const HarnessSpec& spec) {
   const FuncSig* best = nullptr;
-  int best_score = -1;
+  int best_score = INT_MIN;
   std::set<std::string> in_names;
   for (const auto& in : spec.inputs) in_names.insert(normalize_name(in.name));
   for (const auto& f : fns) {
@@ -719,14 +729,17 @@ const FuncSig* pick_entry(const std::vector<FuncSig>& fns, const HarnessSpec& sp
     // +2 per parameter an input fills, -1 per one nothing fills (C's "<x>Size",
     // "<x>ColSize" and "return..." parameters are filled by the harness)
     int score = 0;
+    size_t matched = 0, open = 0;
     for (const auto& p : f.params) {
       const std::string n = normalize_name(p.name);
-      if (in_names.count(n)) score += 2;
+      if (in_names.count(n)) { score += 2; ++matched; }
       else if (!(spec.language == L::C && (n.size() > 4 && (n.compare(n.size() - 4, 4, "size") == 0 ||
                                                               n.compare(n.size() - 5, 5, "sizes") == 0 ||
                                                               n.rfind("return", 0) == 0))))
-        score -= 1;
+        { score -= 1; ++open; }
     }
+    // No name in common: then the inputs are taken in order, if their number fits.
+    if (!matched) score = f.params.empty() ? -1 : open == spec.inputs.size() ? 0 : -100 - static_cast<int>(open);
     if (score > best_score) { best_score = score; best = &f; }
   }
   return best;
@@ -1076,13 +1089,18 @@ std::string build_harness_source(const HarnessSpec& spec, std::string& function_
   }
   function_name = f->name;
   std::vector<Bound> args;
-  if (!bind(*f, spec, args, error, spec.language)) return "";
-  switch (spec.language) {
-    case L::CPP:    return emit_cpp(spec, blank, *f, args, error);
-    case L::PYTHON: return emit_python(spec, blank, *f, args, error);
-    case L::RUST:   return emit_rust(spec, blank, *f, args, error);
-    case L::GO:     return emit_go(spec, blank, *f, args, error);
-    default:        return emit_c(spec, blank, *f, args, error);
+  try {   // jsoncpp throws when a value is not what the type asks for
+    if (!bind(*f, spec, args, error, spec.language)) return "";
+    switch (spec.language) {
+      case L::CPP:    return emit_cpp(spec, blank, *f, args, error);
+      case L::PYTHON: return emit_python(spec, blank, *f, args, error);
+      case L::RUST:   return emit_rust(spec, blank, *f, args, error);
+      case L::GO:     return emit_go(spec, blank, *f, args, error);
+      default:        return emit_c(spec, blank, *f, args, error);
+    }
+  } catch (const Json::Exception&) {
+    error = "an input value does not fit the type of its parameter in " + f->name;
+    return "";
   }
 }
 
@@ -1093,16 +1111,11 @@ GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& ou
 
   std::string path = out_path;
   if (path.empty()) {
-    char tmpl[64];
-    snprintf(tmpl, sizeof(tmpl), "/tmp/crix_arena_XXXXXX");
-    const int fd = mkstemp(tmpl);
-    if (fd < 0) {
-      result.error = "mkstemp failed";
+    path = crix::make_temp_file("crix_arena_", harness_extension(spec.language));
+    if (path.empty()) {
+      result.error = "cannot create a file in /tmp";
       return result;
     }
-    close(fd);
-    path = std::string(tmpl) + harness_extension(spec.language);
-    if (rename(tmpl, path.c_str()) != 0) path = tmpl;
   }
   std::ofstream f(path);
   if (!f) {
@@ -1119,10 +1132,20 @@ std::vector<TestInput> parse_example_inputs(const std::string& pasted) {
   // LeetCode's "Input: " label, and one input per line, are accepted too.
   std::string text = trim(pasted);
   if (text.compare(0, 6, "Input:") == 0 || text.compare(0, 6, "input:") == 0) text = trim(text.substr(6));
-  for (size_t i = 0; i < text.size(); ++i)
-    if (text[i] == '\n') text[i] = i && (text[i - 1] == ',' || text[i - 1] == '[') ? ' ' : ',';
+  int depth = 0;
+  bool quoted = false;
+  for (size_t i = 0; i < text.size(); ++i) {
+    char& c = text[i];
+    if (quoted && c == '\\') ++i;
+    else if (c == '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (c == '[' || c == '{') ++depth;
+    else if (c == ']' || c == '}') --depth;
+    else if (c == '\n') c = depth > 0 ? ' ' : ',';   // a value may go over several lines
+  }
   std::vector<TestInput> out;
   for (const std::string& part : split_top(text, ',')) {
+    if (part.empty()) continue;   // "a = 1,\nb = 2"
     const size_t eq = part.find('=');
     if (eq == std::string::npos) {
       if (!out.empty()) out.back().value += ", " + part;   // a comma inside an unbracketed value

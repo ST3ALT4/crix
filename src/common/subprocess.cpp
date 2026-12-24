@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <cstdlib>
 #include <sstream>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -29,6 +30,9 @@ PipedChild spawn_piped(const std::vector<std::string> &argv, bool silence_stderr
     close(to_child[1]);
     return child;
   }
+
+  // Not for other children: one that holds our end open would keep this one waiting.
+  for (int fd : {to_child[0], to_child[1], from_child[0], from_child[1]}) fcntl(fd, F_SETFD, FD_CLOEXEC);
 
   const pid_t parent = getpid();
   pid_t pid = fork();
@@ -92,11 +96,16 @@ void kill_and_reap(PipedChild &child) {
 
 bool program_exists(const std::string &cmd) {
   const std::string prog = cmd.substr(0, cmd.find(' '));
-  if (prog.find('/') != std::string::npos) return access(prog.c_str(), X_OK) == 0;
+  auto runs = [](const std::string &path) {   // folders are "executable" too
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && access(path.c_str(), X_OK) == 0;
+  };
+  if (prog.empty()) return false;
+  if (prog.find('/') != std::string::npos) return runs(prog);
   const char *path = std::getenv("PATH");
   std::istringstream dirs(path ? path : "");
   for (std::string dir; std::getline(dirs, dir, ':');)
-    if (!dir.empty() && access((dir + "/" + prog).c_str(), X_OK) == 0) return true;
+    if (!dir.empty() && runs(dir + "/" + prog)) return true;
   return false;
 }
 

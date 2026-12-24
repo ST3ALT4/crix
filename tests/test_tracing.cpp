@@ -1,5 +1,6 @@
 // Traces real programs through the debug adapters: values the tracer has to
 // read carefully or rebuild. Cases whose tools are not installed are skipped.
+#include "check.h"
 #include "common/compiler_helper.h"
 #include "common/subprocess.h"
 #include "common/value_utils.h"
@@ -8,14 +9,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
-
-#define CHECK(cond)                                                        \
-  do {                                                                     \
-    if (!(cond)) {                                                         \
-      std::cerr << "  check failed: " #cond " (line " << __LINE__ << ")\n"; \
-      return 1;                                                            \
-    }                                                                      \
-  } while (0)
 
 #ifndef CRIX_TEST_FIXTURE_DIR
 #define CRIX_TEST_FIXTURE_DIR "tests/fixtures"

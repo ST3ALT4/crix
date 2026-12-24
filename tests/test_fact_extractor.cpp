@@ -1,16 +1,9 @@
 // Program facts (src/static/fact_extractor.cpp) on small sources in each
 // language, with hand-built traces (no debugger needed).
+#include "check.h"
 #include "static/fact_extractor.h"
 
 #include <iostream>
-
-#define CHECK(cond)                                                        \
-  do {                                                                     \
-    if (!(cond)) {                                                         \
-      std::cerr << "  check failed: " #cond " (line " << __LINE__ << ")\n"; \
-      return 1;                                                            \
-    }                                                                      \
-  } while (0)
 
 namespace {
 

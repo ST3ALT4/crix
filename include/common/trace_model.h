@@ -73,8 +73,8 @@ StepDelta compute_delta(const StepRecord &prev_step, const StepRecord &curr_step
 
 // Values as a reader expects them. A C array parameter is a pointer, so the trace
 // has only its first element: it becomes the caller's array of that name. A Python
-// deque is an object with its items as fields: it becomes a list. The steps' deltas
-// follow. The render-plan model reads the trace as recorded: call this after planning.
+// deque is an object with its items as fields: it becomes a list. A std::string is
+// a struct: only its text stays. The steps' deltas follow. The render-plan model reads the trace as recorded: call this after planning.
 void prepare_for_display(ExecutionTrace &trace);
 
 #endif // TRACE_MODEL_H

@@ -142,7 +142,6 @@ TracePipelineResult run_answer(
     out.error_message = h.error;
     return out;
   }
-  crix::track_temp_file(h.source_path);
   cfg.source_path = h.source_path;
   cfg.entry_function = h.function_name;
   TracePipelineResult out = run_trace_pipeline(cfg, on_stage);

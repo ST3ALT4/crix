@@ -6,7 +6,9 @@
 std::string RuntimeValue::to_string() const {
   if (kind == ValueKind::ARRAY) {
     // Summarize char arrays as strings instead of element-by-element
-    if (type_name.find("char") != std::string::npos && !elements.empty()) {
+    // (not rows of characters, nor a list of strings: std::vector<std::basic_string<char>>)
+    if (type_name.find("char") != std::string::npos && !elements.empty() && elements[0].kind == ValueKind::PRIMITIVE &&
+        (elements[0].raw_value.find('"') == std::string::npos || elements[0].raw_value[0] == '\'')) {
       std::string str;
       for (const auto &e : elements) {
         const std::string &rv = e.raw_value;
@@ -147,17 +149,35 @@ bool deque_items(const RuntimeValue &v, RuntimeValue &out) {
   return true;
 }
 
+// A std::string comes as its text and its insides: only the text is of
+// interest. Goes into lists and structs; true if anything changed.
+bool keep_only_text(RuntimeValue &v) {
+  const std::string &r = v.raw_value;
+  if (v.kind == ValueKind::STRUCT && r.size() >= 2 && r.front() == '"' && r.back() == '"') {
+    v.kind = ValueKind::PRIMITIVE;
+    v.fields.clear();
+    return true;
+  }
+  bool any = false;
+  for (auto &e : v.elements) any |= keep_only_text(e);
+  for (auto &f : v.fields) any |= keep_only_text(f.second);
+  return any;
+}
+
 }  // namespace
 
 void prepare_for_display(ExecutionTrace &trace) {
   for (size_t i = 0; i < trace.steps.size(); ++i) {
     StepRecord &step = trace.steps[i];
+    for (auto &frame : step.call_stack)
+      for (auto &v : frame.variables) keep_only_text(v.second);
     for (auto &[name, val] : step.variables) {
       const RuntimeValue *array = caller_array(step, name, val);
       RuntimeValue shown;
       if (array) shown = *array;
-      else if (!deque_items(val, shown)) continue;
-      val = std::move(shown);
+      const bool rebuilt = array || deque_items(val, shown);
+      if (rebuilt) val = std::move(shown);
+      if (!keep_only_text(val) && !rebuilt) continue;
       StepRecord before, now;
       now.variables.push_back({name, val});
       if (i > 0)

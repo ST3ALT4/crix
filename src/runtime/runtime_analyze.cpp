@@ -6,6 +6,7 @@
 #include "common/trace_model.h"
 #include "common/value_utils.h"
 #include "runtime/dap_types.h"
+#include "runtime/pipe_stream.h"
 #include "runtime/harness_generator.h"
 #include "static/fact_extractor.h"
 
@@ -16,6 +17,7 @@
 
 #include <sys/select.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -419,21 +421,11 @@ static void read_vla_grid(dap::Session *session, const dap::Variable &v,
   fill(rv, 0);
 }
 
-// The Python that has debugpy: a .venv where crix was started, or crix's own.
-static std::string debug_python() {
-  for (const std::string &venv : {std::string(".venv"), crix::exe_dir() + "/../.venv"}) {
-    std::error_code ec;
-    for (const auto &lib : std::filesystem::directory_iterator(venv + "/lib", ec))
-      if (std::filesystem::exists(lib.path() / "site-packages" / "debugpy", ec)) return venv + "/bin/python";
-  }
-  return "python3";
-}
-
 // Command line used to launch a DAP adapter by its short name.
 // `py_hook` is the directory of PythonHook ("" = none).
 static std::vector<std::string> adapter_command(const std::string &adapter, const std::string &py_hook) {
   if (adapter == "debugpy") {
-    std::vector<std::string> cmd = {debug_python(), "-m", "debugpy.adapter"};
+    std::vector<std::string> cmd = {python_program(), "-m", "debugpy.adapter"};
     if (!py_hook.empty()) {
       const char *old = std::getenv("PYTHONPATH");
       cmd.insert(cmd.begin(), {"env", "PYTHONPATH=" + py_hook + (old && *old ? std::string(":") + old : "")});
@@ -450,12 +442,11 @@ static std::vector<std::string> adapter_command(const std::string &adapter, cons
 class PythonHook {
 public:
   PythonHook(const char *module, const char *source) {
-    char dir[] = "/tmp/crix_py_XXXXXX";
-    if (!mkdtemp(dir)) return;
-    m_dir = dir;
-    m_file = m_dir + "/" + module + ".py";
+    const std::string dir = crix::new_temp_path("crix_py_");
+    m_file = dir + "/" + module + ".py";
     crix::track_temp_file(m_file);
-    crix::track_temp_file(m_dir);
+    if (mkdir(dir.c_str(), 0700) != 0) return;
+    m_dir = dir;
     std::ofstream(m_file) << source;
   }
   ~PythonHook() {
@@ -1125,26 +1116,17 @@ RuntimeResult runtime_analyze_dap(
     close(child.stdin_fd);  // dlv doesn't read stdin
     child.stdin_fd = -1;
   } else {
-    FILE *in_fp = fdopen(child.stdout_fd, "r");
-    FILE *out_fp = fdopen(child.stdin_fd, "w");
-    if (!in_fp || !out_fp) {
-      result.error_message = "Failed to open stream file descriptors for DAP.";
-      if (in_fp) fclose(in_fp); else close(child.stdout_fd);
-      if (out_fp) fclose(out_fp); else close(child.stdin_fd);
-      child.stdin_fd = child.stdout_fd = -1;
-      crix::kill_and_reap(child);
-      return result;
-    }
-    rw = dap::ReaderWriter::create(dap::file(in_fp, true), dap::file(out_fp, true));
+    rw = std::make_shared<PipeStream>(child.stdout_fd, child.stdin_fd);
+    child.stdin_fd = child.stdout_fd = -1;
   }
 
+  DapEventState ev;   // outlives the session, whose threads write to it
   auto session = dap::Session::create();
   session->onError([&dropped](const char *msg) {
     if (msg && std::string(msg) == DROPPED_RESPONSE) ++dropped;
   });
   session->bind(rw);
 
-  DapEventState ev;
   // A Python script runs from its first line; a harness from its main():
   // module-level precomputation would use up the steps before the answer starts.
   const std::string entry = is_go ? "main.main" : !is_python || is_harness(source_file) ? "main" : "";
@@ -1331,9 +1313,7 @@ RuntimeResult runtime_analyze_dap(
   disc.terminateDebuggee = true;
   session->send(disc).wait_for(std::chrono::seconds(5));
 
-  // Make sure the adapter is gone before closing the transport: an adapter that
-  // stays alive (debugpy) keeps cppdap's reader blocked, and closing the stream
-  // under it deadlocks. Then close transport, destroy session, terminate DAP.
+  // Some adapters (debugpy) do not leave by themselves.
   wait_or_kill(pid, std::chrono::seconds(2));
   rw->close();
   session.reset();

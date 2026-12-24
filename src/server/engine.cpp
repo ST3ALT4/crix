@@ -341,6 +341,7 @@ std::string answer_text(const RuntimeValue &v) {
     node = next;
   }
   if (!list.empty()) return list;
+  if (v.type_name == "dict" && v.raw_value.rfind("{", 0) == 0) return v.raw_value;   // its keys look like fields
   return v.fields.empty() && v.raw_value.rfind("0x", 0) != 0 ? readable(v.to_string()) : "";
 }
 

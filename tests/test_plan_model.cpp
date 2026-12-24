@@ -1,6 +1,7 @@
 // Render-plan side: refusal without a model, plan helpers, the structure
 // graphs each layout draws, and the model inputs' invariants. The model's
 // numbers are checked against PyTorch in model/plan/test_parity.py.
+#include "check.h"
 #include "model/plan_features.h"
 #include "model/plan_model.h"
 #include "runtime/trace_pipeline.h"
@@ -8,14 +9,6 @@
 
 #include <algorithm>
 #include <iostream>
-
-#define CHECK(cond)                                                        \
-  do {                                                                     \
-    if (!(cond)) {                                                         \
-      std::cerr << "  check failed: " #cond " (line " << __LINE__ << ")\n"; \
-      return 1;                                                            \
-    }                                                                      \
-  } while (0)
 
 namespace {
 

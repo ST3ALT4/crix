@@ -46,18 +46,17 @@ bool has_dap_error(const std::string &val) {
 std::string bare_type_name(const std::string &type_name) {
   std::string r;
   r.reserve(type_name.size());
-  for (char c : type_name) {
+  for (char c : type_name.rfind("const ", 0) == 0 ? type_name.substr(6) : type_name) {
     if (c == '*' || c == '&' || c == ' ') continue;
     r += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
-  if (r.size() > 5 && r.substr(0, 5) == "const") r = r.substr(5);
   auto pos = r.rfind(':');
   if (pos != std::string::npos) r = r.substr(pos + 1);
   return r;
 }
 
 bool parse_strict_int64(const std::string &raw, int64_t &out) {
-  if (raw.empty()) return false;
+  if (raw.empty() || (raw[0] != '-' && !std::isdigit(static_cast<unsigned char>(raw[0])))) return false;   // stoll skips spaces
   try {
     size_t pos = 0;
     int64_t v = std::stoll(raw, &pos);

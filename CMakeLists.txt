@@ -64,6 +64,7 @@ add_library(crix_core STATIC
     src/model/plan_features.cpp
     src/model/plan_model.cpp
     src/runtime/dap_types.cpp
+    src/runtime/pipe_stream.cpp
     src/runtime/runtime_analyze.cpp
     src/runtime/complexity_estimator.cpp
     src/runtime/harness_generator.cpp
@@ -128,16 +129,31 @@ add_executable(crix-test
     tests/test_plan_model.cpp
     tests/test_tracing.cpp
     tests/test_server.cpp
+    tests/test_common.cpp
+    tests/test_structure_graph.cpp
+    tests/test_report.cpp
+    tests/test_app.cpp
 )
 target_compile_definitions(crix-test PRIVATE CRIX_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_compile_options(crix-test PRIVATE -Wall -Wextra -UNDEBUG)   # the tests use assert()
 target_link_libraries(crix-test PRIVATE crix_core)
+add_dependencies(crix-test crix)   # the app tests run it
 
 # Dev tool: dumps traces and the render-plan model's exact inputs for model/ scripts
 add_executable(crix-features tools/crix_features.cpp)
 target_compile_options(crix-features PRIVATE -Wall -Wextra)
 target_link_libraries(crix-features PRIVATE crix_core)
-add_test(NAME crix-test COMMAND crix-test)
+# One test per suite, for "ctest -j".
+foreach(suite common harness_gen compiler_and_trace visual_scene fact_extractor program_graph plan_model tracing
+              structure_graph report server app)
+    add_test(NAME ${suite} COMMAND crix-test --filter=${suite} WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+endforeach()
+find_program(NVIM_EXECUTABLE nvim)
+find_program(LLDB_DAP_EXECUTABLE lldb-dap)
+if(NVIM_EXECUTABLE AND LLDB_DAP_EXECUTABLE)
+    add_test(NAME nvim-plugin COMMAND "${NVIM_EXECUTABLE}" --headless -u NONE -l "${CMAKE_SOURCE_DIR}/editors/nvim/test/run.lua" $<TARGET_FILE:crix>
+             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+endif()
 if(BUN_EXECUTABLE)
     add_test(NAME ui-test COMMAND "${BUN_EXECUTABLE}" test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/ui")
 endif()

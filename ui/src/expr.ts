@@ -294,7 +294,9 @@ export function workOut(code: string, vars: Map<string, Value>, language: string
 const upTo = (text: string, open: string, close: string) => {
   let depth = 0;
   for (let i = 0; i < text.length; ++i) {
-    if (text[i] === open) ++depth;
+    const quoted = /^(?:'(?:\\.|[^\\'])'|"(?:\\.|[^"\\])*")/.exec(text.slice(i))?.[0]; // ')' closes nothing
+    if (quoted) i += quoted.length - 1;
+    else if (text[i] === open) ++depth;
     else if (text[i] === close && --depth === 0) return text.slice(1, i);
   }
   return "";
@@ -320,7 +322,7 @@ export function assigned(line: string, name: string): string | null {
 }
 
 export function returned(line: string): string | null {
-  return /(?:^|[\s:){])return\s+(.+?);?\s*(?:(?:\/\/|#).*)?$/.exec(line)?.[1] ?? null;
+  return /(?:^|[\s:){])return\s+(.+?)(?:;[\s}]*)?\s*(?:(?:\/\/|#).*)?$/.exec(line)?.[1] ?? null;
 }
 
 // Parameter names of the answer's functions.

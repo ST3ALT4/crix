@@ -37,7 +37,9 @@ bool export_trace_json(const ExecutionTrace& trace, const std::string& output_pa
 
 static std::string truncate_value(const std::string& s, size_t max_len = 56) {
   if (s.size() <= max_len) return s;
-  return s.substr(0, max_len - 3) + "...";
+  size_t end = max_len - 3;
+  while (end > 0 && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) --end;   // not inside a character
+  return s.substr(0, end) + "...";
 }
 
 static std::vector<std::pair<std::string, RuntimeValue>>

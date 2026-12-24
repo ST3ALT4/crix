@@ -204,7 +204,13 @@ struct Builder {
   void linked(const RuntimeValue &val, int max_children, bool binary) {
     const std::string root = address(val);
     walk(root.empty() ? name() : root, val, max_children, binary, 0);
-    if (!follow_markers) return;
+    if (follow_markers) walk_markers(max_children, binary);
+    // Cut at the limits: no links to what is not drawn.
+    g.edges.erase(std::remove_if(g.edges.begin(), g.edges.end(), [&](const StructureEdge &e) { return !visited.count(e.to_id); }),
+                  g.edges.end());
+  }
+
+  void walk_markers(int max_children, bool binary) {
     for (int m : plan.markers_of(var_index)) {
       const RuntimeValue &v = step.variables[static_cast<size_t>(m)].second;
       const std::string a = address(v);

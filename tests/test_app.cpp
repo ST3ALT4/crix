@@ -1,0 +1,384 @@
+// The whole program: the `crix` next to this test, driven as an editor and as
+// the web page drive it. Needs the installed model; skipped without a debugger.
+#include "check.h"
+#include "common/subprocess.h"
+#include "common/value_utils.h"
+#include "server/engine.h"
+
+#include <arpa/inet.h>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <future>
+#include <netinet/in.h>
+#include <poll.h>
+#include <set>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// A running crix, spoken to in lines of JSON.
+class Crix {
+public:
+  explicit Crix(std::vector<std::string> args) {
+    args.insert(args.begin(), crix::exe_dir() + "/crix");
+    m_child = crix::spawn_piped(args, true);
+  }
+  ~Crix() { crix::kill_and_reap(m_child); }
+  Crix(const Crix &) = delete;
+  Crix &operator=(const Crix &) = delete;
+
+  void send(const std::string &line) {
+    const std::string text = line + "\n";
+    if (write(m_child.stdin_fd, text.data(), text.size()) != static_cast<ssize_t>(text.size())) std::cerr << "  crix does not listen\n";
+  }
+  void send(const char *line) { send(std::string(line)); }
+  void send(const Json::Value &m) { send(json_line(m)); }
+
+  // The next message of one of these types; null when it ends or takes too long.
+  Json::Value next(const std::set<std::string> &types, int seconds = 60) {
+    const auto until = Clock::now() + std::chrono::seconds(seconds);
+    for (;;) {
+      for (size_t nl; (nl = m_in.find('\n')) != std::string::npos;) {
+        Json::Value m;
+        const bool ok = parse_message(m_in.substr(0, nl), m);
+        m_in.erase(0, nl + 1);
+        if (!ok) return Json::Value();   // only messages may be printed
+        if (types.count(m["type"].asString())) return m;
+      }
+      pollfd p = {m_child.stdout_fd, POLLIN, 0};
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
+      if (left <= 0 || poll(&p, 1, static_cast<int>(left)) <= 0) return Json::Value();
+      char buf[65536];
+      const ssize_t n = read(m_child.stdout_fd, buf, sizeof buf);
+      if (n <= 0) return Json::Value();
+      m_in.append(buf, static_cast<size_t>(n));
+    }
+  }
+
+  void hang_up() {
+    close(m_child.stdin_fd);
+    m_child.stdin_fd = -1;
+  }
+  // The exit status, -1 if it is still there after a while.
+  int wait() {
+    for (int i = 0; i < 200; ++i, usleep(50000)) {
+      int status = 0;
+      if (waitpid(m_child.pid, &status, WNOHANG) == m_child.pid) {
+        m_child.pid = -1;
+        return WIFEXITED(status) ? WEXITSTATUS(status) : 256;
+      }
+    }
+    return -1;
+  }
+
+private:
+  crix::PipedChild m_child;
+  std::string m_in;
+};
+
+Json::Value run_of(const std::string &language, const std::string &code, const std::string &input) {
+  Json::Value m;
+  m["type"] = "run";
+  m["language"] = language;
+  m["code"] = code;
+  m["input"] = input;
+  return m;
+}
+
+const std::set<std::string> END = {"result", "error"};
+
+// Every step is within the answer or marked as outside it, and in a call.
+bool sensible(const Json::Value &r) {
+  int lines = 1;
+  for (char c : r["code"].asString()) lines += c == '\n';
+  for (const Json::Value &s : r["steps"])
+    if (s["line"].asInt() < 0 || s["line"].asInt() > lines || !s["scenes"].isArray() || !s["vars"].isArray()) return false;
+  return r["type"] == "result" && !r["steps"].empty();
+}
+
+int fails(const Json::Value &m) {
+  std::cerr << "  got: " << json_line(m).substr(0, 600) << "\n";
+  return 1;
+}
+
+int test_messages() {
+  Crix c({"--stdio"});
+  auto error = [&](const std::string &line) {
+    c.send(line);
+    const Json::Value m = c.next(END, 20);
+    return m["type"] == "error" ? m["stage"].asString() : "no error";
+  };
+  CHECK(error("hello") == "message" && error("[1]") == "message" && error("{\"type\":\"dance\"}") == "message" && error("{\"type\":7}") == "message");
+  CHECK(error(std::string(100000, '[')) == "message" && error("{\"type\":\"run\"}") == "input");
+  CHECK(error("{\"type\":\"run\",\"language\":\"cobol\",\"code\":\"x\"}") == "input");
+  CHECK(error(json_line(run_of("c", "int f(int n) { return n; }", ""))) == "input");
+  CHECK(error(json_line(run_of("c", "int f(int n) { return n; }", "m = 1, n = [1,"))) == "harness");
+  CHECK(error(json_line(run_of("c", "int f(double n) { return 0; }", "n = null"))) == "harness");
+  CHECK(error(json_line(run_of("c", "int x;", "n = 1"))) == "harness");
+  c.send("  \t");   // an empty line is no message
+  // The compiler speaks of the answer's own lines.
+  c.send(run_of("c", "int f(int n) {\n    return n +;\n}", "n = 1"));
+  Json::Value m = c.next(END);
+  if (m["stage"] != "compile" || m["message"].asString().find("line 2") == std::string::npos) return fails(m);
+  CHECK(m["message"].asString().find("/tmp/") == std::string::npos);
+  c.hang_up();
+  CHECK(c.wait() == 0);
+
+  Crix none({"--stdio", "--model=/no/such/model"});
+  none.send(run_of("c", "int f(int n) { return n; }", "n = 1"));
+  m = none.next(END, 20);
+  CHECK(m["stage"] == "model");
+  return 0;
+}
+
+int test_options() {
+  auto status = [](std::vector<std::string> args) {
+    Crix c(std::move(args));
+    c.hang_up();
+    return c.wait();
+  };
+  CHECK(status({"--version"}) == 0 && status({"--help"}) == 0 && status({}) == 1);
+  for (const std::vector<std::string> &bad : std::vector<std::vector<std::string>>{
+           {"--nope"}, {"/no/such/answer.py"}, {"a.py", "b.py"}, {"--max-steps=0", "a.py"}, {"--max-steps=-1", "a.py"}, {"--max-steps=9x", "a.py"},
+           {"--max-steps"}, {"--format=xml", "a.py"}, {"--stdio", "a.py"}, {"--serve"}, {"--headless", "--serve", "a.py"}, {"--input=n = 1"}})
+    CHECK(status(bad) == 1);
+  return 0;
+}
+
+int test_c_runs() {
+  Crix c({"--stdio"});
+  auto run = [&](const std::string &code, const std::string &input) {
+    c.send(run_of("c", code, input));
+    return c.next(END);
+  };
+  Json::Value r = run("int f(int* nums, int numsSize) {\n    int s = 0;\n    for (int i = 0; i < numsSize; i++)\n        s += nums[i];\n    return s;\n}", "nums = []");
+  if (!sensible(r) || r["answer"] != "0") return fails(r);
+  r = run("struct ListNode* f(struct ListNode* head) {\n    if (!head)\n        return NULL;\n    return head->next;\n}", "head = []");
+  if (!sensible(r)) return fails(r);
+  // A crash ends the run where it happened; the steps up to there are kept.
+  r = run("int f(int* nums, int numsSize) {\n    int* p = NULL;\n    int a = nums[0];\n    *p = a;\n    return a;\n}", "nums = [7]");
+  if (!sensible(r) || r.isMember("answer")) return fails(r);
+  CHECK(r["steps"][r["steps"].size() - 1]["line"].asInt() == 4);
+  // Two edits: one reached, one after the end.
+  Json::Value m = run_of("c", "int f(int n) {\n    int a = 1;\n    int b = a + n;\n    return b;\n}", "n = 2");
+  c.send(m);
+  r = c.next(END);
+  if (!sensible(r) || r["answer"] != "3") return fails(r);
+  unsigned at = r["first"].asUInt();
+  while (r["steps"][at - r["first"].asUInt()]["line"].asInt() != 3) ++at;
+  auto edit = [](unsigned step, const char *name, const char *value) {
+    Json::Value e;
+    e["step"] = step;
+    e["name"] = name;
+    e["value"] = value;
+    return e;
+  };
+  m["edits"].append(edit(at, "a", "10"));
+  m["edits"].append(edit(900, "a", "5"));
+  m["edits"].append(edit(at, "b", "f(3)"));   // not a plain value
+  c.send(m);
+  r = c.next(END);
+  if (r["answer"] != "12" || r["edits"].size() != 3) return fails(r);
+  int applied = 0;
+  for (const Json::Value &e : r["edits"]) applied += e["applied"].asBool();
+  CHECK(applied == 1 && r["edits"][0]["before"] == "1" && r["edits"][0]["after"] == "10");
+  return 0;
+}
+
+int test_cpp_run() {
+  Crix c({"--stdio", "--max-steps=60"});
+  c.send(run_of("cpp", "class Solution {\npublic:\n    int f(int n) {\n        return f(n + 1);\n    }\n};", "n = 0"));   // never ends: cut
+  Json::Value r = c.next(END);
+  if (!sensible(r) || r["steps"].size() > 60 || r.isMember("answer")) return fails(r);
+  c.send(run_of("cpp", "class Solution {\npublic:\n    string f(string s, vector<string>& w) {\n        s += w[0];\n        return s;\n    }\n};", "s = \"\", w = [\"é\\\"\"]"));
+  r = c.next(END);
+  if (!sensible(r) || !r.isMember("answer") || r["answer"].asString().find("é") == std::string::npos) return fails(r);
+  for (const Json::Value &s : r["steps"])   // strings are texts, without their insides
+    for (const Json::Value &v : s["vars"]) CHECK(v["value"].asString().find("_M_") == std::string::npos);
+  return 0;
+}
+
+int test_python_runs() {
+  Crix c({"--stdio"});
+  auto run = [&](const std::string &code, const std::string &input) {
+    c.send(run_of("python", code, input));
+    return c.next(END);
+  };
+  Json::Value r = run("class Solution:\n    def f(self, root: Optional[TreeNode]) -> int:\n        if not root:\n            return 0\n        return 1\n", "root = []");
+  if (!sensible(r) || r["answer"] != "0") return fails(r);
+  r = run("def f(s, xs):\n    print('hé \"x\"')\n    d = {}\n    for c in s:\n        d[c] = d.get(c, 0) + 1\n    return d\n", "s = \"aé\", xs = []");
+  if (!sensible(r) || r["answer"].asString().find("'é': 1") == std::string::npos) return fails(r);
+  r = run("def f(xs):\n    a = 1\n    return xs[5]\n", "xs = [1]");   // an exception
+  if (!sensible(r) || r.isMember("answer")) return fails(r);
+  r = run("def f(xs):\n    return xs[\n", "xs = [1]");   // does not even start
+  if (r["stage"] != "compile" || r["message"].asString().find("line 2: SyntaxError") == std::string::npos) return fails(r);
+  r = run("def f(xs):\n    return len(xs)\n", "xs = [1]");   // and the engine still works
+  if (!sensible(r) || r["answer"] != "1") return fails(r);
+  return 0;
+}
+
+// One HTTP exchange with the server; everything it answers until it closes, or
+// (for /events) until `until` is in it.
+struct Http {
+  int port = 0;
+  int open_socket() const {
+    const int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_port = htons(static_cast<uint16_t>(port));
+    if (connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) != 0) {
+      close(fd);
+      return -1;
+    }
+    return fd;
+  }
+  static std::string read_until(int fd, const std::string &until, int seconds) {
+    std::string out;
+    const auto end = Clock::now() + std::chrono::seconds(seconds);
+    while (until.empty() || out.find(until) == std::string::npos) {
+      pollfd p = {fd, POLLIN, 0};
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - Clock::now()).count();
+      if (left <= 0 || poll(&p, 1, static_cast<int>(left)) <= 0) break;
+      char buf[65536];
+      const ssize_t n = read(fd, buf, sizeof buf);
+      if (n <= 0) break;
+      out.append(buf, static_cast<size_t>(n));
+    }
+    return out;
+  }
+  std::string ask(const std::string &request) const {
+    const int fd = open_socket();
+    if (fd < 0) return "";
+    for (size_t i = 0; i < request.size(); i += 40) {   // in pieces, as a slow client would
+      if (write(fd, request.data() + i, std::min<size_t>(40, request.size() - i)) < 0) break;
+      usleep(1000);
+    }
+    const std::string out = read_until(fd, "", 10);
+    close(fd);
+    return out;
+  }
+};
+
+int test_server() {
+  Crix c({"--serve", "--stdio"});
+  const Json::Value ready = c.next({"ready"}, 20);
+  const std::string url = ready["url"].asString();
+  if (url.empty()) {
+    std::cout << "  skipped the server: the page is not built\n";
+    return 0;
+  }
+  const size_t slash = url.find("/?token=");
+  CHECK(url.rfind("http://127.0.0.1:", 0) == 0 && slash != std::string::npos);
+  const std::string host = url.substr(7, slash - 7), token = url.substr(slash + 8);
+  CHECK(token.size() >= 32);
+  Http http{std::atoi(host.substr(host.find(':') + 1).c_str())};
+  auto get = [&](const std::string &target, const std::string &h) { return http.ask("GET " + target + " HTTP/1.1\r\nHost: " + h + "\r\n\r\n"); };
+  auto post = [&](const std::string &body, const std::string &t) {
+    return http.ask("POST /message HTTP/1.1\r\nHost: " + host + "\r\nX-Crix-Token: " + t + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+  };
+  auto is = [](const std::string &answer, const char *code) { return answer.rfind(std::string("HTTP/1.1 ") + code, 0) == 0; };
+  CHECK(is(get("/?token=" + token, host), "200"));
+  CHECK(is(get("/", host), "403") && is(get("/?token=", host), "403") && is(get("/?token=" + token + "x", host), "403"));
+  CHECK(is(get("/?token=" + token, "evil.example"), "403"));   // another name for 127.0.0.1
+  CHECK(is(get("/../etc/passwd?token=" + token, host), "404") && is(http.ask("\r\n\r\n"), "400"));
+  CHECK(is(post("{}", token), "200") && is(post("{}", "wrong"), "403") && is(post("[", token), "400") && is(post("", token), "400"));
+  CHECK(is(http.ask("POST /message?token=" + token + " HTTP/1.1\r\nHost: " + host + "\r\nContent-Length: 2\r\n\r\n{}"), "403"));
+  const int dropped = http.open_socket();   // a client that leaves in the middle
+  CHECK(dropped >= 0 && write(dropped, "GET /", 5) == 5);
+  close(dropped);
+
+  Json::Value show;
+  show["type"] = "show";
+  c.send(show);
+  CHECK(c.next({"pages"}, 10)["open"].asInt() == 0);
+  const int page = http.open_socket();
+  const std::string events = "GET /events?token=" + token + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n";
+  CHECK(page >= 0 && write(page, events.data(), events.size()) > 0);
+  CHECK(Http::read_until(page, "\"hello\"", 10).find("\"editor\":true") != std::string::npos);
+  c.send(show);
+  CHECK(c.next({"pages"}, 10)["open"].asInt() == 1);
+  // Page to editor and back.
+  CHECK(is(post("{\"type\":\"step\",\"step\":3,\"line\":2,\"text\":\"é\"}", token), "200"));
+  CHECK(c.next({"step"}, 10)["text"] == "é");
+  c.send(std::string("{\"type\":\"move\",\"by\":-1}"));
+  CHECK(Http::read_until(page, "\"move\"", 10).find("-1") != std::string::npos);
+  CHECK(is(post("{\"type\":\"rerun\",\"input\":\"n = 1\"}", token), "200"));   // nothing ran yet: ignored
+  CHECK(is(post("{\"type\":\"cancel\"}", token), "200"));
+
+  // A run that is cancelled, one that is replaced by the next, and a rerun with another input.
+  const Json::Value forever = run_of("c", "int f(int n) {\n    while (1)\n        n ^= 1;\n    return n;\n}", "n = 1");
+  c.send(forever);
+  CHECK(c.next({"stage"}, 20)["stage"] == "harness");
+  CHECK(is(post("{\"type\":\"cancel\"}", token), "200"));
+  CHECK(c.next(END, 20)["stage"] == "cancelled");
+  c.send(forever);
+  CHECK(c.next({"stage"}, 20)["stage"] == "harness");
+  c.send(run_of("c", "int f(int n) {\n    int a = n * 2;\n    return a;\n}", "n = 4"));
+  Json::Value r = c.next(END);
+  if (r["type"] != "result" || r["answer"] != "8") return fails(r);
+  CHECK(Http::read_until(page, "\"answer\":\"8\"", 20).find("\"answer\":\"8\"") != std::string::npos);
+  CHECK(is(post("{\"type\":\"rerun\",\"input\":\"n = -5\",\"code\":\"int f(int n) { return 666; }\"}", token), "200"));
+  r = c.next(END);
+  if (r["answer"] != "-10") return fails(r);   // the page cannot send code
+  close(page);
+  // A page that opens late gets the last result.
+  const int late = http.open_socket();
+  CHECK(late >= 0 && write(late, events.data(), events.size()) > 0);
+  CHECK(Http::read_until(late, "\"answer\":\"-10\"", 20).find("\"answer\":\"-10\"") != std::string::npos);
+  close(late);
+  c.hang_up();   // the editor leaves: so does crix
+  CHECK(c.wait() == 0);
+  return 0;
+}
+
+std::set<std::string> temp_files() {
+  std::set<std::string> out;
+  for (const auto &e : std::filesystem::directory_iterator("/tmp")) {
+    const std::string n = e.path().filename();
+    if (n.rfind("crix_arena_", 0) == 0 || n.rfind("crix_bin_", 0) == 0) out.insert(n);
+  }
+  return out;
+}
+
+}  // namespace
+
+int run_app_tests() {
+  signal(SIGPIPE, SIG_IGN);
+  const bool native = crix::program_exists("lldb-dap") && crix::program_exists("clang");
+  const bool python = std::filesystem::exists(crix::exe_dir() + "/../.venv/bin/python");
+  if (!native) std::cout << "  skipped C and C++: lldb-dap or clang is not installed\n";
+  if (!python) std::cout << "  skipped Python: no .venv next to the build\n";
+  const std::set<std::string> before = temp_files();
+  std::vector<std::pair<const char *, int (*)()>> parts = {{"options", test_options}};
+  if (native) parts.insert(parts.end(), {{"messages", test_messages}, {"C runs", test_c_runs}, {"C++ runs", test_cpp_run}, {"server", test_server}});
+  if (python) parts.push_back({"Python runs", test_python_runs});
+  std::vector<std::future<int>> running;   // each waits for its own crix
+  for (const auto &p : parts) running.push_back(std::async(std::launch::async, p.second));
+  int failed = 0;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    const bool bad = running[i].get() != 0;
+    failed += bad;
+    std::cout << "  " << parts[i].first << (bad ? ": FAILED\n" : ": ok\n");
+  }
+  if (failed) return 1;
+  // Nothing stays in /tmp. Other tests running now have files there too: theirs go away.
+  std::set<std::string> left = temp_files();
+  for (int i = 0; i < 60; ++i) {
+    const std::set<std::string> now = temp_files();
+    for (auto it = left.begin(); it != left.end();) it = before.count(*it) || !now.count(*it) ? left.erase(it) : std::next(it);
+    if (left.empty()) break;
+    usleep(500000);
+  }
+  for (const std::string &f : left) std::cerr << "  left behind: /tmp/" << f << "\n";
+  CHECK(left.empty());
+  return 0;
+}
