@@ -1,10 +1,14 @@
 name: Tests
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   macos:
@@ -15,13 +19,17 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Tools
         run: |
-          brew install cppdap jsoncpp onnxruntime pkgconf
+          brew install jsoncpp onnxruntime pkgconf
           python3 -m venv .venv && .venv/bin/pip install debugpy
+          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/google/cppdap external/cppdap
+          rustup component add rust-analyzer
           sudo DevToolsSecurity -enable
+          sw_vers; xcodebuild -version; clang --version; xcrun lldb-dap --version || true; which clangd || true
       - name: Build
+        id: build
         run: |
           cmake -B build -DCMAKE_PREFIX_PATH="$(brew --prefix)"
-          cmake --build build -j3
+          cmake --build build -j3 -- -k
       - name: One answer without the sandbox, then with it
         run: |
           run() { python3 -c 'import json, sys; print(json.dumps({"type": "run", "language": sys.argv[1], "code": open(sys.argv[2]).read()}))' "$1" "$2" | ./build/crix --stdio --verbose "${@:3}" | tee out.txt | cut -c1-300; grep -q '"answer"' out.txt; }
@@ -29,7 +37,7 @@ jobs:
           run c examples/two_sum.c
           run python examples/max_depth.py
       - name: Tests
-        if: always()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: ctest --test-dir build --output-on-failure -j3
 
   linux:
@@ -47,6 +55,7 @@ jobs:
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0   # instead of the AppArmor profile
           python3 -m venv .venv && .venv/bin/pip install debugpy
           git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/google/cppdap external/cppdap
+          rustup component add rust-analyzer
           curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v$ONNXRUNTIME/onnxruntime-linux-x64-$ONNXRUNTIME.tgz" | sudo tar xz -C /opt
       - name: Build
         run: |

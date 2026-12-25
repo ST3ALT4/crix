@@ -73,7 +73,7 @@ void load_dap_types() {
     visit_requests<dap::InitializeRequest, dap::CrixLaunchRequest, dap::SetFunctionBreakpointsRequest,
                    dap::SetExceptionBreakpointsRequest, dap::SetBreakpointsRequest,
                    dap::ConfigurationDoneRequest, dap::StackTraceRequest, dap::ScopesRequest, dap::VariablesRequest,
-                   dap::EvaluateRequest, dap::ReadMemoryRequest, dap::SetVariableRequest, dap::NextRequest,
+                   dap::EvaluateRequest, dap::SetVariableRequest, dap::NextRequest,
                    dap::StepInRequest, dap::StepOutRequest, dap::DisconnectRequest>();
     visit<dap::ErrorResponse, dap::InitializedEvent, dap::StoppedEvent, dap::OutputEvent, dap::TerminatedEvent,
           dap::ExitedEvent>();

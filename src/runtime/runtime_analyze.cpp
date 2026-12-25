@@ -53,11 +53,11 @@ void capture_frames(dap::Session *session,
     bool is_user_frame = sf.source.has_value() && !sfi.file.empty() &&
                          (sfi.file == src_basename || sf_path.find("/usr/") == std::string::npos);
 
-    auto evaluate = [&](const std::string &expr) {
+    auto evaluate = [&](const std::string &expr, const char *context = "variables") {
       dap::EvaluateRequest er;
       er.expression = expr;
       er.frameId = sf.id;
-      er.context = "variables";
+      er.context = context;
       return await_response(session->send(er));
     };
     auto keep = [&](const dap::Variable &v) {
@@ -69,9 +69,15 @@ void capture_frames(dap::Session *session,
         rv.kind = ValueKind::ARRAY;
         const int first = live.first_vla_size(frame_idx, v.name);
         if (first >= 0)
-          read_vla_grid(session, v, [&](int k) {
+          read_vla_grid(type, [&](int k) {
             auto res = evaluate("__vla_expr" + std::to_string(first + k));
             return res.error ? 0LL : std::atoll(std::string(res.response.result).c_str());
+          }, [&](const std::string &command) {
+            auto at = evaluate("&" + v.name);
+            const std::string address = at.error ? "" : at.response.result.substr(0, at.response.result.find(' '));
+            if (address.rfind("0x", 0) != 0) return std::string();
+            auto res = evaluate("`" + command + " " + address, "repl");   // ` = a command, not an expression
+            return res.error ? std::string() : std::string(res.response.result);
           }, rv);
       } else {
         rv = read_variable(session, v, rust);
@@ -90,7 +96,6 @@ void capture_frames(dap::Session *session,
         auto res = evaluate(name);
         if (res.error) continue;
         dap::Variable v;
-        v.memoryReference = res.response.memoryReference;
         v.name = name;
         v.value = res.response.result;
         v.type = res.response.type;

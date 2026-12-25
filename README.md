@@ -94,7 +94,7 @@ The sandbox shares your system's kernel, so it does not protect against a bug in
 ### Systems
 
 - **Linux:** as below.
-- **macOS:** `brew install cppdap jsoncpp onnxruntime pkgconf cmake`, and Xcode or its command line tools, which have `clang` and `lldb-dap`. Not tested on a Mac yet.
+- **macOS:** `brew install jsoncpp onnxruntime pkgconf cmake`, cppdap in `external/` (see [external/README.md](external/README.md)), and Xcode or its command line tools, which have `clang` and `lldb-dap`. Not tested on a Mac yet.
 - **Windows:** in WSL2, as on Linux. Install it with `wsl --install`. The page opens in the Windows browser, and the VS Code extension on Windows finds `crix` in WSL.
 
 ### Dependencies
