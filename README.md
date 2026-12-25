@@ -4,6 +4,8 @@
 
 Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX combines a **live language-server program graph**, **DAP step-by-step debugging**, and a **learned render-plan model** to explain the run on an offline **web page**, where you paste the code or which you open from the command line, Neovim or VS Code, or to output **headless JSON/table** traces.
 
+![CRIX stepping through a recursive maximum-depth answer: the tree, the running line and a sentence for each step](docs/demo.gif)
+
 > For a guided map of the codebase and data flow, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
