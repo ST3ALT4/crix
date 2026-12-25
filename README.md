@@ -93,7 +93,7 @@ The sandbox shares your system's kernel, so it does not protect against a bug in
 
 ### Systems
 
-- **Linux:** as below.
+- **Linux:** as below. On Ubuntu 24.04 install `lldb-20` and link its debugger to the usual name: `sudo ln -s /usr/bin/lldb-dap-20 /usr/local/bin/lldb-dap`.
 - **macOS:** `brew install jsoncpp onnxruntime pkgconf cmake`, cppdap in `external/` (see [external/README.md](external/README.md)), and Xcode or its command line tools, which have `clang` and `lldb-dap`. Not tested on a Mac yet.
 - **Windows:** in WSL2, as on Linux. Install it with `wsl --install`. The page opens in the Windows browser, and the VS Code extension on Windows finds `crix` in WSL.
 
@@ -102,7 +102,7 @@ The sandbox shares your system's kernel, so it does not protect against a bug in
 - **Build:** `cmake` 3.20 or newer, `pkg-config`
 - **Sandbox:** on Linux `bwrap` (bubblewrap 0.8 or newer), and `systemd-run` for the limits; macOS has its own
 - **Compiler & Toolchains:** `clang` / `clang++` (C++17), optional `rustc`, `go`, `python3`
-- **LSP & DAP:** `clangd`, `lldb-dap`, `cppdap`, `jsoncpp` (optional: `rust-analyzer` for Rust, `dlv` for Go)
+- **LSP & DAP:** `clangd`, `lldb-dap` (LLVM 20 or newer for Rust answers; 18 is enough for C and C++), `cppdap`, `jsoncpp` (optional: `rust-analyzer` for Rust, `dlv` for Go)
 - **Python answers:** `debugpy`, which may be in a `.venv` in this folder (`python3 -m venv .venv && .venv/bin/pip install debugpy`)
 - **Web page:** `bun` (builds `ui/` as part of the normal build; without it only `--stdio` works)
 - **Render-plan model runtime (required):** `onnxruntime` (C/C++ library); the model (`plan.json`, `function.onnx`) is looked up in `$CRIX_MODEL_DIR`, else `<exe>/../models/plan`

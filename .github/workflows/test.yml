@@ -50,8 +50,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Tools
         run: |
-          sudo apt-get update && sudo apt-get install -y clang clangd lldb bubblewrap libjsoncpp-dev pkg-config
-          sudo ln -sf "$(ls /usr/bin/lldb-dap-* | tail -1)" /usr/local/bin/lldb-dap
+          sudo apt-get update && sudo apt-get install -y clang clangd lldb-20 bubblewrap libjsoncpp-dev pkg-config
+          sudo ln -s /usr/bin/lldb-dap-20 /usr/local/bin/lldb-dap
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0   # instead of the AppArmor profile
           python3 -m venv .venv && .venv/bin/pip install debugpy
           git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/google/cppdap external/cppdap
