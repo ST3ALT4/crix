@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
@@ -56,12 +57,20 @@ void untrack(const std::string &path) {
     if (path == slot) slot[0] = '\0';
 }
 
-// A path in /tmp that nothing has yet, tracked already: for the caller to create.
+// $TMPDIR, which macOS sets for every user, or /tmp.
+std::string temp_folder() {
+  const char *dir = std::getenv("TMPDIR");
+  std::string out = dir && *dir == '/' ? dir : "/tmp";
+  while (out.size() > 1 && out.back() == '/') out.pop_back();
+  return out;
+}
+
+// A path there that nothing has yet, tracked already: for the caller to create.
 std::string new_temp_path(const std::string &prefix, const std::string &suffix) {
   static const char letters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   std::random_device random;
   for (;;) {
-    std::string path = "/tmp/" + prefix;
+    std::string path = temp_folder() + "/" + prefix;
     for (int i = 0; i < 12; ++i) path += letters[random() % (sizeof letters - 1)];
     path += suffix;
     if (access(path.c_str(), F_OK) == 0) continue;

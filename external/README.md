@@ -1,27 +1,11 @@
-# External Dependencies (`external/`)
+# External libraries
 
-This directory is **empty by default** — CRIX builds against system-installed packages. No submodules are registered in this repository.
-
-Optionally, you can vendor any of the libraries below here (as a git submodule or a plain checkout). If one is present, `CMakeLists.txt` builds and links it instead of the system package.
-
-## Supported Vendored Libraries
-
-| Directory | Repository | Purpose |
-|-----------|------------|---------|
-| `external/cppdap` | `https://github.com/google/cppdap.git` | Debug Adapter Protocol C++ library |
-| `external/jsoncpp` | `https://github.com/open-source-parsers/jsoncpp.git` | JSON-RPC serialization |
-
-## Vendoring a Library
-
-To add any of them as a git submodule:
+Empty by default: CRIX builds with the libraries installed on the system. Where the system has no package for one of these, clone it here, and `CMakeLists.txt` builds and links it instead:
 
 ```bash
-git submodule add https://github.com/google/cppdap.git external/cppdap
-git submodule add https://github.com/open-source-parsers/jsoncpp.git external/jsoncpp
+git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/google/cppdap external/cppdap
+git clone --depth 1 https://github.com/open-source-parsers/jsoncpp external/jsoncpp
 ```
 
-If you have registered submodules in your clone, initialize them with:
-
-```bash
-git submodule update --init --recursive
-```
+- **cppdap:** the Debug Adapter Protocol
+- **jsoncpp:** JSON

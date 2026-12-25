@@ -5,11 +5,11 @@
 #include <unistd.h>
 #include <vector>
 
+#include "common/sandbox.h"
 #include "common/scoped_signals.h"
 #include "common/subprocess.h"
 #include "common/temp_files.h"
 #include "common/value_utils.h"
-#include "report/report.h"
 #include "runtime/trace_pipeline.h"
 #include "server/engine.h"
 #include "server/server.h"
@@ -31,26 +31,24 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "  --input=<text>        Example input, as on LeetCode: \"nums = [2,7,11,15], target = 9\"\n"
      << "                        (default: the answer's \"// input: ...\" comment line)\n"
      << "  --function=<name>     Function to call (default: the one whose parameters match the input)\n"
-     << "  --headless            Trace and print a summary, without the page\n"
      << "  --serve               Print the page's localhost address instead of opening it\n"
      << "  --stdio               For editors: JSON messages on stdin/stdout (docs/PROTOCOL.md);\n"
      << "                        with --serve, the editor drives the page\n"
-     << "  --format=<table|json> Headless summary format (default: table)\n"
-     << "  --out=<path.json>     Export full step-by-step trace JSON\n"
      << "  --max-steps=<N>       Maximum DAP steps to record (default: 1000)\n"
      << "  --adapter=<path>      Override DAP adapter binary (default: auto)\n"
      << "  --lsp-server=<cmd>    Override LSP server command (default: auto)\n"
      << "  --model=<dir>         Render-plan model directory (default: $CRIX_MODEL_DIR,\n"
-     << "                        <exe>/../models/plan, ./models/plan). Runs are refused without one.\n"
+     << "                        <exe>/../models/plan). Runs are refused without one.\n"
+     << "  --allow-read=<path>   Show the sandbox another file or folder, read-only; may be repeated\n"
+     << "  --no-sandbox          Run answers with access to all your files and the network.\n"
+     << "                        Only for code you trust.\n"
      << "  -v, --verbose         Show LSP/DAP/model diagnostic logs on stderr\n"
      << "  -V, --version         Print version and exit\n"
      << "  -h, --help            Show this help message and exit\n\n"
      << "Examples:\n"
      << "  " << p << "\n"
      << "  " << p << " examples/two_sum.c\n"
-     << "  " << p << " examples/two_sum.c --input=\"nums = [3,2,4], target = 6\"\n"
-     << "  " << p << " --headless examples/max_depth.py\n"
-     << "  " << p << " --headless --out=trace.json examples/reverse_list.cpp\n";
+     << "  " << p << " examples/two_sum.c --input=\"nums = [3,2,4], target = 6\"\n";
   std::exit(exit_code);
 }
 
@@ -68,12 +66,11 @@ struct CliOptions {
   std::string file;
   std::string input;      // --input, replaces the file's
   std::string function;   // --function
-  bool headless = false;
-  bool serve = false;     // the web page, unless --headless or --stdio alone
+  bool serve = false;     // the web page, unless --stdio alone
   bool open = false;      // no --serve: open the page too
   bool stdio = false;     // --stdio: messages on stdin/stdout
-  std::string format = "table";
-  std::string trace_json; // --out: write the whole trace there
+  bool sandbox = true;    // no --no-sandbox
+  std::vector<std::string> reads;   // --allow-read: what the sandbox shows besides the tools
 };
 
 // Parses argv into `opts`. Returns -1 to continue, otherwise the exit code.
@@ -98,8 +95,6 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     } else if (arg == "--version" || arg == "-V") {
       std::cout << "crix " << CRIX_VERSION << "\n";
       return EXIT_SUCCESS;
-    } else if (arg == "--headless") {
-      opts.headless = true;
     } else if (arg == "--serve") {
       opts.serve = true;
     } else if (arg == "--stdio") {
@@ -110,17 +105,16 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       opts.function = take_value(i, arg, "--function");
     } else if (arg == "--model" || arg.rfind("--model=", 0) == 0) {
       opts.model_dir = take_value(i, arg, "--model");
-    } else if (arg == "--verbose" || arg == "-v") {
-      opts.trace.verbose = true;
-    } else if (arg == "--format" || arg.rfind("--format=", 0) == 0) {
-      opts.format = take_value(i, arg, "--format");
-      if (opts.format != "table" && opts.format != "json") {
-        std::cerr << "Error: invalid --format '" << opts.format << "' (expected 'table' or 'json').\n";
+    } else if (arg == "--no-sandbox") {
+      opts.sandbox = false;
+    } else if (arg == "--allow-read" || arg.rfind("--allow-read=", 0) == 0) {
+      opts.reads.push_back(take_value(i, arg, "--allow-read"));
+      if (access(opts.reads.back().c_str(), R_OK) != 0) {
+        std::cerr << "Error: --allow-read: cannot read '" << opts.reads.back() << "'.\n";
         return EXIT_FAILURE;
       }
-      if (opts.format == "json") opts.headless = true;
-    } else if (arg == "--out" || arg.rfind("--out=", 0) == 0) {
-      opts.trace_json = take_value(i, arg, "--out");
+    } else if (arg == "--verbose" || arg == "-v") {
+      opts.trace.verbose = true;
     } else if (arg == "--max-steps" || arg.rfind("--max-steps=", 0) == 0) {
       std::string raw = take_value(i, arg, "--max-steps");
       if (!parse_positive_int(raw, opts.trace.max_steps)) {
@@ -148,17 +142,12 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     return EXIT_FAILURE;
   }
   if (opts.stdio) return -1;
-  if (!opts.trace_json.empty()) opts.headless = true;
-  if (opts.file.empty() && (opts.headless || !opts.input.empty() || !opts.function.empty())) {
+  if (opts.file.empty() && (!opts.input.empty() || !opts.function.empty())) {
     std::cerr << "Error: no answer file. Run with --help for usage.\n";
     return EXIT_FAILURE;
   }
-  if (opts.headless && opts.serve) {
-    std::cerr << "Error: --headless, --format=json and --out do not go with --serve.\n";
-    return EXIT_FAILURE;
-  }
   opts.open = !opts.serve;
-  opts.serve = !opts.headless;
+  opts.serve = true;
   if (opts.file.empty()) return -1;   // the code comes from the page
   std::string err;
   if (!load_answer(opts.file, opts.answer, err)) {
@@ -179,56 +168,38 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
   return -1;
 }
 
-void on_stop(int signal) {
-  crix::kill_all_children();   // they write there
-  crix::remove_all_temp_files();
-  _exit(128 + signal);
-}
-
-// Trace the answer and print a summary (table or JSON), without the page.
-int run_headless(const CliOptions& opts) {
-  const crix::ScopedSignals stopping({SIGINT, SIGTERM, SIGHUP}, on_stop);
-  PlanModel model;
-  std::string err;
-  if (!model.load(opts.model_dir, err)) {
-    std::cerr << "Error: " << err << "\n";
-    return EXIT_FAILURE;
-  }
-  TracePipelineConfig cfg = opts.trace;
-  cfg.model = &model;
-
-  const TracePipelineResult res = run_answer(opts.answer, cfg);
-  if (!res.success()) {
-    std::cerr << "Error: " << res.describe_failure() << "\n";
-    return EXIT_FAILURE;
-  }
-
-  if (!opts.trace_json.empty()) {
-    if (!export_trace_json(res.trace, opts.trace_json)) return EXIT_FAILURE;
-    if (cfg.verbose) std::cerr << "[crix] Exported trace JSON to: " << opts.trace_json << "\n";
-  }
-
-  if (opts.format == "json") {
-    report_summary_json(res.trace, res.plans, opts.file);
-  } else {
-    report_summary_table(res.trace, res.plans, opts.file);
-  }
-  if (std::fflush(stdout) != 0 || std::ferror(stdout)) {
-    std::cerr << "Error: could not write the summary.\n";
-    return EXIT_FAILURE;
-  }
-  return EXIT_SUCCESS;
-}
-
-// The options a --stdio child needs to trace as this process would.
-std::vector<std::string> engine_args(const CliOptions& opts) {
+// The options another crix needs to trace as this process would.
+std::vector<std::string> trace_args(const CliOptions& opts) {
   const TracePipelineConfig& cfg = opts.trace;
-  std::vector<std::string> args = {"--stdio", "--max-steps=" + std::to_string(cfg.max_steps)};
+  std::vector<std::string> args = {"--max-steps=" + std::to_string(cfg.max_steps)};
   if (!opts.model_dir.empty()) args.push_back("--model=" + opts.model_dir);
   if (!cfg.adapter_path.empty()) args.push_back("--adapter=" + cfg.adapter_path);
   if (!cfg.lsp_server_cmd.empty()) args.push_back("--lsp-server=" + cfg.lsp_server_cmd);
   if (cfg.verbose) args.push_back("--verbose");
   return args;
+}
+
+// The --stdio child of the server makes its own sandbox.
+std::vector<std::string> engine_args(const CliOptions& opts) {
+  std::vector<std::string> args = trace_args(opts);
+  args.push_back("--stdio");
+  if (!opts.sandbox) args.push_back("--no-sandbox");
+  for (const std::string& path : opts.reads) args.push_back("--allow-read=" + path);
+  return args;
+}
+
+// The engine, in a crix inside the sandbox.
+int run_boxed(const CliOptions& opts) {
+  crix::SandboxConfig box;
+  const std::string model = opts.model_dir.empty() ? PlanModel::default_dir() : opts.model_dir;
+  box.args = trace_args(opts);
+  box.args.push_back("--stdio");
+  if (opts.model_dir.empty()) box.args.push_back("--model=" + model);   // inside, $CRIX_MODEL_DIR is not set
+  box.reads = opts.reads;
+  box.reads.push_back(model);
+  if (!opts.trace.adapter_path.empty()) box.tools.push_back(opts.trace.adapter_path);
+  if (const std::string& lsp = opts.trace.lsp_server_cmd; !lsp.empty()) box.tools.push_back(lsp.substr(0, lsp.find(' ')));
+  return crix::run_in_sandbox(box);
 }
 
 } // namespace
@@ -240,6 +211,12 @@ int main(int argc, char** argv) {
   CliOptions opts;
   if (int rc = parse_args(argc, argv, opts); rc >= 0) return rc;
 
+  if (opts.sandbox) {
+    if (const std::string problem = crix::sandbox_problem(); !problem.empty()) {
+      std::cerr << "Error: " << problem << "\n";
+      return EXIT_FAILURE;
+    }
+  }
   if (opts.serve) {
     ServerConfig scfg;
     scfg.editor = opts.stdio;
@@ -248,6 +225,5 @@ int main(int argc, char** argv) {
     if (!opts.file.empty()) scfg.first_run = run_message(opts.answer);
     return run_server(scfg);
   }
-  if (opts.stdio) return run_engine(opts.trace, opts.model_dir);
-  return run_headless(opts);
+  return opts.sandbox ? run_boxed(opts) : run_engine(opts.trace, opts.model_dir);
 }

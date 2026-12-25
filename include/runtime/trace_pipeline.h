@@ -52,8 +52,6 @@ struct TracePipelineResult {
   std::vector<RenderPlan> plans;   // one per trace step, looked up from function_plans
 
   bool success() const { return failure == Failure::NONE; }
-  // What went wrong, in words for the user ("" on success).
-  std::string describe_failure() const;
 };
 
 TracePipelineResult run_trace_pipeline(

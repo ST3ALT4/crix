@@ -204,7 +204,6 @@ private:
     rec.file = top.source.value({}).name.value("");
     if (rec.file.empty()) rec.file = m_source;
     rec.line = static_cast<int>(top.line);
-    rec.col = static_cast<int>(top.column);
     rec.function_name = top.name;
     rec.stdout_chunk = std::exchange(m_output, {});
 
