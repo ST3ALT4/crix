@@ -1,7 +1,8 @@
 <script lang="ts">
   import CodeBox from "./CodeBox.svelte";
   import SceneView from "./SceneView.svelte";
-  import { draftOf, EXAMPLE, fieldInput, inputInComment, readableInput, runMessage, sameCode, type Draft } from "./draft";
+  import TestCase from "./TestCase.svelte";
+  import { draftOf, EXAMPLE, fieldInput, formOf, readableInput, runMessage, sameCode, type Draft } from "./draft";
   import { canEdit, elementName, literal, withEdit, withoutEdit } from "./edit";
   import { walks, withGraphs } from "./graph";
   import { extentOf, type Extent } from "./layout";
@@ -41,12 +42,12 @@
   let mine = false;
   let sent: Draft | undefined; // the draft that was run last
   let known: "" | "crix" | "reader" = ""; // who chose the language; "" = guessed
-  let given: Answer | undefined; // with the function CRIX was started with
   let greeted = false;
   let problem = $state(""); // why the draft was not run
   let writer = $state<{ focus: () => void }>();
   let pastBox = $state<HTMLElement>();
 
+  const form = $derived(formOf(draft));
   const steps = $derived(result?.steps ?? []);
   const step = $derived(steps[at]);
   // The editor sent other code since: this result can be looked at, not changed.
@@ -97,7 +98,6 @@
     if (m.type === "hello") {
       editor = m.editor;
       if (!m.editor && m.answer) {
-        if (!given) given = m.answer;
         take(m.answer);
       }
       if (greeted) return; // the connection is back: the reader stays where they are
@@ -173,7 +173,7 @@
   }
   function writeCode(code: string, replaced: boolean) {
     if (known === "crix" && replaced) known = ""; // other code
-    write({ code, language: (!known && guessLanguage(code)) || draft.language });
+    write({ code, language: (!known && guessLanguage(code)) || draft.language, ...(replaced && { fn: undefined }) });
   }
   function compose() {
     playing = false;
@@ -188,7 +188,7 @@
     (document.activeElement as HTMLElement | null)?.blur(); // the keys are the steps' again
   }
   async function runDraft() {
-    const run = runMessage(draft, given);
+    const run = runMessage(draft);
     problem = "problem" in run ? run.problem : "";
     if (!("message" in run)) return;
     sent = draft;
@@ -245,7 +245,7 @@
     e.preventDefault();
     if (inputTyped && !readableInput(inputTyped)) error = `Write the input like this: ${EXAMPLE}`;
     else if (inputTyped?.trim()) {
-      if (received && sameCode(draft, received)) draft = { ...draft, input: fieldInput(draft.code, inputTyped.trim()) };
+      if (received && sameCode(draft, received)) draft = { ...draft, input: fieldInput(draft.code, inputTyped.trim()), args: undefined };
       rerun(inputTyped.trim(), [], 0); // other input, other steps: the changes do not carry over
     }
   }
@@ -364,16 +364,20 @@
     <form class="compose" hidden={!composing} onsubmit={(e) => { e.preventDefault(); runDraft(); }}>
       <div class="write"><CodeBox bind:this={writer} code={draft.code} language={draft.language} onchange={writeCode} onrun={runDraft} /></div>
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+      <div><TestCase {draft} onchange={write} /></div>
       <div class="run">
         <label>Language
           <select value={draft.language} onchange={(e) => { known = "reader"; write({ language: e.currentTarget.value }); }}>
             {#each Object.entries(LANGUAGES) as [id, name]}<option value={id}>{name}</option>{/each}
           </select>
         </label>
-        <label class="example">Example input
-          <textarea rows="2" value={draft.input} oninput={(e) => write({ input: e.currentTarget.value })}
-                    placeholder={inputInComment(draft.code) ? `From the comment: ${inputInComment(draft.code)}` : EXAMPLE} autocomplete="off" spellcheck="false"></textarea>
-        </label>
+        {#if form && form.names.length > 1}
+          <label>Function
+            <select value={form.fn.name} onchange={(e) => write({ fn: e.currentTarget.value })}>
+              {#each form.names as name}<option>{name}</option>{/each}
+            </select>
+          </label>
+        {/if}
         <button class="play" title="Ctrl+Enter">Run</button>
       </div>
       <p class="keys" id="code-keys">Ctrl+Enter runs it. To leave the code with the keyboard, press Escape, then Tab.</p>
@@ -514,8 +518,6 @@
   .run { display: flex; align-items: flex-end; gap: 12px; }
   .run label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); }
   .run select { font-size: 15px; color: var(--text); }
-  .example { flex: 1; min-width: 0; }
-  textarea { width: 100%; resize: vertical; font: 15px/1.4 var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; }
   .keys { font-size: 13px; color: var(--dim); }
   .source { flex: 0 1 34%; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); }
   .unrun { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--dim); }
@@ -569,7 +571,6 @@
     header, footer { flex-wrap: wrap; }
     main { flex-direction: column; overflow: auto; }
     .run { flex-wrap: wrap; }
-    .example { flex-basis: 100%; order: -1; }
     .source { flex: none; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
     .stage { flex: none; overflow: visible; padding: 0 12px 16px; }
     .narration { font-size: 19px; }

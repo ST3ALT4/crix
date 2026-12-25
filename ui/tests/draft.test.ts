@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { draftOf, fieldInput, inputInComment, runMessage, sameCode, type Draft } from "../src/draft";
+import { draftOf, fieldInput, inputInComment, runMessage, sameCase, sameCode, type Draft } from "../src/draft";
 
 const py = "# input: n = 3\ndef f(n):\n    return n";
 const draft = (d: Partial<Draft>): Draft => ({ language: "python", code: "def f(n):\n    return n", input: "n = 3", ...d });
@@ -24,17 +24,26 @@ test("a draft from the code crix has", () => {
 });
 
 test("the run message", () => {
-  expect(runMessage(draft({}))).toEqual({ message: { type: "run", ...draft({}) } });
-  expect(runMessage(draft({ code: py, input: " " }))).toEqual({ message: { type: "run", language: "python", code: py } });
-  expect(runMessage(draft({ input: "Input: a = [1],\nb = 2\nOutput: 3" }))).toHaveProperty("message.input", "a = [1],\nb = 2");
+  expect(runMessage(draft({}))).toEqual({ message: { type: "run", ...draft({}), function: "f" } });
+  expect(runMessage(draft({ code: py, input: " " }))).toEqual({ message: { type: "run", language: "python", code: py, input: "n = 3", function: "f" } });
+  expect(runMessage(draft({ code: "def f(a, b): pass", input: "Input: a = [1],\nb = 2\nOutput: 3" }))).toHaveProperty("message.input", "a = [1], b = 2");
   expect(runMessage(draft({ code: " \n" }))).toHaveProperty("problem");
   expect(runMessage(draft({ input: "" }))).toHaveProperty("problem");
   expect(runMessage(draft({ input: "3" }))).toHaveProperty("problem");
 });
 
-test("the function crix was started with", () => {
-  const given = { language: "python", code: py, function: "f" };
-  expect(runMessage(draft({}), given)).toHaveProperty("message.function", "f");
-  expect(runMessage(draft({ code: "def ff(n): return n" }), given)).not.toHaveProperty("message.function");
-  expect(runMessage(draft({ language: "c" }), given)).not.toHaveProperty("message.function");
+test("the function: the likeliest, or the one that was chosen while the code has it", () => {
+  const code = "def g(n): pass\ndef f(n): pass";
+  expect(runMessage(draft({ code }))).toHaveProperty("message.function", "f");
+  expect(runMessage(draft({ code, fn: "g" }))).toHaveProperty("message.function", "g");
+  expect(runMessage(draft({ fn: "g" }))).toHaveProperty("message.function", "f");
+  expect(draftOf({ language: "python", code, function: "g" }).fn).toBe("g");
+  expect(draftOf({ language: "python", code, function: "f" }).fn).toBeUndefined();
+});
+
+test("whether a run was of this test case", () => {
+  const run = { language: "python", code: draft({}).code, input: "n=3", function: "f" };
+  expect(sameCase(draft({}), run)).toBe(true);
+  expect(sameCase(draft({ args: [{ name: "n", value: "4" }] }), run)).toBe(false);
+  expect(sameCase(draft({ args: [{ name: "n", value: "" }] }), run)).toBe(false);
 });
