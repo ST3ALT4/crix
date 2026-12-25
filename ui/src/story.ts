@@ -2,7 +2,9 @@
 // needs to see it. Steps show the state before their line runs, so what
 // happened at step i is the work of step i-1's line.
 import { assigned, condition, type Check, isTrue, parameters, parseValue, returned, show, wentIn, workOut, type Value } from "./expr";
+import { codeReader, itemsOf, listed, type Callback } from "./callbacks";
 import { editsAt, unedited } from "./edit";
+import { rowMarkers, splitEntry } from "./layout";
 import type { Cell, Result, Scene, Step, Value as Variable } from "./protocol";
 
 export interface Moment {
@@ -34,6 +36,10 @@ interface Frame extends Call {
   acted: boolean; // it changed something
   back: number; // the line it is still on after a call, 0 if none: its condition was tested before
   looped: Set<number>; // "while" lines whose body has run
+  callback?: Callback; // library code calls it
+  entry: number; // the line it began on
+  aside: boolean; // a callback, or at work for one that orders values: no key steps
+  since?: number; // the step before a line that is not done yet: it calls back, or sorts
 }
 
 const LINKED_NODES = ["LINKED_LIST", "BINARY_TREE", "NARY_TREE"];
@@ -78,18 +84,17 @@ function extraValue(long: string[], less: string[]): string | null {
   return left[0];
 }
 
-const entry = (cell: Cell) => {
-  const text = cell.value;
-  const at = /^("(?:\\.|[^"])*"|'(?:\\.|[^'])*'|[^:]+): /.exec(text);
-  return at ? { key: at[1], value: text.slice(at[0].length) } : { key: text, value: "" };
-};
+const entry = (cell: Cell) => splitEntry(cell.value) ?? { key: cell.value, value: "" };
 
 export function tell(result: Result): Moment[] {
   const { steps, language } = result;
   const lines = result.code.split("\n");
   const at = (n: number) => lines[n - 1] ?? "";
+  const code = codeReader(result.code, language);
   const lambda = /(\w+)\s*=\s*\[[^\]]*\]\s*\(/.exec(result.code)?.[1];
   const functionName = (s: string) => (s === "operator()" ? lambda ?? "the helper" : s.replace(/::\{closure.*$/, ""));
+  // Of several lambdas, the line tells which one runs.
+  const running = (step: Step) => (step.stack[0] === "operator()" && step.line ? code.lambdaAt(step.line)?.name ?? "the helper" : functionName(step.stack[0]));
   const params = new Map<string, string[]>();
   const paramsOf = (name: string) => {
     if (!params.has(name)) params.set(name, parameters(result.code, name, language));
@@ -134,7 +139,7 @@ export function tell(result: Result): Moment[] {
   const links = (scene: Scene, id: string) => (scene.edges ?? []).filter((e) => e.from === id);
 
   function call(step: Step, name: string, parent?: Frame): { frame: Frame; text: string; key: boolean } {
-    const frame: Frame = { name, node: null, step, answers: [], quiet: false, side: "", returnLine: 0, known: new Set(paramsOf(name)), label: name, acted: false, back: 0, looped: new Set() };
+    const frame: Frame = { name, node: null, step, answers: [], quiet: false, side: "", returnLine: 0, known: new Set(paramsOf(name)), label: name, acted: false, back: 0, looped: new Set(), entry: step.line, aside: parent?.aside === true && (!parent.callback || parent.callback.orders) };
     const scene = linkedParam(step, name);
     const grid = step.scenes.find((s) => s.layout === "GRID" && s.focusNames?.length === 2 && s.focusNames.every((n) => paramsOf(name).includes(n)));
     if (grid) frame.cell = `${grid.focusRow},${grid.focusCol}`;
@@ -187,6 +192,50 @@ export function tell(result: Result): Moment[] {
       : frame.side === "left" || frame.side === "right" ? `Go to the ${frame.side} child of ${from}: node ${to}${withArgs}.`
       : `Go to node ${to}${from ? `, a child of ${from}` : ""}${withArgs}.`;
     return { frame, text, key: true };
+  }
+
+  // A call that library code makes, for the caller's line.
+  function calledBack(step: Step, callback: Callback, caller: Frame): { frame: Frame; text: string } {
+    const { frame } = call(step, running(step), caller);
+    const args = callback.params.flatMap((p) => own(step).filter((v) => v.name === p && !/^0x|^[<(]?\w* object|^</.test(v.value)));
+    const said = args.map((v) => `${v.name} = ${short(plain(v.value), 24)}`);
+    Object.assign(frame, { callback, aside: !callback.inline, known: new Set(callback.params) });
+    const text = callback.orders && said.length === 2 && callback.params.length === 2 ? `Compare ${said[0]} with ${said[1]}.`
+      : callback.sorts && said.length === 1 && callback.params.length === 1 ? `Work out the sort key of ${said[0]}.`
+      : said.length ? `${frame.name[0].toUpperCase()}${frame.name.slice(1)} runs with ${join(said)}.` : "";
+    return { frame, text };
+  }
+  // Library code calls it again: no step of the caller lies between.
+  function callsAgain(step: Step, prior: Step, frame: Frame): boolean {
+    if (!frame.callback || step.line !== frame.entry) return false;
+    const was = new Map(own(prior).map((v) => [v.name, v.value]));
+    return /\breturn\b/.test(at(prior.line)) || frame.callback.params.some((p) => own(step).some((v) => v.name === p && was.get(p) !== v.value));
+  }
+
+  // What a sort did, null if the line does not sort all of it or did more than that.
+  function sorted(now: Scene, before: Scene, line: number): string | null {
+    const how = code.sortsAll(line, now.title);
+    if (!how) return null;
+    const a = itemsOf(before), b = itemsOf(now);
+    if (a.join("\0") === b.join("\0")) return how === "only" && b.length > 1 && !now.total ? `${now.title} was already in order.` : null;
+    if (now.total) return `Sort ${now.title}.`;
+    if ([...a].sort().join("\0") !== [...b].sort().join("\0")) return null;
+    const list = listed(b);
+    return list ? `Sort ${now.title}: ${list}.` : `Sort ${now.title}.`;
+  }
+
+  // Variables that find a row of a table, but not a cell with another one: a walk
+  // over cells is told by its cells.
+  const rowsBy = new Map<string, string>();
+  for (const s of steps) for (const scene of s.scenes) if (scene.layout === "GRID") for (const m of rowMarkers(scene)) if (!rowsBy.has(m.label)) rowsBy.set(m.label, scene.title);
+  for (const s of steps) for (const scene of s.scenes) if (scene.focusNames?.length === 2) for (const n of scene.focusNames) rowsBy.delete(n);
+  function rowText(step: Step, name: string, value: string, starts: boolean): string | null {
+    const scene = step.scenes.find((s) => s.layout === "GRID" && s.title === rowsBy.get(name));
+    if (!scene?.rows || scene.total || !/^-?\d+$/.test(value)) return null;
+    const row = Number(value);
+    if (row >= scene.rows) return `${name} ${starts ? "starts" : "is now"} past the last row of ${scene.title}`;
+    if (row < 0) return language === "python" ? null : `${name} ${starts ? "starts" : "is now"} before the first row of ${scene.title}`;
+    return `${name} ${starts ? "starts at" : "moves to"} row ${row} (${short(itemsOf(scene)[row].slice(1, -1), 24)})`;
   }
 
   // "1 + 2 = 3", if the code of the right side really gives what we see.
@@ -353,6 +402,8 @@ export function tell(result: Result): Moment[] {
         else texts.push(size && !/\*/.test(now.type) ? `${now.title} starts with ${size === 1 ? "one value" : `${size} values`}.` : `${now.title} starts empty.`);
         continue;
       }
+      const order = sorted(now, before, prior.line);
+      if (order) { texts.push(order); key = true; continue; }
       for (const c of now.layout === "GRID" ? gridChanges(now, before, line, prior) : cellChanges(now, before, line, prior)) {
         texts.push(c.text);
         why ||= c.why;
@@ -411,6 +462,13 @@ export function tell(result: Result): Moment[] {
         key = true;
         continue;
       }
+      const row = rowText(step, v.name, v.value, was === undefined);
+      if (row) {
+        moved.push(row);
+        why ||= because(assigned(line, v.name, language), prior, v.value);
+        key = true;
+        continue;
+      }
       if (justReturned !== undefined && v.value === justReturned) continue; // said when the call ended
       const value = plain(v.value);
       if (value.length > 24 || /^[{<]|^0x|^[A-Z]\w+$/.test(value)) continue;
@@ -465,6 +523,15 @@ export function tell(result: Result): Moment[] {
   // ── The run ────────────────────────────────────────────────────────────────
   const frames: Frame[] = [];
   const out: Moment[] = [];
+  // Whether the line that called back, or sorts, is still at work: what a list
+  // holds in the middle of a sort is no news.
+  function busy(step: Step, i: number, top: Frame): boolean {
+    const before = steps[i - 1];
+    if (top.since === undefined && before.line === step.line && step.scenes.some((s) => code.sortsAll(step.line, s.title))) top.since = i - 1;
+    if (top.since === undefined) return false;
+    const line = steps[top.since].line;
+    return step.line >= line && step.line <= code.statement(line).end;
+  }
   let justReturned: string | undefined;
   for (let i = 0; i < steps.length; ++i) {
     const edits = editsAt(result, i);
@@ -472,13 +539,23 @@ export function tell(result: Result): Moment[] {
     for (const s of step.scenes) for (const n of s.nodes ?? []) if (!n.loose || nodeName.has(n.id)) nodeName.set(n.id, n.label);
     let m: { text: string; why: string; key: boolean; gave?: Moment["gave"]; left?: string; checks?: Check[] } = { text: "", why: "", key: false };
     const depth = step.stack.length;
+    let ended = false; // a call the answer made itself
+    let same = depth === frames.length; // the function that ran the last line still runs
     if (!frames.length && depth) {
       const c = call(step, functionName(step.stack[0]));
       frames.push(c.frame);
       m = { text: c.text, why: "", key: true };
     } else if (depth > frames.length) {
+      const caller = frames[frames.length - 1];
+      const callback = prior && depth === frames.length + 1 ? code.callback(step.stack[0], step.line, prior.line) : null;
+      if (callback) {
+        const c = calledBack(step, callback, caller);
+        caller.since ??= i - 1;
+        frames.push(c.frame);
+        m = { ...m, text: c.text };
+      }
       while (frames.length < depth) {
-        const c = call(step, functionName(step.stack[depth - 1 - frames.length]), frames[frames.length - 1]);
+        const c = call(step, depth - frames.length === 1 ? running(step) : functionName(step.stack[depth - 1 - frames.length]), frames[frames.length - 1]);
         frames.push(c.frame);
         m = { text: c.text, why: "", key: c.key };
       }
@@ -487,6 +564,11 @@ export function tell(result: Result): Moment[] {
       while (frames.length > depth) {
         const done = frames.pop()!;
         const left = done.vertex;
+        if (done.callback && frames.length) {
+          same = frames.length === depth;
+          continue;
+        }
+        ended ||= !done.aside;
         if (!frames.length) {
           const answer = result.answer ?? (step.returned && !/0x/.test(step.returned) && plain(step.returned) !== "null" ? step.returned : "");
           m = { text: answer ? `Finished. The answer is ${short(plain(answer), 80)}.` : "Finished.", key: true,
@@ -495,7 +577,7 @@ export function tell(result: Result): Moment[] {
         } else {
           m = finish(done, step, frames[frames.length - 1]);
           // What the function's last line did shows only now.
-          const last = changes(step, prior, done, undefined, true);
+          const last = changes(step, steps[done.since ?? i - 1], done, undefined, true);
           if (last.key) m = { ...m, text: `${last.texts.join(" ")} ${m.text}`, key: true };
           const caller = frames[frames.length - 1];
           if (frames.length === depth) {
@@ -510,23 +592,34 @@ export function tell(result: Result): Moment[] {
         }
         m.left = left;
       }
-      justReturned = step.returned;
+      justReturned = same ? undefined : step.returned;
       if (frames.length) frames[frames.length - 1].step = step;
-    } else if (depth && prior) {
+    }
+    if (same && depth && prior && callsAgain(step, prior, frames[depth - 1])) {
+      const c = calledBack(step, frames.pop()!.callback!, frames[depth - 2]);
+      frames.push(c.frame);
+      m = { ...m, text: c.text };
+    } else if (same && depth && prior && busy(step, i, frames[depth - 1])) {
+      m = { text: "", why: "", key: false };
+    } else if (same && depth && prior) {
       const top = frames[depth - 1];
-      const c = changes(step, prior, top, justReturned);
-      const t = prior.line === step.line ? null : test(prior, step, top, steps[i - 2]);
-      if (prior.line !== step.line) top.back = 0;
-      if (prior.line !== step.line || c.texts.length) justReturned = undefined;
+      // The whole of a line that called back is told now, against what was there before it.
+      const from = top.since ?? i - 1, before = steps[from];
+      top.since = undefined;
+      const c = changes(step, before, top, justReturned);
+      const t = before.line === step.line ? null : test(before, step, top, steps[from - 1]);
+      if (before.line !== step.line) top.back = 0;
+      if (before.line !== step.line || c.texts.length) justReturned = undefined;
       if (c.key) top.acted = true;
       if (c.texts.length && (c.key || !t?.key)) m = { text: c.texts.slice(0, 3).join(" "), why: c.why, key: c.key };
       else if (t) m = t;
       top.step = step;
-      top.answers = prior.line === step.line ? top.answers : /\breturn\b/.test(at(step.line)) ? [] : top.answers;
+      top.answers = before.line === step.line ? top.answers : /\breturn\b/.test(at(step.line)) ? [] : top.answers;
       const grid = step.scenes.find((s) => s.layout === "GRID" && s.focusNames?.length === 2);
       if (grid && top.cell !== undefined) top.cell = `${grid.focusRow},${grid.focusCol}`;
     }
     const top = frames[depth - 1];
+    if (top?.aside && !ended) m.key = false;
     if (edits.length) {
       const said = edits.map((e) => `You set ${e.name} to ${e.after || e.value}${e.before && e.before !== e.after ? ` (it was ${e.before})` : ""}.`);
       m = { ...m, text: [m.text, ...said].filter(Boolean).join(" "), key: true };

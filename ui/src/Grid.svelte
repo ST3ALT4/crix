@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { shorten } from "./layout";
+  import { rowMarkers, shorten } from "./layout";
   import { changedCells } from "./linked";
   import type { Scene, Step } from "./protocol";
 
@@ -10,6 +10,13 @@
   // Cells whose calls are still under way; the last one is the current cell.
   const waiting = $derived(new Set(path.slice(0, -1)));
   const names = $derived(scene.focusNames ?? []);
+  const rowLabel = (s: Scene, r: number) => {
+    const at = rowMarkers(s).filter((m) => m.at === r).map((m) => m.label);
+    return at.length ? `${at.join(", ")} = ${r}` : "";
+  };
+  // As wide as the longest label of the run, so that the table does not move.
+  const labelWidth = $derived(Math.max(0, ...steps.flatMap((s) => s.scenes).filter((s) => s.title === scene.title)
+    .flatMap((s) => rowMarkers(s).map((m) => rowLabel(s, m.at).length))));
 </script>
 
 <div>
@@ -25,7 +32,7 @@
     <tbody>
       {#each rows as row, r}
         <tr>
-          <th class={{ on: r === scene.focusRow }}>{r === scene.focusRow && names[0] ? `${names[0]} = ${r}` : r}</th>
+          <th class={{ on: rowLabel(scene, r) !== "" }} style:min-width="max(42px, calc({labelWidth}ch + 8px))">{rowLabel(scene, r) || r}</th>
           {#each row as cell, c}
             {@const edit = cell.label === "" ? null : onedit?.(cell.id, cell.label)}
             <td class={["cell", { none: cell.label === "", waiting: waiting.has(cell.id), changed: changed.has(cell.id), on: r === scene.focusRow && c === scene.focusCol }]} title={cell.label}>

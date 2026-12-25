@@ -139,6 +139,66 @@ int test_c_runs() {
   return 0;
 }
 
+// LeetCode 2747: four arguments, five structures, a sliding window over the rows of one.
+const char *const COUNT_SERVERS = R"cpp(class Solution {
+public:
+    vector<int> countServers(int n, vector<vector<int>>& logs, int x, vector<int>& queries) {
+        int len = queries.size();
+
+        sort(logs.begin(), logs.end(), [](auto& a, auto& b) {
+            return a[1] < b[1];
+        });
+
+        vector<pair<int, int>> q;
+
+        for (int i = 0; i < len; i++) {
+            q.push_back({queries[i], i});
+        }
+
+        sort(q.begin(), q.end());
+
+        vector<int> ans(len, 0);
+        vector<int> vec(n + 1, 0);
+
+        int left = 0;
+        int right = 0;
+        int active = 0;
+
+        for (int i = 0; i < len; i++) {
+            int curr = q[i].first;
+            int idx = q[i].second;
+
+            while (right < logs.size() && logs[right][1] <= curr) {
+                int server = logs[right][0];
+
+                if (vec[server] == 0) {
+                    active++;
+                }
+
+                vec[server]++;
+                right++;
+            }
+
+            while (left < right && logs[left][1] < curr - x) {
+                int server = logs[left][0];
+
+                vec[server]--;
+
+                if (vec[server] == 0) {
+                    active--;
+                }
+
+                left++;
+            }
+
+            ans[idx] = n - active;
+        }
+
+        return ans;
+    }
+};
+)cpp";
+
 int test_cpp_run() {
   Crix c({"--stdio", "--max-steps=60"});
   c.send(run_of("cpp", "class Solution {\npublic:\n    int f(int n) {\n        return f(n + 1);\n    }\n};", "n = 0"));   // never ends: cut
@@ -149,6 +209,25 @@ int test_cpp_run() {
   if (!sensible(r) || !r.isMember("answer") || r["answer"].asString().find("é") == std::string::npos) return fails(r);
   for (const Json::Value &s : r["steps"])   // strings are texts, without their insides
     for (const Json::Value &v : s["vars"]) CHECK(v["value"].asString().find("_M_") == std::string::npos);
+
+  // Several structures at once: all are drawn, with every row marker and whole pairs.
+  Crix many({"--stdio"});
+  many.send(run_of("cpp", COUNT_SERVERS, "n = 3, logs = [[1,3],[2,6],[1,5]], x = 5, queries = [10,11]"));
+  r = many.next(END);
+  if (!sensible(r) || r["answer"] != "[1, 2]") return fails(r);
+  std::set<std::string> drawn, rows;
+  bool pairs = false;
+  for (const Json::Value &s : r["steps"])
+    for (const Json::Value &scene : s["scenes"]) {
+      drawn.insert(scene["title"].asString());
+      for (const Json::Value &m : scene["rowMarkers"]) {
+        CHECK(scene["title"] == "logs" && m["at"].asInt() >= 0 && m["at"].asInt() < scene["rows"].asInt());
+        rows.insert(m["label"].asString());
+      }
+      if (scene["title"] == "q" && scene["cells"].size() == 2) pairs |= scene["cells"][0]["value"] == "(10, 0)" && scene["cells"][1]["value"] == "(11, 1)";
+    }
+  for (const char *name : {"logs", "queries", "q", "vec", "ans"}) CHECK(drawn.count(name));
+  CHECK((rows == std::set<std::string>{"left", "right"}) && pairs);   // not i: it never indexes logs
   return 0;
 }
 

@@ -30,6 +30,7 @@ export interface Scene {
   focusRow?: number;
   focusCol?: number;
   focusNames?: [string, string];
+  rowMarkers?: Pointer[]; // tables: every variable the code finds a row with
   nodes?: { id: string; label: string; changed?: boolean; loose?: boolean; pointers?: string[] }[];
   walk?: Walk; // set by the page, on graphs
   edges?: { from: string; to: string; label: string; changed?: boolean }[];

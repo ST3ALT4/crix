@@ -1,6 +1,7 @@
 // The drawn graph of a structure in unusual shapes: empty, cut off, cyclic,
 // ragged, huge, unreadable. What is drawn must match the value or be nothing.
 #include "check.h"
+#include "common/display_text.h"
 #include "visualizer/structure_graph.h"
 #include "visualizer/trace_visual_adapter.h"
 
@@ -43,6 +44,14 @@ RuntimeValue node(const std::string &addr, const std::string &val, std::vector<s
   r.raw_value = addr;
   r.fields = {{"val", prim(val)}};
   for (auto &l : links) r.fields.push_back(std::move(l));
+  return r;
+}
+
+RuntimeValue record(std::vector<std::pair<std::string, RuntimeValue>> fields, const std::string &type = "") {
+  RuntimeValue r;
+  r.kind = ValueKind::STRUCT;
+  r.type_name = type;
+  r.fields = std::move(fields);
   return r;
 }
 
@@ -180,6 +189,42 @@ int test_grids_and_graphs() {
   return 0;
 }
 
+// Pairs and tuples read the same in every language, wherever they are.
+int test_tuples() {
+  const RuntimeValue cpp = record({{"first", prim("10")}, {"second", prim("0")}}, "std::pair<int, int>");
+  const std::vector<RuntimeValue> same = {cpp, list({prim("10"), prim("0")}, "std::tuple<int, int>"), list({prim("10"), prim("0")}, "tuple"),
+                                          list({prim("10"), prim("0")}, "(i32, i32)")};
+  for (const RuntimeValue &t : same) {
+    CHECK(crix::is_tuple(t) && crix::display_text(t) == "(10, 0)");
+    for (Layout l : {Layout::ARRAY, Layout::STACK, Layout::QUEUE, Layout::HEAP}) CHECK(draw(l, list({t})).nodes[0].label == "(10, 0)");
+    CHECK(draw(Layout::GRID, list({list({t, t}), list({t})})).nodes[1].label == "(10, 0)");
+    CHECK(draw(Layout::MAP_SET, list({t}, "std::set<std::pair<int, int> >")).nodes[0].label == "(10, 0)");
+    CHECK(draw(Layout::MAP_SET, list({record({{"first", prim("7")}, {"second", t}})}, "std::map<int, std::pair<int, int> >")).nodes[0].label == "7: (10, 0)");
+    CHECK(crix::display_text(list({t, prim("5")}, "tuple")) == "((10, 0), 5)" && crix::display_text(list({t, t})) == "[(10, 0), (10, 0)]");
+    CHECK(crix::display_text(list({t}, "core::cmp::Reverse<(i32, i32)>")) == "(10, 0)");
+  }
+  // characters in a tuple do not make it a text
+  CHECK(crix::display_text(list({prim("1"), prim("'c'", "char")}, "std::tuple<int, char>")) == "(1, 'c')");
+  // a node in a pair shows its value, a null one is null
+  CHECK(crix::display_text(record({{"first", node("0x1", "4", {{"next", null()}})}, {"second", prim("2")}})) == "(4, 2)");
+  CHECK(crix::display_text(record({{"first", null()}, {"second", prim("2")}})) == "(null, 2)");
+  // plain structs in full; nodes, lists and single values as before
+  CHECK(crix::display_text(record({{"x", prim("1")}, {"y", prim("2")}}, "P")) == "{x: 1, y: 2}");
+  CHECK(crix::display_text(record({{"val", prim("1")}, {"next", null()}}, "Node")) == "1");
+  CHECK(crix::display_text(node("0x1", "42", {})) == "42" && crix::display_text(ints({1, 2})) == "[1, 2]" && crix::display_text(prim("3")) == "3");
+  CHECK(crix::display_text(list({}, "tuple")) == "()");
+
+  // the old value of a cell is written like the new one
+  StepRecord before, now;
+  before.variables = {{"q", list({cpp})}, {"m", list({cpp}, "std::map<int, int>")}};
+  now = before;
+  for (auto &v : now.variables) v.second.elements[0].fields[1].second = prim("9");
+  const StepDelta d = compute_delta(before, now);
+  CHECK(d.array_mutations.size() == 2 && d.array_mutations[0].prev_value == "(10, 0)" && d.array_mutations[0].curr_value == "(10, 9)");
+  CHECK(d.array_mutations[1].prev_value == "10: 0" && d.array_mutations[1].curr_value == "10: 9");
+  return 0;
+}
+
 int test_entries() {
   auto labels = [](const std::string &text, size_t n, const std::string &type = "dict") {
     RuntimeValue d = list(std::vector<RuntimeValue>(n, prim("0")), type);
@@ -206,7 +251,7 @@ int test_entries() {
 
 int test_scene() {
   CHECK(build_visual_scene(StepRecord(), RenderPlan()).is_empty);
-  // more structures than fit below the main one
+  // every structure is drawn, the main one first
   StepRecord s;
   RenderPlan p;
   for (const char *n : {"a", "b", "c", "d", "e", "f"}) {
@@ -215,7 +260,7 @@ int test_scene() {
   }
   p.primary = 2;
   const VisualScene v = build_visual_scene(s, p);
-  CHECK(v.title == "c" && v.companions.size() == 3 && v.companions[0].title == "a");
+  CHECK(v.title == "c" && v.companions.size() == 5 && v.companions[0].title == "a" && v.companions[4].title == "f");
   // hidden values stay hidden; a marker whose structure is not drawn is a watch
   s.variables = {{"h", prim("1")}, {"i", prim("2")}, {"xs", ints({1, 2})}};
   p.vars = {{"h", Layout::SCALAR, Display::HIDE}, {"i", Layout::SCALAR, Display::INDEX_MARKER, -1}, {"xs", Layout::ARRAY, Display::STRUCTURE}};
@@ -232,7 +277,7 @@ int test_scene() {
 }  // namespace
 
 int run_structure_graph_tests() {
-  if (test_any_value_any_layout() || test_linked() || test_cells() || test_grids_and_graphs() || test_entries() || test_scene()) return 1;
+  if (test_any_value_any_layout() || test_linked() || test_cells() || test_grids_and_graphs() || test_tuples() || test_entries() || test_scene()) return 1;
   std::cout << "  structure graph: all checks passed\n";
   return 0;
 }

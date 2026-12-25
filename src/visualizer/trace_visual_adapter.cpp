@@ -4,7 +4,7 @@
 
 namespace {
 
-constexpr size_t MAX_COMPANIONS = 3;
+constexpr size_t MAX_COMPANIONS = 15;   // far more than an answer has: a guard, not a choice
 
 bool is_cell_layout(Layout l) {
   return l == Layout::ARRAY || l == Layout::STACK || l == Layout::QUEUE || l == Layout::MAP_SET ||

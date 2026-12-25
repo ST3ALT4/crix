@@ -1,5 +1,6 @@
 #include "visualizer/structure_graph.h"
 
+#include "common/display_text.h"
 #include "common/value_utils.h"
 
 #include <algorithm>
@@ -8,32 +9,14 @@
 
 namespace {
 
-using Fields = std::vector<std::pair<std::string, RuntimeValue>>;
-
-bool nullish(const RuntimeValue &v) {
-  const std::string &r = v.raw_value;
-  return r == "None" || r == "nil" || r == "<nil>" || r == "NULL" || r == "nullptr" ||
-         ((v.kind == ValueKind::POINTER || r.rfind("0x", 0) == 0) && crix::is_null_address(crix::extract_hex_address(r)));
-}
-
-std::string address(const RuntimeValue &v) {
-  if (crix::has_dap_error(v.raw_value) || nullish(v)) return "";
-  const std::string a = crix::extract_hex_address(v.raw_value);
-  return crix::is_null_address(a) ? "" : a;
-}
+using crix::display_text;
+using crix::is_nullish;
+using crix::payload_text;
+using crix::unwrap_value;
+using crix::value_address;
 
 bool as_int(const RuntimeValue &v, int64_t &out) {
   return v.kind == ValueKind::PRIMITIVE && crix::parse_strict_int64(v.raw_value, out);
-}
-
-// Wrappers with a single field (Rust Option/Box/Rc/RefCell, Go interfaces): the value inside.
-const RuntimeValue &unwrap(const RuntimeValue &v) {
-  const RuntimeValue *x = &v;
-  for (int i = 0; i < 4 && x->kind != ValueKind::ARRAY && x->fields.size() == 1 &&
-                  (x->fields[0].second.kind == ValueKind::STRUCT || x->fields[0].second.kind == ValueKind::POINTER);
-       ++i)
-    x = &x->fields[0].second;
-  return *x;
 }
 
 // The element list of a container: the value itself, or its first array field
@@ -72,6 +55,12 @@ RuntimeValue characters(const RuntimeValue &v) {
   return out;
 }
 
+// "std::set<...>", "HashSet<...>", "set": not a map.
+bool is_set(const std::string &type) {
+  const std::string container = crix::to_lower(type.substr(0, type.find('<')));
+  return container.size() >= 3 && container.compare(container.size() - 3, 3, "set") == 0;
+}
+
 // "{2: 0, 7: 1}" -> "2: 0", "7: 1"; empty if the text is cut off or not that.
 std::vector<std::string> python_entries(const RuntimeValue &v) {
   std::string s = v.raw_value;
@@ -106,19 +95,9 @@ std::vector<std::string> python_entries(const RuntimeValue &v) {
   return out;
 }
 
-std::string payload(const Fields &fields) {
-  for (const auto &f : fields) {
-    if (f.second.kind != ValueKind::PRIMITIVE || nullish(f.second)) continue;
-    const std::string s = f.second.to_string();
-    const bool object = s[0] == '<' && s.find(" object at 0x") != std::string::npos;   // Python: a link, not a value
-    if (!s.empty() && !object && !crix::has_dap_error(s)) return s;
-  }
-  return "";
-}
-
 // Fields that hold links: pointers / nested nodes, or a null in a link slot.
 bool link_slot(const RuntimeValue &f) {
-  return f.kind == ValueKind::POINTER || f.kind == ValueKind::STRUCT || nullish(f) ||
+  return f.kind == ValueKind::POINTER || f.kind == ValueKind::STRUCT || is_nullish(f) ||
          f.type_name.find('*') != std::string::npos;
 }
 
@@ -138,7 +117,7 @@ struct Builder {
     labels_by_id[""].push_back(name());   // the root node carries the variable's own name
     for (int m : plan.markers_of(var_index)) {
       const auto &[mname, mval] = step.variables[static_cast<size_t>(m)];
-      const std::string a = address(mval);
+      const std::string a = value_address(mval);
       int64_t k = 0;
       if (!a.empty()) labels_by_id[a].push_back(mname);
       else if (as_int(mval, k)) labels_by_id[std::to_string(k)].push_back(mname);
@@ -168,8 +147,8 @@ struct Builder {
   void walk(const std::string &id, const RuntimeValue &raw, int max_children, bool binary, int depth) {
     if (depth > 128 || visited.count(id) || g.nodes.size() > 512) return;
     visited.insert(id);
-    const RuntimeValue &v = unwrap(raw);
-    g.nodes.push_back(make_node(id, address(raw), v.type_name, payload(v.fields), depth == 0));
+    const RuntimeValue &v = unwrap_value(raw);
+    g.nodes.push_back(make_node(id, value_address(raw), v.type_name, payload_text(v), depth == 0));
     int slot = 0;
     // A node may link elsewhere too (to its parent): then left and right go by their names.
     auto side_named = [](const std::string &f) { return crix::to_lower(f) == "left" ? 0 : crix::to_lower(f) == "right" ? 1 : -1; };
@@ -202,15 +181,15 @@ struct Builder {
 
   // Identity of a linked node: its address, else a path (debuggers that show objects inline).
   static std::string child_id(const RuntimeValue &v, const std::string &path) {
-    if (nullish(v) || crix::has_dap_error(v.raw_value)) return "";
-    const std::string a = address(v);
+    if (is_nullish(v) || crix::has_dap_error(v.raw_value)) return "";
+    const std::string a = value_address(v);
     if (!a.empty()) return a;
-    const RuntimeValue &u = unwrap(v);
+    const RuntimeValue &u = unwrap_value(v);
     return (u.kind == ValueKind::STRUCT && !u.fields.empty()) ? path : "";
   }
 
   void linked(const RuntimeValue &val, int max_children, bool binary) {
-    const std::string root = address(val);
+    const std::string root = value_address(val);
     walk(root.empty() ? name() : root, val, max_children, binary, 0);
     if (follow_markers) walk_markers(max_children, binary);
     // Cut at the limits: no links to what is not drawn.
@@ -221,9 +200,9 @@ struct Builder {
   void walk_markers(int max_children, bool binary) {
     for (int m : plan.markers_of(var_index)) {
       const RuntimeValue &v = step.variables[static_cast<size_t>(m)].second;
-      const std::string a = address(v);
+      const std::string a = value_address(v);
       const size_t before = g.nodes.size();
-      if (!a.empty() && !unwrap(v).fields.empty()) walk(a, v, max_children, binary, 1);
+      if (!a.empty() && !unwrap_value(v).fields.empty()) walk(a, v, max_children, binary, 1);
       for (size_t i = before; i < g.nodes.size(); ++i) g.nodes[i].marker_only = true;
     }
   }
@@ -272,8 +251,7 @@ struct Builder {
     for (size_t i = 0; i < count; ++i) {
       StructureNode n;
       n.id = std::to_string(i);
-      const std::string held = payload(unwrap(seq.elements[i]).fields);   // a queue of nodes shows their values
-      n.label = held.empty() ? seq.elements[i].to_string() : held;
+      n.label = display_text(seq.elements[i]);
       n.type = "[" + std::to_string(i) + "]";
       n.is_mutated = mutated.count(i) > 0;
       auto it = at.find(static_cast<int64_t>(i));
@@ -287,7 +265,7 @@ struct Builder {
     g.grid_cols = 0;
     for (const auto &row : val.elements) g.grid_cols = std::max<int>(g.grid_cols, static_cast<int>(row.elements.size()));
     g.description = "Grid " + name() + " (" + std::to_string(g.grid_rows) + "x" + std::to_string(g.grid_cols) + ")";
-    std::vector<std::pair<int64_t, std::string>> idx;   // INDEX_MARKERs in plan order: row, then column
+    std::vector<std::pair<int64_t, std::string>> idx;   // its markers in plan order: row, then column
     for (int m : plan.markers_of(var_index)) {
       int64_t k = 0;
       if (as_int(step.variables[static_cast<size_t>(m)].second, k)) idx.push_back({k, step.variables[static_cast<size_t>(m)].first});
@@ -295,8 +273,8 @@ struct Builder {
     if (idx.size() >= 2) {
       g.focus_row = idx[0].first;
       g.focus_col = idx[1].first;
-      for (const auto &[value, marker] : idx) g.grid_markers.emplace_back(marker, value);
     }
+    for (const auto &[value, marker] : idx) g.grid_markers.emplace_back(marker, value);
     std::unordered_set<size_t> mutated_rows;
     for (const auto &m : step.delta.array_mutations)
       if (m.variable_name == name()) mutated_rows.insert(m.index);
@@ -306,7 +284,7 @@ struct Builder {
         n.id = std::to_string(r) + "," + std::to_string(c);
         n.type = "[" + std::to_string(r) + "][" + std::to_string(c) + "]";
         const auto &row = val.elements[static_cast<size_t>(r)];
-        n.label = c < static_cast<int>(row.elements.size()) ? row.elements[static_cast<size_t>(c)].to_string() : "";
+        n.label = c < static_cast<int>(row.elements.size()) ? display_text(row.elements[static_cast<size_t>(c)]) : "";
         n.is_mutated = mutated_rows.count(static_cast<size_t>(r)) > 0;
         if (r == g.focus_row && c == g.focus_col) n.pointer_labels = {idx[0].second + "," + idx[1].second};
         g.nodes.push_back(std::move(n));
@@ -327,7 +305,7 @@ struct Builder {
   // Index-based graphs: adjacency lists ([[1,2],[0]] / {0: [1, 2]}), edge lists ([[0,1],[1,2]]
   // with an int pair per row), adjacency matrices (square 0/1). Object graphs walk links.
   void graph(const RuntimeValue &val) {
-    const RuntimeValue &v = unwrap(val);
+    const RuntimeValue &v = unwrap_value(val);
     std::vector<std::pair<std::string, const RuntimeValue *>> rows;
     if (v.kind == ValueKind::ARRAY)
       for (size_t i = 0; i < v.elements.size(); ++i) rows.push_back({std::to_string(i), &v.elements[i]});
@@ -369,7 +347,7 @@ struct Builder {
   }
 
   void entries(const RuntimeValue &val) {
-    const RuntimeValue &v = unwrap(val);
+    const RuntimeValue &v = unwrap_value(val);
     // Python's debugger lists int keys as positions; the text has the keys.
     if (const std::vector<std::string> parts = python_entries(v); parts.size() == v.elements.size() && !parts.empty()) {
       for (size_t i = 0; i < parts.size(); ++i) {
@@ -380,15 +358,18 @@ struct Builder {
       }
       return;
     }
+    const bool set = is_set(v.type_name);
     auto entry = [&](const std::string &key, const RuntimeValue &e) {
       StructureNode n;
       n.id = key;
-      const RuntimeValue &u = unwrap(e);
-      if (u.kind == ValueKind::STRUCT && u.fields.size() == 2)   // pair / tuple / map entry
-        n.label = u.fields[0].second.to_string() + ": " + u.fields[1].second.to_string();
+      const RuntimeValue &u = unwrap_value(e);
+      const bool two = u.kind == ValueKind::STRUCT ? u.fields.size() == 2 : crix::is_tuple(u) && u.elements.size() == 2;
+      if (two && !set)   // a map's entry; a set holds the pair itself
+        n.label = u.kind == ValueKind::STRUCT ? display_text(u.fields[0].second) + ": " + display_text(u.fields[1].second)
+                                              : display_text(u.elements[0]) + ": " + display_text(u.elements[1]);
       else
-        n.label = key.rfind("[", 0) == 0 || std::all_of(key.begin(), key.end(), ::isdigit) ? e.to_string()
-                                                                                            : key + ": " + e.to_string();
+        n.label = key.rfind("[", 0) == 0 || std::all_of(key.begin(), key.end(), ::isdigit) ? display_text(e)
+                                                                                            : key + ": " + display_text(e);
       g.nodes.push_back(std::move(n));
     };
     if (v.kind == ValueKind::ARRAY)

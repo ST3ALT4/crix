@@ -342,7 +342,7 @@ export function workOut(code: string, vars: Map<string, Value>, language: string
 
 // ── Lines of code ───────────────────────────────────────────────────────────
 
-const upTo = (text: string, open: string, close: string) => {
+export const upTo = (text: string, open: string, close: string) => {
   let depth = 0;
   for (let i = 0; i < text.length; ++i) {
     const quoted = /^(?:'(?:\\.|[^\\'])'|"(?:\\.|[^"\\])*")/.exec(text.slice(i))?.[0]; // ')' closes nothing
@@ -354,7 +354,7 @@ const upTo = (text: string, open: string, close: string) => {
 };
 
 // Without the comment at the end of a line. "//" divides in Python.
-function uncommented(line: string, language: string): string {
+export function uncommented(line: string, language: string): string {
   const mark = language === "python" ? "#" : "//";
   for (let i = 0; i < line.length; ++i) {
     const quoted = /^(?:'(?:\\.|[^\\'])*'|"(?:\\.|[^"\\])*")/.exec(line.slice(i))?.[0];
@@ -434,7 +434,10 @@ export function parameters(code: string, name: string, language: string): string
   const lambda = at ? null : new RegExp(`\\b${name}\\s*=\\s*\\[[^\\]]*\\]\\s*(?=\\()`).exec(code);
   const m = at ?? lambda;
   if (!m) return [];
-  const list = upTo(code.slice(m.index + m[0].length), "(", ")");
+  return parameterNames(upTo(code.slice(m.index + m[0].length), "(", ")"), language);
+}
+
+export function parameterNames(list: string, language: string): string[] {
   const parts: string[] = [];
   let depth = 0, from = 0;
   for (let i = 0; i <= list.length; ++i) {

@@ -60,6 +60,7 @@ add_library(crix_core STATIC
     src/common/language.cpp
     src/common/subprocess.cpp
     src/common/temp_files.cpp
+    src/common/display_text.cpp
     src/common/trace_model.cpp
     src/common/value_utils.cpp
     src/static/lsp_client.cpp

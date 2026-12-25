@@ -211,9 +211,17 @@ Json::Value scene_json(const VisualScene &s, const std::string &code, std::map<s
       }
     // Indexes, but not of one cell (a neighbour list: "for v in graph[u]").
     for (const auto &[row, r] : g.grid_markers) {
-      if (j.isMember("focusRow") || !indexes_grid(code, s.title, row, "")) continue;
+      if (g.grid_markers.size() < 2 || j.isMember("focusRow") || !indexes_grid(code, s.title, row, "")) continue;
       j["focusRow"] = Json::Int64(r);
       j["focusNames"].append(row);
+    }
+    // Every row the code points at; past the last row there is nothing to mark.
+    for (const auto &[row, r] : g.grid_markers) {
+      if (r < 0 || r >= g.grid_rows || !indexes_grid(code, s.title, row, "")) continue;
+      Json::Value m;
+      m["label"] = row;
+      m["at"] = Json::Int64(r);
+      j["rowMarkers"].append(m);
     }
   }
   // A null pointer comes as one node with the variable's name for id and label.

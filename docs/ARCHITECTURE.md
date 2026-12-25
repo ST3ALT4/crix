@@ -46,6 +46,7 @@ flowchart LR
 | `trace_model.h`, `trace_model.cpp` | `ExecutionTrace`, `StepRecord`, `StepDelta`, `ArrayMutation`, `StackFrameInfo`, `RuntimeValue`, `compute_delta()`; `RunEnding`: finished, crashed, stalled or cut at the step limit, and why. |
 | `compiler_helper.h`, `compiler_helper.cpp` | `prepare_target()`, `detect_dap_adapter()` — compiles C/C++/Rust/Go with debug info, in a folder of its own that goes with the `CompiledTarget`. |
 | `value_utils.h`, `value_utils.cpp` | String/number helpers: `parse_strict_int64`, `json_escape`, `to_lower`, `path_basename`, `has_dap_error`, `read_text_file`; `exe_dir()`, from which the model and the Python environment are found. |
+| `display_text.h`, `display_text.cpp` | `display_text()` — a value as a cell shows it: pairs and tuples alike in every language, the held value of a node. For drawings only; the model never sees it. |
 | `temp_files.h`, `temp_files.cpp` | `TempFile`, `TempDir` — deleted with their owner, and by `remove_all_temp_files()` when CRIX is interrupted. |
 | `unique_fd.h`, `scoped_signals.h` | `UniqueFd` closes its descriptor; `ScopedSignals` puts the old signal handlers back. |
 | `language.h`, `language.cpp` | `SourceLanguage`, `language_from_path()`, `lsp_language_id()`, `default_lsp_server()`, `default_dap_adapter()` — single source of per-language defaults. |

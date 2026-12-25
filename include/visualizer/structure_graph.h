@@ -45,7 +45,7 @@ struct StructureGraph {
   int64_t compare_b = -1;
   int64_t focus_row = -1;    // GRID: cell addressed by two INDEX_MARKERs
   int64_t focus_col = -1;
-  std::vector<std::pair<std::string, int64_t>> grid_markers;   // GRID: all its markers, in the debugger's order
+  std::vector<std::pair<std::string, int64_t>> grid_markers;   // GRID: all its markers with a number, in the debugger's order
 };
 
 // Graph of step.variables[var_index] drawn as plan.vars[var_index].layout.

@@ -1,4 +1,5 @@
 #include "common/trace_model.h"
+#include "common/display_text.h"
 #include "common/value_utils.h"
 #include <sstream>
 #include <algorithm>
@@ -120,6 +121,8 @@ StepDelta compute_delta(const StepRecord &prev, const StepRecord &curr) {
             std::string p_elem = (idx < pv->elements.size()) ? pv->elements[idx].to_string() : "<none>";
             std::string c_elem = (idx < cv.elements.size()) ? cv.elements[idx].to_string() : "<none>";
             if (p_elem != c_elem) {
+              if (idx < pv->elements.size()) p_elem = crix::element_text(*pv, pv->elements[idx]);
+              if (idx < cv.elements.size()) c_elem = crix::element_text(cv, cv.elements[idx]);
               delta.array_mutations.push_back({c.first, idx, p_elem, c_elem});
             }
           }

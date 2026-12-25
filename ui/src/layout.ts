@@ -55,21 +55,42 @@ export function extentOf(scenes: Scene[]): Extent {
   return e;
 }
 
+// The key and the value of a lookup table's entry; null for a set's value.
+export function splitEntry(text: string): { key: string; value: string } | null {
+  if (!/^[([{]/.test(text)) {
+    const m = /^("(?:\\.|[^"])*"|'(?:\\.|[^'])*'|[^:]+): (.*)$/s.exec(text);
+    return m && { key: m[1], value: m[2] };
+  }
+  // The key is a pair, a list or a struct: the ":" inside it do not count.
+  const parts = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[([{]|[)\]}]/g;
+  for (let depth = 0, m; (m = parts.exec(text)); ) {
+    if (/^[([{]/.test(m[0])) ++depth;
+    else if (/^[)\]}]/.test(m[0]) && --depth === 0) {
+      const end = m.index + 1;
+      return text.startsWith(": ", end) ? { key: text.slice(0, end), value: text.slice(end + 2) } : null;
+    }
+  }
+  return null;
+}
+
+// Which variables stand at which row of a table.
+export const rowMarkers = (s: Scene) =>
+  s.rowMarkers ?? (s.focusRow !== undefined && s.focusNames?.[0] ? [{ label: s.focusNames[0], at: s.focusRow }] : []);
+
 // The trace compares cells by position. In a lookup table or a queue an entry
 // moves when another comes or goes: there, compare by key or by value.
 export function markCells(scene: Scene, before: Scene | undefined): Cell[] {
   if (scene.layout !== "MAP_SET" && scene.layout !== "QUEUE") return scene.cells;
-  const split = (v: string) => /^("[^"]*"|'[^']*'|[^:]+): (.*)$/s.exec(v);
   const old = new Map<string, string[]>();
   for (const { value } of before?.cells ?? []) {
-    const [key, entry] = scene.layout === "MAP_SET" ? [split(value)?.[1] ?? value, split(value)?.[2] ?? value] : [value, value];
+    const [key, entry] = scene.layout === "MAP_SET" ? [splitEntry(value)?.key ?? value, splitEntry(value)?.value ?? value] : [value, value];
     old.set(key, [...(old.get(key) ?? []), entry]);
   }
   return scene.cells.map(({ label, value, fields }) => {
-    const pair = scene.layout === "MAP_SET" ? split(value) : null;
-    const was = old.get(pair?.[1] ?? value)?.shift();
+    const pair = scene.layout === "MAP_SET" ? splitEntry(value) : null;
+    const was = old.get(pair?.key ?? value)?.shift();
     if (was === undefined) return { label, value, fields, changed: !!before };
-    return was === (pair?.[2] ?? value) ? { label, value, fields } : { label, value, fields, changed: true, prev: was };
+    return was === (pair?.value ?? value) ? { label, value, fields } : { label, value, fields, changed: true, prev: was };
   });
 }
 

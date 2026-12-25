@@ -16,6 +16,7 @@ export const canEdit = (value: string, language: string) =>
 export function elementName(scene: Scene, step: Step, language: string, index: number | string, value: string): string | null {
   const variable = step.vars.find((v) => v.name === scene.title);
   if (!variable || variable.outer || step.line < 1) return null;
+  if (/^[({]./s.test(value)) return null; // a pair or a struct
   if (scene.layout === "GRID") return canEdit(value, language) ? `${scene.title}[${String(index).replace(",", "][")}]` : null;
   if (scene.layout !== "ARRAY" && !(scene.layout === "STACK" && /^list$|vector|Vec</.test(scene.type) && !/stack/.test(scene.type))) return null;
   const text = /string|str\b|String|char/.test(scene.type) && !/vector|Vec|list/.test(scene.type);

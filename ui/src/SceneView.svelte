@@ -2,7 +2,7 @@
   import Cells from "./Cells.svelte";
   import Grid from "./Grid.svelte";
   import Linked from "./Linked.svelte";
-  import { markCells, type Extent } from "./layout";
+  import { markCells, splitEntry, type Extent } from "./layout";
   import { LINKED } from "./linked";
   import type { Scene, Step } from "./protocol";
   import type { Moment } from "./story";
@@ -23,7 +23,7 @@
   });
   const path = $derived((story[at]?.calls ?? []).flatMap((c) => (c.cell ? [c.cell] : [])));
   const kind = $derived(scene.layout === "ARRAY" && /str|char/i.test(scene.type) && !/vec|list/i.test(scene.type) ? "text"
-    : scene.layout === "MAP_SET" && scene.cells.length > 0 && !scene.cells.some((c) => /^("[^"]*"|'[^']*'|[^:]+): /.test(c.value)) ? "set of values" : KINDS[scene.layout]);
+    : scene.layout === "MAP_SET" && scene.cells.length > 0 && !scene.cells.some((c) => splitEntry(c.value)) ? "set of values" : KINDS[scene.layout]);
 </script>
 
 <section>
