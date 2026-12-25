@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { draftOf, fieldInput, inputInComment, runMessage, sameCase, sameCode, type Draft } from "../src/draft";
+import { draftOf, fieldInput, formOf, inputInComment, onlyNamed, runMessage, sameCase, sameCode, type Draft } from "../src/draft";
 
 const py = "# input: n = 3\ndef f(n):\n    return n";
 const draft = (d: Partial<Draft>): Draft => ({ language: "python", code: "def f(n):\n    return n", input: "n = 3", ...d });
@@ -39,6 +39,14 @@ test("the function: the likeliest, or the one that was chosen while the code has
   expect(runMessage(draft({ fn: "g" }))).toHaveProperty("message.function", "f");
   expect(draftOf({ language: "python", code, function: "g" }).fn).toBe("g");
   expect(draftOf({ language: "python", code, function: "f" }).fn).toBeUndefined();
+});
+
+test("values stay with their argument when the function or the code changes", () => {
+  const args = [{ name: "s", value: "ab" }, { name: "n", value: "4" }];
+  const code = "def f(s, n): pass\ndef g(n, k): pass";
+  expect(formOf(onlyNamed(draft({ code, args, fn: "g" })))?.values).toEqual(["4", ""]);
+  expect(formOf(onlyNamed(draft({ code, args, fn: "f" })))?.values).toEqual(["ab", "4"]);
+  expect(formOf(draft({ code: "def f(text, n): pass", args }))?.values).toEqual(["ab", "4"]); // renamed
 });
 
 test("whether a run was of this test case", () => {

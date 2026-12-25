@@ -41,20 +41,20 @@
     {#each d.nodes as n (n.id)}
       <g class={["node", n.state, { faint: !n.shown, changed: n.changed }]} style:transform="translate({n.x}px, {n.y}px)">
         <title>{n.full}</title>
-        <rect width={n.w} height={n.h} rx={d.round ? n.h / 2 : 6} />
+        <rect width={n.w} height={n.h} rx={d.round ? n.h / 2 : 0} />
         <text x={n.w / 2} y={n.h / 2}>{n.label}</text>
         {#if n.ends}<text class="end" x={n.w / 2} y={n.h + 12}>→ null</text>{/if}
       </g>
     {/each}
     {#each d.badges as b (b.id)}
       <g class="badge" style:transform="translate({b.x}px, {b.y}px)">
-        <rect width={b.w} height={b.h} rx="6" />
+        <rect width={b.w} height={b.h} />
         <text x={b.w / 2} y={b.h / 2}>{b.label}</text>
       </g>
     {/each}
     {#each d.pills as p (p.key)}
       <g class="pill" style:transform="translate({p.x}px, {p.y}px)">
-        <rect width={p.w} height={PILL_H} rx="5" />
+        <rect width={p.w} height={PILL_H} />
         <text x={p.w / 2} y={PILL_H / 2}>{p.label}</text>
       </g>
     {/each}
@@ -63,11 +63,11 @@
 
 <style>
   .fit { overflow-x: auto; }
-  svg { display: block; margin: 0 auto; font-family: var(--mono); }
+  svg { display: block; font-family: var(--mono); }
   text { text-anchor: middle; dominant-baseline: central; fill: var(--text); font-size: 17px; }
   .node, .pill { transition: transform 350ms ease, opacity 200ms; }
   .node rect { fill: var(--panel); stroke: var(--dim); stroke-width: 1.6; transition: fill 250ms, stroke 250ms; }
-  .node.new rect { stroke: var(--line); }
+  .node.new rect { stroke: var(--edge); }
   .node.new text { fill: var(--dim); }
   .node.waiting rect { fill: var(--window); stroke: var(--accent); stroke-width: 2.4; }
   .node.here rect { fill: var(--accent); stroke: var(--accent); }
@@ -84,13 +84,13 @@
   marker.changed path { fill: var(--changed); }
   .faint { opacity: 0.28; }
   .pill rect { fill: var(--accent); }
-  .pill text { fill: var(--on-accent); font-size: 13px; font-weight: 600; }
+  .pill text { fill: var(--on-accent); font: 500 13px var(--sans); }
   .badge rect { fill: var(--done); }
   .badge text { fill: var(--panel); font-size: 13px; font-weight: 700; }
-  .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; list-style: none; margin: 0 0 6px; padding: 0; font-size: 13px; color: var(--dim); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 0 0 6px; padding: 0; font-size: 13px; color: var(--dim); }
   .legend li { display: flex; align-items: center; gap: 6px; }
-  .legend b { background: var(--done); color: var(--panel); border-radius: 4px; padding: 0 5px; font-weight: 600; }
-  i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); }
+  .legend b { background: var(--done); color: var(--panel); padding: 0 5px; font-weight: 600; }
+  i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--edge); background: var(--panel); }
   i.here { background: var(--accent); border-color: var(--accent); }
   i.waiting { background: var(--window); border-color: var(--accent); }
   i.done { background: var(--done-bg); border-color: var(--done); }

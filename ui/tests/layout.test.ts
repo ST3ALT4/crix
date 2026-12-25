@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { markCells, extentOf, layoutCells } from "../src/layout";
+import { markCells, extentOf, inUse, layoutCells, oneLine, widthOf } from "../src/layout";
 import { stepDuration } from "../src/playback";
 import type { Scene } from "../src/protocol";
 
@@ -55,4 +55,23 @@ test("table entries are compared by key, queue items by value", () => {
   expect(table.map((c) => [!!c.changed, c.prev])).toEqual([[true, undefined], [false, undefined], [true, "1"]]);
   const queue = markCells(of("QUEUE", ["2", "3"]), of("QUEUE", ["1", "2"]));
   expect(queue.map((c) => !!c.changed)).toEqual([false, true]);
+});
+
+test("the room asked for fits all the cells in one row", () => {
+  const s = scene(7, { pointers: [{ label: "left", at: 0 }] });
+  expect(new Set(layoutCells(s, extentOf([s]), widthOf(extentOf([s]))).cells.map((c) => c.y)).size).toBe(1);
+});
+
+test("structures that the lines around a stop do not use become one line", () => {
+  const of = (title: string, more: Partial<Scene> = {}) => scene(2, { title, ...more });
+  const lines = ["int x = 0;", "a[0] = 1;", "x++;", "x++;", "x++;", "x++;", "b[a2] = 1;"];
+  const three = [of("a"), of("b"), of("c")];
+  expect([...inUse(three, lines, 2)]).toEqual(["a"]);
+  expect([...inUse(three, lines, 4)]).toEqual(["b"]);
+  expect([...inUse(three, [...lines.slice(0, 6), "y"], 5)]).toEqual(["a"]); // the last one used
+  expect([...inUse(three, ["x"], 0)]).toEqual(["a"]);
+  expect(inUse(three.slice(1), lines, 0).size).toBe(2); // two always fit
+  expect(inUse([...three, of("t", { layout: "BINARY_TREE" })], lines, 2).has("t")).toBe(true);
+  expect(oneLine(of("g", { rows: [["1", "2"], ["3", ""]] }))).toBe("[1, 2], [3]");
+  expect(oneLine(scene(0))).toBe("empty");
 });

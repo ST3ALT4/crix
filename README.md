@@ -21,13 +21,13 @@ Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX comb
 
 ## The Page
 
-Without an answer file the page starts with a code editor. Paste your answer; the language is guessed from the code and can be changed in the list. Type the example input as on LeetCode, `nums = [2,7,11,15], target = 9`, or leave it in a `// input: ...` comment in the code, and press **Run** (`Ctrl+Enter`). **Edit code** brings the editor back to change the code and run again. If the code does not compile, the error is shown and your code stays. Nothing is saved: copy your code before you close CRIX. When Neovim or VS Code is connected, the code stays there and the page has no editor.
+Your code and its test case are on the left, the run on the right; drag the line between them to change their widths. Paste your answer; the language is guessed from the code and can be changed in the list, as can the function when there are several. The test case has a box for each argument. Paste a whole one from LeetCode into any box, one value per line or as `nums = [2,7,11,15], target = 9`, and it fills them all; an `// input: ...` comment in the code fills them too. Press **Run** (`Ctrl+Enter`, or `Enter` in a box). The line that runs is marked in your code. After a change, the run fades until you press Run again. If the code does not compile, the error is shown and your code stays. Nothing is saved: copy your code before you close CRIX. When Neovim or VS Code is connected, the code stays there and the page shows only the run.
 
-The page tells each step in a plain sentence, with the calculation and the line of code behind it. It stops at the steps that matter; "Every line" stops at each line. In a recursive tree answer, every node shows whether it is not visited, waiting, current or done, and the answer it gave. Neighbour lists that the code walks from node to node are drawn as a graph, with a button to see the table. A long condition lists each part with a tick or a cross. Neovim and VS Code show the sentence next to the line.
+The page tells each step in a plain sentence, with the calculation and the line of code behind it. It stops at the steps that matter; "Every line" stops at each line. With more than two structures, those that the current lines do not use shrink to one line; click one to draw it. In a recursive tree answer, every node shows whether it is not visited, waiting, current or done, and the answer it gave. Neighbour lists that the code walks from node to node are drawn as a graph, with a button to see the table. A long condition lists each part with a tick or a cross. Neovim and VS Code show the sentence next to the line.
 
-Click an underlined value, or a cell of an array or grid, to change it and run on from that step; "Your changes" lists the edits, with Undo. **Input** tries another example input. Neither touches your file.
+Click an underlined value, or a cell of an array or grid, to change it and run on from that step; "Your changes" lists the edits, with Undo. With an editor connected, **Input** tries another example input. Neither touches your file.
 
-Keys: `Space` plays, `L`/`J` or the arrow keys step, `R` restarts, `E` switches between key steps and every line, `C` shows the code, `I` opens the example input.
+Keys: `Space` plays, `L`/`J` or the arrow keys step, `R` restarts, `E` switches between key steps and every line, `I` opens the example input when an editor is connected. While you type in the code or a box, the keys belong to that.
 
 ---
 

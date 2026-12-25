@@ -41,6 +41,13 @@ export function formOf(draft: Draft): Form | null {
 
 export const argsOf = (form: Form, values: string[]): Inputs => form.params.map((p, i) => ({ name: p.name, value: values[i] ?? "" }));
 
+// After a change to another function or other code: only values whose argument
+// is still there stay. A renamed argument, in the same code, keeps its value.
+export function onlyNamed(draft: Draft): Draft {
+  const form = draft.args && formOf(draft);
+  return form ? { ...draft, args: draft.args!.filter((a) => form.params.some((p) => plain(p.name) === plain(a.name))) } : draft;
+}
+
 export function draftOf(a: Answer): Draft {
   const code = newlines(a.code);
   const draft = { language: a.language, code, input: fieldInput(code, a.input ?? "") };
@@ -78,6 +85,6 @@ export function runMessage(draft: Draft): { message: Run } | { problem: string }
   // In C an empty one may be a size under another name, which crix fills in.
   const missing = draft.language === "c" && form.values.some(Boolean) ? []
     : form.params.filter((p, i) => !p.optional && !form.values[i].trim()).map((p) => p.name);
-  if (missing.length) return { problem: `Give ${missing.join(" and ")} a value in the test case.` };
+  if (missing.length) return { problem: `Give ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")} a value in the test case.` };
   return { message: { ...message, input: joined(form.params, form.values), function: form.fn.name } };
 }

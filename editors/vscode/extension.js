@@ -131,7 +131,7 @@ async function run() {
   if (!fresh && loaded) return;
   // Its script and styles are in the page itself; nothing may be loaded from outside.
   panel.webview.html = page.replace("<head>", () => `<head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">`);
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">`);
 }
 
 function stop() {

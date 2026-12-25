@@ -63,7 +63,7 @@ std::string http_response(const char *status, const char *type, const std::strin
   o << "HTTP/1.1 " << status << "\r\nContent-Type: " << type << "\r\nContent-Length: " << body.size()
     << "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n"
     << "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-       "connect-src 'self'; img-src data:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n" << body;
+       "connect-src 'self'; img-src data:; font-src data:; frame-ancestors 'none'\r\nConnection: close\r\n\r\n" << body;
   return o.str();
 }
 

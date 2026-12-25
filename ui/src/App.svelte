@@ -2,10 +2,10 @@
   import CodeBox from "./CodeBox.svelte";
   import SceneView from "./SceneView.svelte";
   import TestCase from "./TestCase.svelte";
-  import { draftOf, EXAMPLE, fieldInput, formOf, readableInput, runMessage, sameCode, type Draft } from "./draft";
+  import { argsOf, draftOf, EXAMPLE, formOf, onlyNamed, readableInput, runMessage, sameCase, sameCode, type Draft } from "./draft";
   import { canEdit, elementName, literal, withEdit, withoutEdit } from "./edit";
   import { walks, withGraphs } from "./graph";
-  import { extentOf, type Extent } from "./layout";
+  import { extentOf, FLAT, inUse, kindOf, oneLine, type Extent } from "./layout";
   import { connect, type Link } from "./link";
   import { groupOf, groups as groupsOf, LINKED } from "./linked";
   import { guessLanguage, LANGUAGES } from "./language";
@@ -28,16 +28,13 @@
   let connected = $state(false);
   let current = $state<number | undefined>(); // the code CRIX has now
   let editor = $state(true);
-  let showCode = $state(false);
   let everyLine = $state(false);
-  // The value being changed, and the example input being changed.
+  // The value being changed, and with an editor the example input.
   let editing = $state<{ name: string; old: string; typed: string; error: string } | null>(null);
   let inputTyped = $state<string | null>(null);
   let returnTo = -1; // the step to show when the changed run is back
-  let codeBox = $state<HTMLElement>();
-  // Without an editor the code is written here. What CRIX sends fills the
-  // draft until the reader changes it; from then on it is theirs.
-  let composing = $state(false);
+  // Without an editor the code is written here, beside the steps. What CRIX sends
+  // fills the draft until the reader changes it; from then on it is theirs.
   let draft = $state.raw<Draft>({ language: "python", code: "", input: "" });
   let mine = false;
   let sent: Draft | undefined; // the draft that was run last
@@ -46,12 +43,20 @@
   let problem = $state(""); // why the draft was not run
   let writer = $state<{ focus: () => void }>();
   let pastBox = $state<HTMLElement>();
+  let pastOpen = $state(false);
+  let enlarged = $state.raw(new Set<string>()); // structures the reader wants drawn
+  let split = $state(46); // width of the code, in %
+  let both = $state<HTMLElement>();
 
   const form = $derived(formOf(draft));
   const steps = $derived(result?.steps ?? []);
   const step = $derived(steps[at]);
   // The editor sent other code since: this result can be looked at, not changed.
   const outdated = $derived(!!received && received.run !== current);
+  // The code or the test case here is not the one that ran.
+  const otherCode = $derived(!editor && !!received && !sameCode(draft, received));
+  const otherCase = $derived(!editor && !!received && !otherCode && !sameCase(draft, received));
+  const locked = $derived(running || outdated || otherCode || otherCase);
   const story = $derived(result ? tellStory(result) : []);
   const now = $derived(story[at]);
   const stops = $derived(stopsOf(story, everyLine));
@@ -69,6 +74,14 @@
     // A graph comes before the table of edges it was built from.
     return [...out].sort(([, a], [, b]) => +(b[0].layout === "GRAPH") - +(a[0].layout === "GRAPH"));
   });
+  const large = $derived(inUse(drawings.map(([, [s]]) => s), stops.map((i) => codeLines[story[i].line - 1] ?? ""), pos));
+  const drawn = $derived(drawings.filter(([, [s]]) => large.has(s.title) || enlarged.has(s.title) || !FLAT.includes(s.layout)));
+  const small = $derived(drawings.filter((d) => !drawn.includes(d)).map(([, [s]]) => s));
+  function enlarge(name: string, on: boolean) {
+    const e = new Set(enlarged);
+    if (on) e.add(name); else e.delete(name);
+    enlarged = e;
+  }
   const readable = (value: string) => value.replace(/\b0x0+\b|\bNone\b/g, "null");
   // Plain values the picture does not show already.
   const early = $derived(["c", "cpp", "rust"].includes(result?.language ?? ""));
@@ -102,9 +115,8 @@
       }
       if (greeted) return; // the connection is back: the reader stays where they are
       greeted = true;
-      showCode = composing = !m.editor;
       status = m.editor ? "Waiting for the editor…" : m.answer ? "Starting…" : "";
-      if (composing && !m.answer) compose();
+      if (!m.editor && !m.answer) requestAnimationFrame(() => writer?.focus());
     } else if (m.type === "stage") {
       running = true;
       playing = false;
@@ -124,8 +136,8 @@
       if (received && !running && m.run === received.run && m.input === received.input && JSON.stringify(m.edits) === JSON.stringify(received.edits)) return;
       if (!editor) {
         take(m);
-        // Not while the reader is already writing the next one.
-        if ((!mine || draft === sent) && sameCode(draft, m) && m.steps.length && (running || !received)) composeOff();
+        // The keys are the steps' now, unless the reader is already writing the next one.
+        if (running && draft === sent) (document.activeElement as HTMLElement | null)?.blur();
       }
       running = false;
       error = "";
@@ -173,19 +185,8 @@
   }
   function writeCode(code: string, replaced: boolean) {
     if (known === "crix" && replaced) known = ""; // other code
-    write({ code, language: (!known && guessLanguage(code)) || draft.language, ...(replaced && { fn: undefined }) });
-  }
-  function compose() {
-    playing = false;
-    editing = null;
-    inputTyped = null;
-    composing = true;
-    requestAnimationFrame(() => writer?.focus());
-  }
-  function composeOff() {
-    composing = false;
-    problem = "";
-    (document.activeElement as HTMLElement | null)?.blur(); // the keys are the steps' again
+    const next = { ...draft, code, language: (!known && guessLanguage(code)) || draft.language };
+    write(replaced ? onlyNamed({ ...next, fn: undefined }) : next);
   }
   async function runDraft() {
     const run = runMessage(draft);
@@ -193,16 +194,13 @@
     if (!("message" in run)) return;
     sent = draft;
     returnTo = -1;
+    playing = false;
+    editing = null;
     error = "";
     running = true;
     status = "Starting…";
     problem = await post(run.message) ?? "";
     if (problem) running = false;
-  }
-  function onRunKey(e: KeyboardEvent) {
-    if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return;
-    e.preventDefault();
-    runDraft();
   }
 
   // ── Changing values ──
@@ -211,14 +209,14 @@
     editing = { name, old, typed: old.replace(/^(['"])(.*)\1$/s, "$2"), error: "" };
   }
   const editElement = (scene: Scene, index: number | string, value: string) => {
-    if (running || outdated || !result || !step || !calls.length || (early && !now?.known.has(scene.title))) return null;
+    if (locked || !result || !step || !calls.length || (early && !now?.known.has(scene.title))) return null;
     const name = elementName(scene, step, result.language, index, value);
     // The cells of a text are bare characters.
     const bare = /string|char/.test(scene.type) && !/^'/.test(value) && !/vector|Vec|list/.test(scene.type);
     return name && (() => edit(name, bare ? `'${value}'` : value));
   };
   async function rerun(input: string, edits: { step: number; name: string; value: string }[], step: number) {
-    if (outdated) return;
+    if (locked) return;
     returnTo = step;
     editing = null;
     running = true;
@@ -244,10 +242,7 @@
   function saveInput(e: SubmitEvent) {
     e.preventDefault();
     if (inputTyped && !readableInput(inputTyped)) error = `Write the input like this: ${EXAMPLE}`;
-    else if (inputTyped?.trim()) {
-      if (received && sameCode(draft, received)) draft = { ...draft, input: fieldInput(draft.code, inputTyped.trim()), args: undefined };
-      rerun(inputTyped.trim(), [], 0); // other input, other steps: the changes do not carry over
-    }
+    else if (inputTyped?.trim()) rerun(inputTyped.trim(), [], 0); // other input, other steps: the changes do not carry over
   }
   const focus = (el: HTMLInputElement) => { el.focus(); el.select(); };
 
@@ -291,16 +286,31 @@
     else if (i.bottom > b.bottom) box.scrollTop += i.bottom - b.bottom;
   }
   $effect(() => {
-    if (pos >= 0) follow(pastBox, pastBox?.querySelector(".current"));
+    if (pastOpen && pos >= 0) follow(pastBox, pastBox?.querySelector(".current"));
   });
-  $effect(() => {
-    if (showCode && now?.line) follow(codeBox, codeBox?.children[now.line - 1]);
-  });
+  // ── The divider ──
+  const resize = (to: number) => (split = Math.min(75, Math.max(25, to)));
+  function drag(e: PointerEvent) {
+    if (!both || !(e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) return;
+    const b = both.getBoundingClientRect();
+    resize(((e.clientX - b.left) / b.width) * 100);
+  }
+  function dragKey(e: KeyboardEvent) {
+    const by = { ArrowLeft: -3, ArrowRight: 3 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    e.stopPropagation();
+    resize(split + by);
+  }
 
   function onkeydown(e: KeyboardEvent) {
-    if (composing) return onRunKey(e);
+    if (!editor && e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.defaultPrevented) {
+      e.preventDefault();
+      return runDraft();
+    }
+    if ((e.target as HTMLElement).isContentEditable) return;
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === "SELECT") return;
-    if (e.key === " " && (e.target as HTMLElement).closest("button, [role=button]")) return; // it presses that
+    if (e.key === " " && (e.target as HTMLElement).closest("button, [role=button], summary")) return; // it presses that
     if ((e.target as HTMLElement).matches("input:not([type=range])")) {
       if (e.key === "Escape") { editing = null; inputTyped = null; }
       return;
@@ -310,12 +320,11 @@
       l: () => go(pos + 1), ArrowRight: () => go(pos + 1),
       j: () => go(pos - 1), ArrowLeft: () => go(pos - 1),
       r: () => go(0), Home: () => go(0), End: () => go(stops.length - 1),
-      c: () => (showCode = !showCode),
       e: () => setEveryLine(!everyLine),
-      i: () => (inputTyped = inputTyped === null ? result?.input ?? "" : null),
+      i: () => { if (editor) inputTyped = inputTyped === null ? result?.input ?? "" : null; },
     };
     const run = keys[e.key];
-    if (!run) return;
+    if (!run || !steps.length) return;
     e.preventDefault();
     run();
   }
@@ -324,29 +333,42 @@
 <svelte:window {onkeydown} />
 
 {#snippet value(v: Value)}
-  {#if !running && !outdated && !v.member && step?.line && canEdit(v.value, result?.language ?? "")}
+  {#if !locked && !v.member && step?.line && canEdit(v.value, result?.language ?? "")}
     <button class="value" onclick={() => edit(v.name, v.value)} title="Change it and run from here">{readable(v.value)}</button>
   {:else}{readable(v.value)}{/if}
+{/snippet}
+
+{#snippet values(big: boolean)}
+  <dl class={{ big }}>
+    {#each vars as v}
+      <div class={{ changed: v.changed && sameCall }}><dt title={v.type}>{v.name}</dt><dd>{@render value(v)}</dd></div>
+    {/each}
+  </dl>
 {/snippet}
 
 <div class="app">
   <header>
     <strong>CRIX</strong>
-    {#if result}<code>{result.function}</code>{/if}
+    {#if editor}
+      {#if result}<span class="fn">{result.function}</span>{/if}
+    {:else}
+      {#if form && form.names.length > 1}
+        <select class="fn" aria-label="Function to run" value={form.fn.name} onchange={(e) => write(onlyNamed({ ...draft, args: argsOf(form, form.values), fn: e.currentTarget.value }))}>
+          {#each form.names as name}<option>{name}</option>{/each}
+        </select>
+      {:else if form}<span class="fn">{form.fn.name}</span>{/if}
+      <select aria-label="Language" value={draft.language} onchange={(e) => { known = "reader"; write({ language: e.currentTarget.value }); }}>
+        {#each Object.entries(LANGUAGES) as [id, name]}<option value={id}>{name}</option>{/each}
+      </select>
+    {/if}
     <span class="status" role="status">
-      {#if !connected}Not connected to CRIX{:else if running}{status}{:else if !result && !error}{status}{/if}
+      {#if !connected}Not connected to CRIX{:else if running}{status}{:else if editor && !result && !error}{status}{/if}
     </span>
     {#if running}<button onclick={() => post({ type: "cancel" })}>Stop</button>{/if}
-    {#if composing && steps.length}
-      <button onclick={composeOff}>Back to the steps</button>
-    {:else if result && !composing}
-      {#if !editor}<button onclick={compose}>Edit code</button>{/if}
-      <div class="choice" role="group" aria-label="Steps to show">
-        <button aria-pressed={!everyLine} onclick={() => setEveryLine(false)} title="Only the steps that matter (E)">Key steps</button>
-        <button aria-pressed={everyLine} onclick={() => setEveryLine(true)} title="Every line that runs (E)">Every line</button>
-      </div>
+    {#if !editor}
+      <button class="play" onclick={runDraft} title="Ctrl+Enter">Run <small>Ctrl ↵</small></button>
+    {:else if result}
       <button aria-pressed={inputTyped !== null} onclick={() => (inputTyped = inputTyped === null ? result?.input ?? "" : null)} title="Try another example input (I)">Input</button>
-      <button aria-pressed={showCode} onclick={() => (showCode = !showCode)} title="C">Code</button>
     {/if}
   </header>
 
@@ -354,227 +376,233 @@
     <form class="input" onsubmit={saveInput}>
       <label for="example">Example input</label>
       <input id="example" bind:value={inputTyped} use:focus autocomplete="off" spellcheck="false" />
-      <button class="play" disabled={running || outdated || !inputTyped.trim()}>Run</button>
-    </form>
-  {/if}
-  {#if error}<pre class="error" role="alert">{error}</pre>{/if}
-  {#if outdated && !running && !composing}<p class="outdated">Below is the run before your last change to the code. It cannot be edited.</p>{/if}
-
-  {#if !editor}
-    <form class="compose" hidden={!composing} onsubmit={(e) => { e.preventDefault(); runDraft(); }}>
-      <div class="write"><CodeBox bind:this={writer} code={draft.code} language={draft.language} onchange={writeCode} onrun={runDraft} /></div>
-      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-      <div><TestCase {draft} onchange={write} /></div>
-      <div class="run">
-        <label>Language
-          <select value={draft.language} onchange={(e) => { known = "reader"; write({ language: e.currentTarget.value }); }}>
-            {#each Object.entries(LANGUAGES) as [id, name]}<option value={id}>{name}</option>{/each}
-          </select>
-        </label>
-        {#if form && form.names.length > 1}
-          <label>Function
-            <select value={form.fn.name} onchange={(e) => write({ fn: e.currentTarget.value })}>
-              {#each form.names as name}<option>{name}</option>{/each}
-            </select>
-          </label>
-        {/if}
-        <button class="play" title="Ctrl+Enter">Run</button>
-      </div>
-      <p class="keys" id="code-keys">Ctrl+Enter runs it. To leave the code with the keyboard, press Escape, then Tab.</p>
+      <button class="play" disabled={locked || !inputTyped.trim()}>Run</button>
     </form>
   {/if}
 
-  {#if step && !composing}
-    <main class={{ stale: running || !!error }}>
-      {#if showCode}
-        <div class="source">
-          {#if !editor && received && !sameCode(draft, received)}<p class="unrun">The code box holds other code, which has not run yet.</p>{/if}
-          <div class="code" bind:this={codeBox}>
-            {#each codeLines as text, i}
-              <div class={{ now: now?.line === i + 1 }}><span>{i + 1}</span>{text}</div>
+  <main bind:this={both} class={{ alone: editor }} style:--split="{split}%">
+    {#if !editor}
+      <section class="left" aria-label="Your answer">
+        <div class="write">
+          <CodeBox bind:this={writer} code={draft.code} language={draft.language} line={otherCode || running || error ? 0 : now?.line} onchange={writeCode} onrun={runDraft} />
+        </div>
+        <p id="code-keys" class="hidden">Ctrl+Enter runs it. To leave the code with the keyboard, press Escape, then Tab.</p>
+        <form class="case" onsubmit={(e) => { e.preventDefault(); runDraft(); }}>
+          {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+          <TestCase {draft} onchange={write} />
+          <button class="hidden" tabindex="-1" aria-hidden="true">Run</button>
+        </form>
+      </section>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div class="divider" role="separator" tabindex="0" aria-label="Width of the code" aria-orientation="vertical" aria-valuenow={Math.round(split)} aria-valuemin="25" aria-valuemax="75"
+           onpointerdown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }} onpointermove={drag} ondblclick={() => (split = 46)} onkeydown={dragKey}></div>
+    {/if}
+
+    <section class="right" aria-label="The run, step by step">
+      {#if error}<pre class="error" role="alert">{error}</pre>{/if}
+      {#if step}
+        {#if (otherCode || otherCase) && !running}<p class="outdated">{otherCode ? "Code" : "Test case"} changed, press Run.</p>
+        {:else if editor && outdated && !running}<p class="outdated">This is the run before your last change to the code. It cannot be edited.</p>{/if}
+        <div class={["stage", { stale: running || !!error || otherCode || otherCase }]}>
+          <div class="caption" aria-live="polite">
+            <p class="narration">{now?.text || (now?.line ? `Line ${now.line} runs.` : " ")}</p>
+            {#if now?.checks && now.checks.length > 1}
+              <ul class="checks">
+                {#each now.checks as c}
+                  <li class={{ yes: c.yes }}><b>{c.yes ? "✓" : "✗"}</b> <code>{c.code}</code>{#if c.text !== c.code}<span>{c.text}</span>{/if}</li>
+                {/each}
+              </ul>
+            {:else if now?.why}<p class="why">{now.why}</p>{/if}
+            {#if now?.line && codeLines[now.line - 1]}
+              <p class="line">line {now.line} <code>{codeLines[now.line - 1].trim()}</code></p>
+            {/if}
+            {#if editing}
+              <form class="edit" onsubmit={saveEdit}>
+                <label for="value">Set <code>{editing.name}</code> to</label>
+                <input id="value" value={editing.typed} oninput={(e) => { if (editing) editing.typed = e.currentTarget.value; }} use:focus autocomplete="off" spellcheck="false" />
+                <button class="play">Run from here</button>
+                <button type="button" onclick={() => (editing = null)}>Cancel</button>
+                {#if editing.error}<span role="alert">{editing.error}</span>{/if}
+              </form>
+            {/if}
+          </div>
+          <div class="draw">
+            {#each drawn as [key, scenes] (key)}
+              {@const name = scenes[0].title}
+              <SceneView {scenes} extent={extents.get(name)!} {steps} {at} {groups} {story}
+                         asTable={walked.has(name) && received?.steps[at].scenes.some((s) => s.title === name && s.layout !== "GRAPH") ? tables.has(name) : null}
+                         ontable={(on) => { const t = new Set(tables); if (on) t.add(name); else t.delete(name); tables = t; }}
+                         onshrink={enlarged.has(name) && !large.has(name) ? () => enlarge(name, false) : undefined}
+                         onedit={editElement} />
             {/each}
           </div>
-        </div>
-      {/if}
-      <div class="stage">
-        <div class="caption" aria-live="polite">
-          <p class="narration">{now?.text || (now?.line ? `Line ${now.line} runs.` : " ")}</p>
-          {#if now?.checks && now.checks.length > 1}
-            <ul class="checks">
-              {#each now.checks as c}
-                <li class={{ yes: c.yes }}><b>{c.yes ? "✓" : "✗"}</b> <code>{c.code}</code>{#if c.text !== c.code}<span>{c.text}</span>{/if}</li>
+          {#if small.length}
+            <ul class="small">
+              {#each small as s (s.title)}
+                <li><button onclick={() => enlarge(s.title, true)} title="Draw {s.title}"><b>{s.title}</b><code>{oneLine(s)}</code><span>{kindOf(s).split(",")[0]}</span></button></li>
               {/each}
             </ul>
-          {:else}<p class="why">{now?.why ?? ""}</p>{/if}
-          {#if now?.line && codeLines[now.line - 1]}
-            <p class="line"><span>line {now.line}</span><code>{codeLines[now.line - 1].trim()}</code></p>
           {/if}
-          {#if editing}
-            <form class="edit" onsubmit={saveEdit}>
-              <label for="value">Set <code>{editing.name}</code> to</label>
-              <input id="value" value={editing.typed} oninput={(e) => { if (editing) editing.typed = e.currentTarget.value; }} use:focus autocomplete="off" spellcheck="false" />
-              <button class="play">Run from here</button>
-              <button type="button" onclick={() => (editing = null)}>Cancel</button>
-              {#if editing.error}<span role="alert">{editing.error}</span>{/if}
-            </form>
+          {#if vars.length}{@render values(!drawings.length)}{/if}
+          {#if result?.edits?.length}
+            <h3>Your changes</h3>
+            <ul class="edits">
+              {#each result.edits as e}
+                <li>
+                  {#if e.applied}
+                    <span><code>{e.name} = {e.after || e.value}</code>{e.before ? ` (was ${e.before})` : ""}</span>
+                  {:else}<span><code>{e.name}</code> could not be set to <code>{e.value}</code></span>{/if}
+                  <button disabled={locked} onclick={() => undo(e)} title="Run without this change and those after it">Undo</button>
+                </li>
+              {/each}
+            </ul>
           {/if}
+          {#if calls.length > 1 && !calls.some((c) => c.node)}
+            <h3>Calls under way</h3>
+            <ol class="calls">{#each calls as c, i}<li class={{ current: i === calls.length - 1 }}>{c.label}</li>{/each}</ol>
+          {/if}
+          {#if output}<h3>Printed</h3><pre>{output}</pre>{/if}
+          <details bind:open={pastOpen}>
+            <summary>What happened so far</summary>
+            {#if pastOpen}
+              <ol class="past" bind:this={pastBox}>
+                {#each stops.slice(0, pos + 1) as i, k (i)}
+                  <li class={{ current: k === pos }}><button onclick={() => go(k)}>{story[i].text || `Line ${story[i].line} runs.`}</button></li>
+                {/each}
+              </ol>
+            {/if}
+          </details>
         </div>
-        {#each drawings as [key, scenes] (key)}
-          <SceneView {scenes} extent={extents.get(scenes[0].title)!} {steps} {at} {groups} {story}
-                     asTable={walked.has(scenes[0].title) && received?.steps[at].scenes.some((s) => s.title === scenes[0].title && s.layout !== "GRAPH") ? tables.has(scenes[0].title) : null}
-                     ontable={(on) => { const t = new Set(tables); if (on) t.add(scenes[0].title); else t.delete(scenes[0].title); tables = t; }}
-                     onedit={editElement} />
-        {/each}
-        {#if !drawings.length}
-          <dl class="big">
-            {#each vars as v}
-              <div class={{ changed: v.changed && sameCall }}><dt title={v.type}>{v.name}</dt><dd>{@render value(v)}</dd></div>
-            {/each}
-          </dl>
-        {/if}
-      </div>
-      <aside>
-        {#if vars.length && drawings.length}
-          <h3>Values</h3>
-          <dl>
-            {#each vars as v}
-              <div class={{ changed: v.changed && sameCall }}><dt title={v.type}>{v.name}</dt><dd>{@render value(v)}</dd></div>
-            {/each}
-          </dl>
-        {/if}
-        {#if result?.edits?.length}
-          <h3>Your changes</h3>
-          <ul class="edits">
-            {#each result.edits as e}
-              <li>
-                {#if e.applied}
-                  <span><code>{e.name} = {e.after || e.value}</code>{e.before ? ` (was ${e.before})` : ""}</span>
-                {:else}<span><code>{e.name}</code> could not be set to <code>{e.value}</code></span>{/if}
-                <button disabled={running || outdated} onclick={() => undo(e)} title="Run without this change and those after it">Undo</button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if calls.length > 1 && !calls.some((c) => c.node)}
-          <h3>Calls under way</h3>
-          <ol class="calls">{#each calls as c, i}<li class={{ current: i === calls.length - 1 }}>{c.label}</li>{/each}</ol>
-        {/if}
-        {#if output}<h3>Printed</h3><pre>{output}</pre>{/if}
-        <h3>What happened so far</h3>
-        <ol class="past" bind:this={pastBox}>
-          {#each stops.slice(0, pos + 1) as i, k (i)}
-            <li class={{ current: k === pos }}><button onclick={() => go(k)}>{story[i].text || `Line ${story[i].line} runs.`}</button></li>
-          {/each}
-        </ol>
-      </aside>
-    </main>
-
-    <footer>
-      <button onclick={() => go(0)} disabled={pos === 0} title="R">Restart</button>
-      <button onclick={() => go(pos - 1)} disabled={pos === 0} title="J or ←">Back</button>
-      <button class="play" onclick={togglePlay} title="Space">{playing ? "Pause" : "Play"}</button>
-      <button onclick={() => go(pos + 1)} disabled={pos === stops.length - 1} title="L or →">Next</button>
-      <input type="range" min="0" max={stops.length - 1} value={pos} oninput={(e) => go(+e.currentTarget.value)} aria-label="Step" />
-      <span class="count">Step {pos + 1} of {stops.length}</span>
-      <select bind:value={speed} aria-label="Speed">
-        <option value={0.6}>Slow</option><option value={1}>Normal</option><option value={2}>Fast</option><option value={4}>Very fast</option>
-      </select>
-    </footer>
-  {:else if !error && editor && connected && !running}
-    <p class="empty">Open an answer in your editor and run CRIX on it.</p>
-  {/if}
+        <footer>
+          <button onclick={() => go(pos - 1)} disabled={pos === 0} title="J or ←">Back</button>
+          <button class="play" onclick={togglePlay} title="Space">{playing ? "Pause" : "Play"}</button>
+          <button onclick={() => go(pos + 1)} disabled={pos === stops.length - 1} title="L or →">Next</button>
+          <input type="range" min="0" max={stops.length - 1} value={pos} style:--at="{stops.length > 1 ? (100 * pos) / (stops.length - 1) : 0}%" oninput={(e) => go(+e.currentTarget.value)} aria-label="Step" />
+          <span class="count">{pos + 1} of {stops.length}</span>
+          <select aria-label="Steps to show" title="E" value={everyLine} onchange={(e) => { setEveryLine(e.currentTarget.selectedIndex === 1); e.currentTarget.blur(); }}>
+            <option value={false}>Key steps</option><option value={true}>Every line</option>
+          </select>
+          <select bind:value={speed} aria-label="Speed">
+            <option value={0.6}>Slow</option><option value={1}>Normal</option><option value={2}>Fast</option><option value={4}>Very fast</option>
+          </select>
+        </footer>
+      {:else if !error}
+        <p class="empty">{running ? status : editor ? "Open an answer in your editor and run CRIX on it." : draft.code.trim() ? "Press Run to see it step by step." : "Paste your answer and press Run to see it step by step."}</p>
+      {/if}
+    </section>
+  </main>
 </div>
 
 <style>
   .app { height: 100vh; display: flex; flex-direction: column; }
-  header, footer { display: flex; align-items: center; gap: 10px; padding: 9px 16px; background: var(--panel); }
-  header { border-bottom: 1px solid var(--line); }
-  footer { border-top: 1px solid var(--line); }
-  .status { flex: 1; color: var(--dim); }
-  code, pre, dl, .code, .calls { font-family: var(--mono); font-size: 14px; }
-  button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 5px 13px; cursor: pointer; }
-  button:hover:not(:disabled), select:hover { border-color: var(--accent); }
-  :global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  button[aria-pressed="true"] { border-color: var(--accent); background: var(--window); }
-  .choice { display: flex; }
-  .choice button:first-child { border-radius: 7px 0 0 7px; }
-  .choice button:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
-  .choice button[aria-pressed="true"] { position: relative; }
-  .play { min-width: 84px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-  input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--accent); }
-  .count { white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .error { margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--error); border-radius: 7px; color: var(--error);
-           white-space: pre-wrap; max-height: 40vh; overflow: auto; flex: none; }
-  .outdated { margin: 10px 16px 0; color: var(--dim); }
-  .empty { margin: auto; color: var(--dim); }
-  main { flex: 1; min-height: 0; display: flex; }
-  .stale { opacity: 0.45; }
-  .compose { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
-  .compose[hidden] { display: none; }
-  .compose p { margin: 0; }
-  .write { flex: 1; min-height: 160px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
-  .problem { color: var(--error); }
-  .run { display: flex; align-items: flex-end; gap: 12px; }
-  .run label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); }
-  .run select { font-size: 15px; color: var(--text); }
-  .keys { font-size: 13px; color: var(--dim); }
-  .source { flex: 0 1 34%; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); }
-  .unrun { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--dim); }
-  .code { flex: 1; min-height: 0; overflow: auto; padding: 12px 0; white-space: pre; line-height: 1.6; }
-  .code div { padding-right: 12px; min-width: max-content; }
-  .code span { display: inline-block; width: 44px; padding-right: 12px; text-align: right; color: var(--dim); user-select: none; }
-  .code .now { background: var(--window); box-shadow: inset 3px 0 var(--accent); }
-  .stage { flex: 1; min-width: 0; overflow: auto; padding: 0 22px 20px; }
+  header { flex: none; display: flex; align-items: center; gap: 22px; height: 60px; padding: 0 32px; border-bottom: 1px solid var(--line); }
+  strong { font-size: 20px; font-weight: 600; }
+  .fn { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--text); }
+  .status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+  code, pre { font-family: var(--mono); font-size: 14px; }
+  button, select { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0 4px; height: 40px; cursor: pointer; }
+  select { max-width: 220px; color: var(--dim); }
+  option { background: var(--bg); color: var(--text); }
+  button:hover:not(:disabled), select:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+  :global(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button[aria-pressed="true"] { box-shadow: inset 0 -2px var(--text); }
+  .play { flex: none; min-width: 84px; padding: 0 22px; background: var(--text); color: var(--bg); font-weight: 500; }
+  .play:hover:not(:disabled) { color: var(--bg); text-decoration: none; opacity: 0.85; }
+  small { margin-left: 6px; font-size: 13px; opacity: 0.6; }
+  .hidden { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, var(--split)) 1px minmax(0, 1fr); }
+  main.alone { grid-template-columns: minmax(0, 1fr); }
+  .left, .right { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .write { flex: 1; min-height: 120px; padding-left: 8px; }
+  .case { flex: none; max-height: 46%; overflow: auto; padding: 0 32px 16px; border-top: 1px solid var(--line); }
+  .problem { margin: 12px 0 0; color: var(--error); }
+  .divider { position: relative; background: var(--line); cursor: col-resize; touch-action: none; }
+  .divider::before { content: ""; position: absolute; inset: 0 -5px; z-index: 2; }
+  .divider:hover, .divider:active { background: var(--text); }
+
+  .stage { flex: 1; min-height: 0; overflow: auto; padding: 0 32px 20px; transition: opacity 200ms; }
+  .stale { opacity: 0.35; }
+  .empty { margin: auto; padding: 32px; color: var(--dim); font-size: 24px; font-weight: 300; text-align: center; }
+  .error { flex: 0 1 auto; margin: 24px 32px 0; padding: 14px 0; border-top: 1px solid var(--error); border-bottom: 1px solid var(--error); color: var(--error); white-space: pre-wrap; overflow: auto; }
+  .outdated { flex: none; margin: 0; padding: 12px 32px; border-bottom: 1px solid var(--line); font-weight: 500; }
   /* Its height does not change with the text, so the picture stays put. */
-  .caption { position: sticky; top: 0; z-index: 1; min-height: 112px; padding: 14px 0 8px; margin-bottom: 8px; text-align: center; background: var(--bg); }
+  .caption { position: sticky; top: 0; z-index: 1; min-height: 138px; padding: 22px 0 12px; background: var(--bg); }
   .caption p { margin: 0; }
-  .narration { font-size: 22px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
-  .why { font-family: var(--mono); font-size: 16px; color: var(--changed); min-height: 1.6em; padding-top: 2px; }
-  .input { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .input input { flex: 1; min-width: 0; }
-  input:not([type="range"]) { font: 15px var(--mono); color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; }
-  .edit { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 10px; }
-  .edit input { width: 130px; }
-  .edit span { flex-basis: 100%; color: var(--error); }
-  .edits { list-style: none; margin: 0 0 18px; padding: 0; font-size: 14px; }
-  .edits li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
-  .edits button { padding: 1px 9px; font-size: 13px; }
-  .value { padding: 0; border: 0; background: none; font: inherit; color: inherit; font-weight: 600; text-decoration: underline dotted var(--dim); text-underline-offset: 4px; }
-  .checks { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; list-style: none; margin: 6px 0; padding: 0; font-size: 13px; }
-  .checks li { padding: 2px 10px 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-  .checks span { display: block; font-family: var(--mono); color: var(--dim); }
+  .narration { font-size: 30px; line-height: 1.22; font-weight: 300; letter-spacing: -0.01em; text-wrap: balance; overflow-wrap: anywhere; }
+  .why { padding-top: 6px; font-family: var(--mono); color: var(--dim); }
+  .line { padding-top: 6px; color: var(--dim); font-size: 15px; }
+  .line code { margin-left: 6px; color: var(--text); }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 26px; list-style: none; margin: 8px 0 0; padding: 0; }
+  .checks span { display: block; font: 14px var(--mono); color: var(--dim); }
   .checks b { color: var(--error); }
   .checks .yes b { color: var(--done); }
-  .line { color: var(--dim); font-size: 13px; }
-  .line code { margin-left: 8px; color: var(--text); }
-  aside { flex: 0 0 290px; display: flex; flex-direction: column; overflow: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 14px 16px 0; }
-  h3 { margin: 0 0 7px; font-size: 13px; color: var(--dim); font-weight: 600; }
-  dl { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
-  dl div { display: flex; gap: 7px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; max-width: 100%; }
-  dl .changed { border-color: var(--changed); background: var(--changed-bg); }
-  .big { justify-content: center; gap: 16px; margin-top: 40px; }
-  .big div { flex-direction: column; align-items: center; gap: 2px; min-width: 84px; padding: 10px 18px; background: var(--panel); }
-  .big .changed { background: var(--changed-bg); }
-  .big dd { font-size: 26px; }
+  .draw { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 22px 48px; }
+  .small { list-style: none; margin: 22px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .small li { border-bottom: 1px solid var(--line); }
+  .small button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 0; text-align: left; }
+  .small button:hover { background: var(--window); text-decoration: none; }
+  .small b { flex: 0 0 90px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .small code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+  .small span { color: var(--dim); }
+
+  form.input { display: flex; align-items: center; gap: 16px; padding: 10px 32px; border-bottom: 1px solid var(--line); }
+  .input input { flex: 1; min-width: 0; }
+  .input input, .edit input { height: 40px; padding: 0 10px; border: 1px solid var(--text); border-radius: 0; background: none; color: inherit; font: 16px var(--mono); }
+  .edit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+  .edit input { width: 130px; }
+  .edit span { flex-basis: 100%; color: var(--error); }
+  h3 { margin: 18px 0 0; padding-bottom: 6px; border-bottom: 1px solid var(--text); font-size: 15px; font-weight: 500; }
+  .edits { list-style: none; margin: 0; padding: 0; }
+  .edits li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); }
+  .value { height: auto; padding: 0; font: inherit; text-decoration: underline dotted var(--dim); text-underline-offset: 4px; }
+  .value:hover:not(:disabled) { text-decoration: underline; }
+  dl { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  dl div { display: flex; align-items: baseline; gap: 8px; max-width: 100%; }
   dt { color: var(--dim); }
-  dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
-  ol { margin: 0 0 18px; padding: 0; list-style: none; }
-  .calls li { padding: 3px 9px; border-left: 3px solid var(--line); }
-  .calls .current { border-color: var(--accent); background: var(--window); }
-  .past { flex: 1; min-height: 120px; overflow: auto; margin: 0 -16px; }
-  .past button { width: 100%; border: 0; border-left: 3px solid transparent; border-radius: 0; background: none; padding: 5px 14px 5px 13px; text-align: left; font-size: 14px; line-height: 1.4; color: var(--dim); }
-  .past button:hover { background: var(--bg); }
-  .past .current button { color: var(--text); background: var(--window); border-color: var(--accent); }
-  aside pre { margin: 0 0 18px; white-space: pre-wrap; }
-  @media (max-width: 760px) {
-    header, footer { flex-wrap: wrap; }
-    main { flex-direction: column; overflow: auto; }
-    .run { flex-wrap: wrap; }
-    .source { flex: none; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
-    .stage { flex: none; overflow: visible; padding: 0 12px 16px; }
-    .narration { font-size: 19px; }
-    aside { flex: none; border-left: 0; border-top: 1px solid var(--line); }
-    .past { max-height: 40vh; }
+  dd { margin: 0; overflow-wrap: anywhere; font: 500 15px var(--mono); }
+  dl .changed dd { padding: 0 5px; margin: 0 -5px; background: var(--changed-bg); color: var(--changed); }
+  .big { gap: 24px 48px; }
+  .big div { flex-direction: column; gap: 0; }
+  .big dd { font: 300 34px/1.2 var(--sans); }
+  ol { margin: 0; padding: 0; list-style: none; }
+  .calls li { padding: 5px 0; border-bottom: 1px solid var(--line); font: 14px var(--mono); }
+  .calls .current { padding-left: 10px; box-shadow: inset 2px 0 var(--text); background: var(--window); }
+  .right .stage pre { margin: 8px 0 0; white-space: pre-wrap; }
+  details { padding: 12px 0; }
+  summary { width: max-content; color: var(--dim); cursor: pointer; }
+  summary:hover { color: var(--text); }
+  .past { max-height: 300px; margin-top: 6px; overflow: auto; }
+  .past button { width: 100%; height: auto; padding: 4px 0; text-align: left; color: var(--dim); }
+  .past .current button { color: var(--text); font-weight: 500; }
+
+  footer { flex: none; display: flex; align-items: center; gap: 16px; height: 60px; padding: 0 32px; border-top: 1px solid var(--line); background: var(--bg); }
+  .count { white-space: nowrap; color: var(--dim); }
+  input[type="range"] { flex: 1; min-width: 60px; height: 24px; margin: 0; appearance: none; background: linear-gradient(to right, var(--text) var(--at), var(--line) var(--at)) center / 100% 2px no-repeat; cursor: pointer; }
+  input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; background: var(--text); }
+  input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 0; background: var(--text); }
+
+  .right { container-type: inline-size; }
+  @container (max-width: 640px) {
+    footer { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; height: auto; padding-top: 8px; padding-bottom: 8px; }
+    footer input[type="range"] { order: -1; flex: 1 1 100%; }
   }
+  @media (max-width: 800px) {
+    .app { height: auto; min-height: 100vh; }
+    header { gap: 12px; padding: 0 16px; }
+    .status:empty { flex: 1; }
+    small { display: none; }
+    main, main.alone { display: block; }
+    .divider { display: none; }
+    .write { flex: none; height: 45vh; padding: 0; }
+    .case { max-height: none; padding: 0 16px 16px; border-bottom: 1px solid var(--line); }
+    .stage { overflow: visible; padding: 0 16px 20px; }
+    .caption { position: static; }
+    .narration { font-size: 25px; }
+    .outdated { padding: 12px 16px; }
+    .error { margin: 16px; }
+    footer { position: sticky; bottom: 0; padding: 8px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .stage { transition: none; } }
 </style>

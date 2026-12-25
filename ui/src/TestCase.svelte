@@ -36,7 +36,7 @@
 {/if}
 
 <style>
-  h2 { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 12px 0 8px; border-bottom: 1px solid var(--text); font-size: 15px; font-weight: 500; }
+  h2 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 0; padding: 12px 0 8px; border-bottom: 1px solid var(--text); font-size: 15px; font-weight: 500; }
   span { color: var(--dim); font-weight: 400; }
   .args { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); column-gap: 28px; }
   label { display: block; min-width: 0; padding: 8px 0 6px; border-bottom: 1px solid var(--line); cursor: text; }

@@ -31,7 +31,7 @@
     </thead>
     <tbody>
       {#each rows as row, r}
-        <tr>
+        <tr class={{ here: r === scene.focusRow && scene.focusCol === undefined && rowMarkers(scene).length === 1 }}>
           <th class={{ on: rowLabel(scene, r) !== "" }} style:min-width="max(42px, calc({labelWidth}ch + 8px))">{rowLabel(scene, r) || r}</th>
           {#each row as value, c}
             {@const id = `${r},${c}`}
@@ -47,16 +47,16 @@
 </div>
 
 <style>
-  div { overflow-x: auto; }
-  table { margin: 0 auto; border-collapse: separate; border-spacing: 4px; font-family: var(--mono); }
-  th { color: var(--dim); font-weight: 400; font-size: 11px; padding: 2px 4px; white-space: nowrap; min-width: 42px; }
-  th.on { color: var(--accent); font-weight: 700; }
-  .cell { min-width: 48px; height: 44px; padding: 0 6px; text-align: center; background: var(--panel); font-size: 17px;
-          border: 1.5px solid var(--line); border-radius: 5px; transition: background 200ms, border-color 200ms; }
+  div { overflow-x: auto; padding: 2px; margin-left: -2px; }
+  table { border-collapse: collapse; font-family: var(--mono); }
+  th { padding: 2px 10px 2px 0; color: var(--dim); font: 12px var(--mono); text-align: left; white-space: nowrap; min-width: 24px; }
+  thead th { padding: 2px 4px; text-align: center; }
+  th.on { color: var(--text); font: 500 13px var(--sans); }
+  .cell { min-width: 50px; height: 44px; padding: 0 6px; text-align: center; font-size: 17px; border: 1px solid var(--edge); transition: background 200ms; }
   button { width: 100%; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-  .cell:has(button:hover) { border-color: var(--accent); }
+  .here .cell, .cell:has(button:hover) { background: var(--window); }
   .cell.none { visibility: hidden; }
-  .cell.waiting { border-color: var(--accent); background: var(--window); }
-  .cell.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-  .cell.changed { border-color: var(--changed); background: var(--changed-bg); }
+  .cell.waiting { background: var(--window); outline: 1px solid var(--text); outline-offset: -1px; }
+  .cell.on { outline: 2px solid var(--text); outline-offset: -1px; }
+  .cell.changed { background: var(--changed-bg); color: var(--changed); font-weight: 600; outline: 2px solid var(--changed); outline-offset: -1px; }
 </style>

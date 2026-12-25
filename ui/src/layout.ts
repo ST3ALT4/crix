@@ -4,7 +4,7 @@ import type { Cell, Scene } from "./protocol";
 export const CELL_H = 50;
 export const PILL_H = 20;
 const CHAR_W = 10;
-const GAP = 6;
+const GAP = 0; // the cells share their borders
 const INDEX_H = 20;
 const ARC_H = 26;
 const PAD = 8;
@@ -56,6 +56,35 @@ export function extentOf(scenes: Scene[]): Extent {
     }
   }
   return e;
+}
+
+// The room the cells take in one row.
+export const widthOf = (e: Extent) => Math.max(e.count, 2) * (Math.max(50, e.chars * CHAR_W + 16) + GAP) - GAP + 2 * PAD;
+
+const KINDS: Record<string, string> = {
+  ARRAY: "array", GRID: "table", LINKED_LIST: "linked list", BINARY_TREE: "tree", NARY_TREE: "tree", GRAPH: "graph",
+  STACK: "stack, the top is on the right", QUEUE: "queue, the front is on the left", HEAP: "heap, the top comes out first", MAP_SET: "lookup table",
+};
+export const kindOf = (s: Scene) =>
+  s.layout === "ARRAY" && /str|char/i.test(s.type) && !/vec|list/i.test(s.type) ? "text"
+    : s.layout === "MAP_SET" && s.cells?.length && !s.cells.some((c) => splitEntry(c.value)) ? "set of values" : KINDS[s.layout] ?? "";
+
+// Structures that also make sense as one line of text.
+export const FLAT = ["ARRAY", "STACK", "QUEUE", "MAP_SET", "GRID"];
+export function oneLine(s: Scene): string {
+  const parts = s.rows ? s.rows.map((r) => `[${r.filter((v) => v !== "").join(", ")}]`) : (s.cells ?? []).map((c) => c.value);
+  return parts.slice(0, 60).join(kindOf(s) === "text" ? " " : ", ") || "empty";
+}
+
+// Which structures are drawn: those that the lines around this stop use, so that
+// one does not come and go at every step. The others are shown as one line.
+export function inUse(scenes: Scene[], lines: string[], at: number): Set<string> {
+  if (scenes.length <= 2) return new Set(scenes.map((s) => s.title));
+  const uses = (s: Scene, line: string) => new RegExp(`(?<![\\w])${s.title.replace(/[^\w.]/g, "").replace(/\./g, "\\.")}(?!\\w)`).test(line);
+  const near = lines.slice(Math.max(0, at - 2), at + 3);
+  const out = new Set(scenes.filter((s) => !FLAT.includes(s.layout) || s.cells?.some((c) => c.changed) || near.some((l) => uses(s, l))).map((s) => s.title));
+  for (let i = at; i >= 0 && !out.size; --i) for (const s of scenes) if (uses(s, lines[i])) out.add(s.title);
+  return out.size ? out : new Set([scenes[0].title]);
 }
 
 // The key and the value of a lookup table's entry; null for a set's value.

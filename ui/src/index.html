@@ -6,30 +6,34 @@
 <link rel="icon" href="data:,">
 <title>CRIX</title>
 <style>
+  /* font */
   :root {
     color-scheme: light dark;
-    --bg: light-dark(#f4f5f7, #16181d);
-    --panel: light-dark(#ffffff, #1f2229);
-    --line: light-dark(#d5d9e0, #363b45);
-    --text: light-dark(#1b1f27, #e8eaee);
-    --dim: light-dark(#5c6470, #9aa2af);
-    --accent: light-dark(#1f5fd0, #7aa7ff);
-    --on-accent: light-dark(#ffffff, #10141c);
-    --window: light-dark(#e4edfd, #1f2d47);
+    --bg: light-dark(#ffffff, #141414);
+    --panel: var(--bg);
+    --line: light-dark(#e6e6e6, #2c2c2c);
+    --edge: light-dark(#c9c9c9, #4a4a4a); /* of cells and nodes */
+    --text: light-dark(#1f1f1f, #ededed);
+    --dim: light-dark(#6b6b6b, #9b9b9b);
+    --accent: var(--text);
+    --on-accent: var(--bg);
+    --window: light-dark(#f4f4f4, #232323);
+    /* Colour only where it says something: changed, yes and no. */
     --changed: light-dark(#b45309, #f3ad55);
-    --changed-bg: light-dark(#fdeed6, #3e2f1a);
-    --done: light-dark(#1b7f4b, #5fce93);
-    --done-bg: light-dark(#def3e7, #1a3528);
-    --compare: light-dark(#8a3ab9, #cf9bf2);
-    --error: light-dark(#b42318, #ff8f85);
+    --changed-bg: light-dark(#fdf3e4, #2e2415);
+    --done: light-dark(#0a7a50, #5fce93);
+    --done-bg: light-dark(#e9f5ef, #16291f);
+    --compare: var(--text);
+    --error: light-dark(#c23a1c, #ff8f85);
+    --sans: "Host Grotesk", system-ui, sans-serif;
     --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
   html, body { margin: 0; padding: 0; height: 100%; }
   /* In a VS Code tab: its theme, not the system's. */
   body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
   body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
-  body { background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  body { background: var(--bg); color: var(--text); font: 400 16px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body><!-- script --></body>
