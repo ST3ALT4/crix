@@ -1,0 +1,56 @@
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Tools
+        run: |
+          brew install cppdap jsoncpp onnxruntime pkgconf
+          python3 -m venv .venv && .venv/bin/pip install debugpy
+          sudo DevToolsSecurity -enable
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+          cmake --build build -j3
+      - name: One answer without the sandbox, then with it
+        run: |
+          run() { python3 -c 'import json, sys; print(json.dumps({"type": "run", "language": sys.argv[1], "code": open(sys.argv[2]).read()}))' "$1" "$2" | ./build/crix --stdio --verbose "${@:3}" | tee out.txt | cut -c1-300; grep -q '"answer"' out.txt; }
+          run c examples/two_sum.c --no-sandbox
+          run c examples/two_sum.c
+          run python examples/max_depth.py
+      - name: Tests
+        if: always()
+        run: ctest --test-dir build --output-on-failure -j3
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ONNXRUNTIME: 1.22.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang clangd lldb bubblewrap libjsoncpp-dev pkg-config
+          sudo ln -sf "$(ls /usr/bin/lldb-dap-* | tail -1)" /usr/local/bin/lldb-dap
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0   # instead of the AppArmor profile
+          python3 -m venv .venv && .venv/bin/pip install debugpy
+          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/google/cppdap external/cppdap
+          curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v$ONNXRUNTIME/onnxruntime-linux-x64-$ONNXRUNTIME.tgz" | sudo tar xz -C /opt
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_PREFIX_PATH="/opt/onnxruntime-linux-x64-$ONNXRUNTIME"
+          cmake --build build -j4
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure -j3
