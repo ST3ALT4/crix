@@ -615,7 +615,6 @@ ProgramFacts extract_static(const std::string &source_text, crix::SourceLanguage
       r.first = sig;
       sig_line[f] = sig;
     }
-    if (std::getenv("CRIX_FACTS_DEBUG")) fprintf(stderr, "fn %s [%d,%d] sig %d\n", f.c_str(), r.first, r.second, sig);
     fns.push_back({f, r.first, r.second});
   }
   auto fn_at = [&](int line) -> const FnRange * {

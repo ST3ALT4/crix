@@ -4,11 +4,9 @@
 
 #include <dap/network.h>
 
-#include <algorithm>
 #include <cctype>
 #include <csignal>
 #include <cstdlib>
-#include <fstream>
 #include <sys/select.h>
 #include <unistd.h>
 
@@ -93,13 +91,14 @@ void make_python_hook(const std::string &adapter, bool rust, std::optional<Pytho
   if (rust) hook.emplace("crix_rust", RUST_FORMATTERS);
 }
 
+// PYTHONSAFEPATH: "-m" would import from the folder crix was started in.
 // PYTHONDONTWRITEBYTECODE: no __pycache__ in the hook's folder (lldb runs Python too).
 std::vector<std::string> adapter_command(const std::string &adapter, const std::string &py_hook) {
   if (adapter == "debugpy") {
-    std::vector<std::string> cmd = {python_program(), "-m", "debugpy.adapter"};
+    std::vector<std::string> cmd = {"env", "PYTHONSAFEPATH=1", python_program(), "-m", "debugpy.adapter"};
     if (!py_hook.empty()) {
       const char *old = std::getenv("PYTHONPATH");
-      cmd.insert(cmd.begin(), {"env", "PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=" + py_hook + (old && *old ? std::string(":") + old : "")});
+      cmd.insert(cmd.begin() + 1, {"PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=" + py_hook + (old && *old ? std::string(":") + old : "")});
     }
     return cmd;
   }
@@ -128,9 +127,7 @@ std::shared_ptr<dap::ReaderWriter> connect_adapter(const std::string &adapter, c
 // ── Watching and ending ──────────────────────────────────────────────────────
 
 AdapterWatchdog::AdapterWatchdog(pid_t pid) : m_pid(pid) {
-  long mb = 3072;
-  if (const char *env = std::getenv("CRIX_ADAPTER_MAX_MB")) mb = std::max(64L, std::atol(env));
-  m_limit_mb = mb;
+  m_limit_mb = crix::adapter_max_mb();
   m_thread = std::thread([this] { run(); });
 }
 
@@ -144,26 +141,13 @@ std::string AdapterWatchdog::message() const {
          " MB of memory (limit: CRIX_ADAPTER_MAX_MB).";
 }
 
-// Running or sleeping; a zombie or a missing process is dead (never reaped here).
-bool AdapterWatchdog::alive() const {
-  std::ifstream f("/proc/" + std::to_string(m_pid) + "/stat");
-  std::string line;
-  if (!std::getline(f, line)) return false;
-  const size_t paren = line.rfind(')');
-  return paren != std::string::npos && paren + 2 < line.size() && line[paren + 2] != 'Z' && line[paren + 2] != 'X';
-}
-
 void AdapterWatchdog::run() {
-  const long page = sysconf(_SC_PAGESIZE);
-  const std::string statm = "/proc/" + std::to_string(m_pid) + "/statm";
   while (!m_stop) {
-    if (!alive()) {
+    if (!crix::process_runs(m_pid)) {
       m_dead = true;
       return;
     }
-    std::ifstream f(statm);
-    long size = 0, resident = 0;
-    if (f >> size >> resident && resident * page / (1024 * 1024) > m_limit_mb) {
+    if (crix::memory_mb(m_pid) > m_limit_mb) {
       m_tripped = true;
       crix::kill_tree(m_pid);
       m_dead = true;   // pending requests give up (await_response) and the step loop ends

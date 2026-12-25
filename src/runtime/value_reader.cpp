@@ -267,16 +267,15 @@ std::vector<int> array_dims(const std::string &type) {
   return i == type.size() ? dims : std::vector<int>{};
 }
 
-std::vector<unsigned char> base64_decode(const std::string &s) {
+// The bytes in what lldb's `memory read` prints: "0x7ffc10: 0x01 0x00 ..." per line.
+std::vector<unsigned char> dumped_bytes(const std::string &text) {
   std::vector<unsigned char> out;
-  unsigned buf = 0;
-  int bits = 0;
-  for (const char c : s) {
-    const int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52
-                  : c == '+' ? 62 : c == '/' ? 63 : -1;
-    if (v < 0) break;
-    buf = buf << 6 | static_cast<unsigned>(v);
-    if ((bits += 6) >= 8) out.push_back(static_cast<unsigned char>(buf >> (bits -= 8)));
+  std::istringstream lines(text);
+  for (std::string line; std::getline(lines, line);) {
+    const size_t colon = line.find(": ");
+    if (line.rfind("0x", 0) != 0 || colon == std::string::npos) continue;
+    std::istringstream bytes(line.substr(colon + 2));
+    for (std::string b; bytes >> b;) out.push_back(static_cast<unsigned char>(std::strtoul(b.c_str(), nullptr, 16)));
   }
   return out;
 }
@@ -371,14 +370,13 @@ bool is_vla_grid(const std::string &type) {
   return array_dims(type).size() >= 2 && type.find("[]") != std::string::npos;
 }
 
-void read_vla_grid(dap::Session *session, const dap::Variable &v,
-                          const std::function<long long(int)> &size_of, RuntimeValue &rv) {
+void read_vla_grid(const std::string &type, const std::function<long long(int)> &size_of,
+                   const std::function<std::string(const std::string &)> &memory, RuntimeValue &rv) {
   constexpr long long MAX_SIDE = 256, MAX_BYTES = 1 << 18;
-  const std::string type = v.type.value("");
   const std::string elem = type.substr(0, type.find('['));
   const ElementReader *reader = element_reader(elem);
   std::vector<int> dims = array_dims(type);
-  if (!reader || !v.memoryReference) return;
+  if (!reader) return;
   long long count = 1;
   int k = 0;
   for (int &d : dims) {
@@ -387,12 +385,8 @@ void read_vla_grid(dap::Session *session, const dap::Variable &v,
     d = static_cast<int>(n);
   }
   const size_t bytes = static_cast<size_t>(count) * reader->size;
-  dap::ReadMemoryRequest req;
-  req.memoryReference = *v.memoryReference;
-  req.count = static_cast<int64_t>(bytes);
-  auto res = await_response(session->send(req));
-  if (res.error || !res.response.data) return;
-  const std::vector<unsigned char> mem = base64_decode(*res.response.data);
+  const std::vector<unsigned char> mem =
+      dumped_bytes(memory("memory read --force --format x --size 1 --num-per-line 64 --count " + std::to_string(bytes)));
   if (mem.size() < bytes) return;
 
   size_t at = 0;

@@ -25,9 +25,11 @@ bool is_vla_grid(const std::string &type);
 
 // lldb forgets all but one size of "int f[m][n]" and shows rows from the wrong
 // addresses. Rebuild it from the sizes clang recorded (`size_of(k)`: the k-th
-// non-literal one) and the memory itself. Leaves `rv` empty when in doubt.
-void read_vla_grid(dap::Session *session, const dap::Variable &v,
-                   const std::function<long long(int)> &size_of, RuntimeValue &rv);
+// non-literal one) and the memory itself (`memory(command)`: what lldb prints for
+// this command at the array's address; the DAP request for memory needs LLVM 20).
+// Leaves `rv` empty when in doubt.
+void read_vla_grid(const std::string &type, const std::function<long long(int)> &size_of,
+                   const std::function<std::string(const std::string &)> &memory, RuntimeValue &rv);
 
 // What `callee` returned to the frame we are now stopped in; "" if unknown.
 // `types`: return type of each function of the program (not used for Python).

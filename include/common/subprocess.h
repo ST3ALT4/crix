@@ -44,6 +44,8 @@ public:
 
   // What the child prints until it closes its stdout.
   std::string read_all();
+  // The same into `out`, for at most `limit`: false if the child is not done by then.
+  bool read_all(std::string &out, std::chrono::milliseconds limit);
 
   // Reaps the child if it ends by itself within `grace`: its status as from
   // waitpid(). Nothing if it is still running.
@@ -64,16 +66,23 @@ private:
   UniqueFd m_stdin, m_stdout;
 };
 
-// SIGKILLs a process and everything started below it. Off Linux: only the process.
+// SIGKILLs a process and everything started below it.
 void kill_tree(pid_t pid);
 
 // From now on a process whose parent ends becomes a child of crix, not of init. A
 // closed terminal ends debugpy's launcher too, and the program it ran would be lost.
 void adopt_orphans();
 
-// Ends all that crix started, before the files they write are deleted. Off Linux:
-// the groups of spawn_shell(). Safe in a signal handler, and only for one that exits.
+// Ends all that crix started, before the files they write are deleted. Safe in a signal handler, and only for one that exits.
 void kill_all_children();
+
+// Running or sleeping; a zombie or a missing process is not.
+bool process_runs(pid_t pid);
+// Memory it uses now; on macOS with all it started.
+long memory_mb(pid_t pid);
+
+// Memory a debug adapter may use, in MB: $CRIX_ADAPTER_MAX_MB, or 3072.
+long adapter_max_mb();
 
 // Whether a command's program can be run: a path, or a name found on $PATH.
 bool program_exists(const std::string &cmd);

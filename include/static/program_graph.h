@@ -1,28 +1,19 @@
 #ifndef CRIX_PROGRAM_GRAPH_H
 #define CRIX_PROGRAM_GRAPH_H
 
-// A program's static symbol graph, built from the live language server that
-// crix already runs (no LSIF dump or indexer needed, so LeetCode answers get one
-// too). The tracer uses it to know which locals are declared yet:
+// The variables of a C, C++ or Rust program and where they are declared, from the
+// live language server. The tracer uses it to know which locals have a value yet.
 //
-//   symbols      name, LSP SymbolKind, definition position, full line range,
-//                enclosing function
-//
-// Sources per server:
-//   documentSymbol         functions, types, fields (and locals for pyright)
-//   semanticTokens/full    variable / parameter declarations, incl. locals that
-//                          documentSymbol leaves out (clangd, gopls, rust-analyzer)
-//   function signatures    parameters, for servers without semantic tokens
-//                          (pyright); assumes name-first parameters as in Python
-// rust-analyzer and gopls get a throwaway Cargo project / go module holding a
-// copy of the file, since they analyse nothing outside a project.
+//   documentSymbol         functions, types, fields
+//   semanticTokens/full    variable and parameter declarations, which
+//                          documentSymbol leaves out inside functions
+// rust-analyzer gets a throwaway Cargo project holding a copy of the file, since
+// it analyses nothing outside a project.
 //
 // Lines are 0-based and columns are byte offsets into the line.
 
 #include <string>
 #include <vector>
-
-struct StepRecord;
 
 struct ProgramGraph {
   struct Symbol {
@@ -39,17 +30,6 @@ struct ProgramGraph {
   std::vector<Symbol> symbols;
 
   bool empty() const { return symbols.empty(); }
-
-  // The variable symbol a trace variable refers to: same name in the same
-  // function (the latest declaration at or before `line`, 1-based as in
-  // StepRecord), else a global of that name. Names shadowed by the debugger
-  // ("i @ file.c:24") and qualified function names are normalized. -1 if none.
-  int resolve(const std::string &function_name, const std::string &var_name, int line) const;
-
-  // resolve() for a variable of a trace step. The debugger merges the caller
-  // frame's locals into a step's variables, so the step's call stack is tried
-  // innermost first (frame lines for callers).
-  int resolve(const StepRecord &step, const std::string &var_name) const;
 };
 
 struct ProgramGraphConfig {
@@ -59,7 +39,7 @@ struct ProgramGraphConfig {
   bool verbose = false;
 };
 
-// Language server command for a file's language ("clangd", "pyright-langserver --stdio", ...).
+// Language server command for a file's language; "" for those that need none.
 std::string detect_lsp_server(const std::string &filepath);
 
 // Runs the language server once over `path`. Returns an empty graph (and

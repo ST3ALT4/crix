@@ -3,7 +3,6 @@
 
 #include <string>
 #include <vector>
-#include <unordered_map>
 
 enum class ValueKind {
   PRIMITIVE,
@@ -47,7 +46,6 @@ struct StepRecord {
   int step_number = 0;
   std::string file;
   int line = 0;
-  int col = 0;
   std::string function_name;
   std::vector<StackFrameInfo> call_stack;
   std::vector<std::pair<std::string, RuntimeValue>> variables;
@@ -57,9 +55,6 @@ struct StepRecord {
   // What the call that ended just before this step returned, as the debugger
   // shows it; "" if none ended or its value cannot be read. Not a model input.
   std::string return_value;
-
-  // Declaring function of each variable, from the program graph (trace_pipeline).
-  std::unordered_map<std::string, std::string> var_scope_names;  // varname → scope
 };
 
 // How a run ended. Anything but FINISHED leaves the trace short.
@@ -73,8 +68,6 @@ struct ExecutionTrace {
   std::string source_file;
   RunEnding ending;
   std::vector<StepRecord> steps;
-
-  std::string to_json() const;
 };
 
 // Compute state mutations between prev_step and curr_step

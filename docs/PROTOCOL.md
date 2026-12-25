@@ -8,6 +8,8 @@ One set of JSON messages connects the engine, the web page and editors.
 | `crix --serve [answer]` | the page and the engine | localhost, address printed on stdout; without an answer the page sends the code |
 | `crix --serve --stdio` | an editor, the page and the engine | both; crix exits when stdin closes |
 
+The engine runs in the sandbox (README) unless crix got `--no-sandbox`. If there can be no sandbox, crix says why on stderr and exits with 1 before any message.
+
 `--serve` listens on 127.0.0.1 only, on a free port. Every request needs the random token from the address. The page gets messages from `GET /events` (server-sent events) and sends them to `POST /message` with the token in an `X-Crix-Token` header. A page that opens late gets the last state. The token is what keeps other sites from running code here: whoever has the address can. A message over 1 MB is refused (HTTP 400).
 
 ## To crix
@@ -18,12 +20,13 @@ One set of JSON messages connects the engine, the web page and editors.
 | `rerun` | page, editor | `run`, `input` and `edits`: runs the last answer again with these; the code stays the same |
 | `cancel` | editor, page | with `--serve` only; with `--stdio` alone, send SIGTERM and start a new process |
 | `move` | editor | `by`: steps forward, or back if negative, among those the page stops at. With `--serve` only |
+| `page` | editor | asks for the page itself, to show it without the address; the answer is `page`. With `--serve` only |
 | `show` | editor | asks how many pages are open; the answer is `pages`. With `--serve` only |
 | `step` | page | `run`, `step` (from 0), `line` that just ran and `text`, the sentence about it: where the page is |
 
-An edit puts a value into the running program just before a step's line: `step` (of the whole trace: `first` + the step's place in `steps`), `name` (a variable of the running function, or an element: `nums[2]`, `grid[0][1]`) and `value` (one number, character, string, true, false or null; anything else is refused).
+An edit puts a value into the running program just before a step's line: `step` (of the whole trace: `first` + the step's place in `steps`), `name` (a variable of the running function, or an element: `nums[2]`, `grid[0][1]`) and `value` (one number, character, string, true, false or null; anything else is refused). At most 100 edits are read.
 
-The VS Code extension shows the page in a tab of its own: it asks for the `result`, takes the page from the address in `ready`, passes `stage`, `result` and `error` on to it, and the page's `rerun` and `cancel` back. The page then says `open` when it is loaded, and gets `hello` and the last state.
+The VS Code extension shows the page in a tab of its own: it asks for the `result`, asks for the `page` when crix is `ready` (on Windows crix is in WSL, where the address may not be reachable), passes `stage`, `result` and `error` on to it, and the page's `rerun` and `cancel` back. The page then says `open` when it is loaded, and gets `hello` and the last state.
 
 With `--serve`, every `run` gets a number, and `stage`, `result` and `error` carry it as `run`. Its reruns keep it, because their code is the same. A page sends back the number of the result it shows: a `rerun` or `step` about older code is refused (HTTP 409), and the page lets nobody change such a result.
 
@@ -37,8 +40,9 @@ With `--serve`, a `run` replaces one that is under way. With `--stdio` alone it 
 | `hello` | `editor`: whether one is connected; `answer`: the `language`, `code`, `input` and `function` of the last `run`, with the input of its last rerun, absent when there was none (page). `input` and `function` are left out when empty |
 | `stage` | `stage`: `harness`, `lsp`, `compile`, `trace`, `plan` |
 | `result` | the whole run, below. With `--serve` an editor gets it only if its `run` asked |
-| `error` | `stage` that failed and `message` |
+| `error` | `stage` that failed and `message`. The stage is `message` (not a message crix knows), `input` (no code, language or example input), `model`, `harness`, `compile` or `trace`; with `--serve` also `cancelled` and `engine` (the engine died) |
 | `pages` | `open`: number of open pages |
+| `page` | `html`: the whole page, one file |
 | `step`, `move` | passed on between page and editor |
 
 ## `result`

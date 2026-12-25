@@ -7,32 +7,7 @@
 #include <algorithm>
 #include <iostream>
 
-std::string TracePipelineResult::describe_failure() const {
-  switch (failure) {
-    case Failure::NONE:    return "";
-    case Failure::HARNESS: return "Could not set up the answer: " + error_message;
-    case Failure::MODEL:   return "Refused: " + error_message;
-    case Failure::COMPILE: return "Compilation failed:\n" + error_message;
-    case Failure::TRACE:   return "Tracing failed: " + error_message;
-  }
-  return error_message;
-}
-
 namespace {
-
-// Scope column of the visualizer / report: the function that declares each variable.
-void annotate_scopes(ExecutionTrace &trace, const ProgramGraph &g) {
-  if (g.empty()) return;
-  for (auto &step : trace.steps) {
-    for (const auto &v : step.variables) {
-      const int s = g.resolve(step, v.first);
-      if (s < 0) continue;
-      const auto &sym = g.symbols[static_cast<size_t>(s)];
-      step.var_scope_names[v.first] =
-          sym.function >= 0 ? g.symbols[static_cast<size_t>(sym.function)].name : "<global>";
-    }
-  }
-}
 
 // The answer's own steps; the harness around it is of no interest.
 void keep_answer_steps(TracePipelineResult &r) {
@@ -85,12 +60,14 @@ TracePipelineResult run_trace_pipeline(
   }
 
   // ── 1. Program graph (language server; an empty graph is not fatal) ──────
-  stage(TracePipelineStage::LSP);
-  ProgramGraphConfig gcfg;
-  gcfg.server_cmd = cfg.lsp_server_cmd;
-  gcfg.verbose = cfg.verbose;
-  out.program_graph = build_program_graph(cfg.source_path, gcfg);
-  if (cfg.verbose) std::cerr << "[lsp] " << out.program_graph.symbols.size() << " symbols\n";
+  // Python and Go need none: their debuggers list a variable once it has a value.
+  if (!detect_lsp_server(cfg.source_path).empty()) {
+    stage(TracePipelineStage::LSP);
+    ProgramGraphConfig gcfg;
+    gcfg.server_cmd = cfg.lsp_server_cmd;
+    gcfg.verbose = cfg.verbose;
+    out.program_graph = build_program_graph(cfg.source_path, gcfg);
+  }
 
   // ── 2. Compile ────────────────────────────────────────────────────────────
   stage(TracePipelineStage::COMPILE);
@@ -117,7 +94,6 @@ TracePipelineResult run_trace_pipeline(
   }
   out.trace = std::move(res.trace);
   out.edits = std::move(res.edits);
-  annotate_scopes(out.trace, out.program_graph);
 
   // ── 4. Facts + render plan ───────────────────────────────────────────────
   stage(TracePipelineStage::PLAN);
