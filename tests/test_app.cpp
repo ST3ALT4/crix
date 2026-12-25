@@ -71,7 +71,8 @@ int test_messages() {
   // The compiler speaks of the answer's own lines.
   c.send(run_of("c", "int f(int n) {\n    return n +;\n}", "n = 1"));
   Json::Value m = c.next(END);
-  if (m["stage"] != "compile" || m["message"].asString().find("line 2") == std::string::npos) return fails(m);
+  if (m["stage"] != "compile" || m["message"].asString().find("line 2") == std::string::npos ||
+      m["message"].asString().find(" 2 | ") == std::string::npos) return fails(m);
   CHECK(m["message"].asString().find("/tmp/") == std::string::npos);
   c.hang_up();
   CHECK(c.wait() == 0);
@@ -89,10 +90,11 @@ int test_options() {
     c.hang_up();
     return c.wait();
   };
-  CHECK(status({"--version"}) == 0 && status({"--help"}) == 0 && status({}) == 1);
+  CHECK(status({"--version"}) == 0 && status({"--help"}) == 0 );
   for (const std::vector<std::string> &bad : std::vector<std::vector<std::string>>{
            {"--nope"}, {"/no/such/answer.py"}, {"a.py", "b.py"}, {"--max-steps=0", "a.py"}, {"--max-steps=-1", "a.py"}, {"--max-steps=9x", "a.py"},
-           {"--max-steps"}, {"--format=xml", "a.py"}, {"--stdio", "a.py"}, {"--serve"}, {"--headless", "--serve", "a.py"}, {"--input=n = 1"}})
+           {"--max-steps"}, {"--format=xml", "a.py"}, {"--stdio", "a.py"}, {"--headless", "--serve", "a.py"}, {"--input=n = 1"},
+           {"--serve", "--input=n = 1"}, {"--function=f"}, {"--headless"}, {"--format=json"}, {"--out=/tmp/x.json"}})
     CHECK(status(bad) == 1);
   return 0;
 }
@@ -252,6 +254,8 @@ int test_server() {
   c.send(std::string("{\"type\":\"move\",\"by\":-1}"));
   CHECK(Http::read_until(page.get(), "\"move\"", 10).find("-1") != std::string::npos);
   CHECK(is(post("{\"type\":\"rerun\",\"input\":\"n = 1\"}", token), "409"));   // about no run
+  const std::string refused = post(json_line(run_of("c", "int f(int n) { return n; }", "n = 1")), token);
+  CHECK(is(refused, "409") && refused.find("The code comes from your editor.") != std::string::npos);
   CHECK(is(post("{\"type\":\"cancel\"}", token), "200"));
 
   // A run that is cancelled, one that is replaced by the next, and a rerun with another input.
@@ -281,6 +285,75 @@ int test_server() {
   CHECK(Http::read_until(late.get(), "\"answer\":\"-10\"", 20).find("\"answer\":\"-10\"") != std::string::npos);
   late.reset();
   c.hang_up();   // the editor leaves: so does crix
+  CHECK(c.wait() == 0);
+  return 0;
+}
+
+// No answer and no editor: the page sends the code.
+int test_page_code() {
+  Crix c({"--serve"});
+  const std::string url = c.line("http://127.0.0.1:", 20);
+  if (url.empty() && !std::filesystem::exists(crix::exe_dir() + "/../ui/dist/index.html")) {
+    std::cout << "  skipped the page's code: the page is not built\n";
+    return 0;
+  }
+  const size_t slash = url.find("/?token=");
+  CHECK(slash != std::string::npos);
+  const size_t scheme = url.find("http://") + 7;
+  const std::string host = url.substr(scheme, slash - scheme), token = url.substr(slash + 8);
+  Http http{std::atoi(host.substr(host.find(':') + 1).c_str())};
+  auto post = [&](const std::string &body, const std::string &t) {
+    return http.ask("POST /message HTTP/1.1\r\nHost: " + host + "\r\nX-Crix-Token: " + t + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+  };
+  auto is = [](const std::string &answer, const char *code) { return answer.rfind(std::string("HTTP/1.1 ") + code, 0) == 0; };
+  const std::string events = "GET /events?token=" + token + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n";
+  auto open_page = [&] {
+    crix::UniqueFd fd = http.open_socket();
+    if (fd && write(fd.get(), events.data(), events.size()) < 0) fd.reset();
+    return fd;
+  };
+  auto seen = [](const crix::UniqueFd &page, const std::string &text, int seconds = 60) {
+    return Http::read_until(page.get(), text, seconds).find(text) != std::string::npos;
+  };
+  auto hello = [&] {
+    const crix::UniqueFd page = open_page();
+    const std::string all = Http::read_until(page.get(), "\n\n", 10);   // the hello is the first event
+    const size_t at = all.find("data: ");
+    Json::Value m;
+    if (at != std::string::npos) parse_message(all.substr(at + 6, all.find('\n', at) - at - 6), m);
+    return m;
+  };
+  Json::Value h = hello();
+  if (h["type"] != "hello" || h["editor"].asBool() || h.isMember("answer")) return fails(h);
+
+  const Json::Value forever = run_of("c", "int f(int n) {\n    while (1)\n        n ^= 1;\n    return n;\n}", "n = 1");
+  CHECK(is(post(json_line(forever), "wrong"), "403"));
+  CHECK(!hello().isMember("answer"));   // it was not taken
+  const crix::UniqueFd page = open_page();
+  CHECK(page);
+
+  // Code that does not compile: the error arrives, and a new page still gets the code.
+  const std::string broken = "int f(int n) {\n    return n +;\n}";
+  CHECK(is(post(json_line(run_of("c", broken, "n = 1")), token), "200"));
+  CHECK(seen(page, "\"stage\":\"compile\",\"type\":\"error\""));
+  h = hello();
+  if (h["answer"]["code"] != broken || h["answer"]["language"] != "c" || h["answer"]["input"] != "n = 1") return fails(h);
+  CHECK(is(post("{\"type\":\"run\"}", token), "200") && seen(page, "there is no code", 20));
+
+  // One run replaces another. The input may be in the code; fields the server does not know are dropped.
+  CHECK(is(post(json_line(forever), token), "200") && seen(page, "\"stage\":\"harness\"", 20));
+  Json::Value m = run_of("c", "// input: n = 4\nint f(int n) {\n    int a = n * 2;\n    return a;\n}", "");
+  m["run"] = 77;
+  CHECK(is(post(json_line(m), token), "200") && seen(page, "\"answer\":\"8\""));
+  h = hello();
+  if (h["answer"]["code"] != m["code"] || h["answer"].isMember("input") || h["answer"].isMember("run")) return fails(h);
+  CHECK(is(post("{\"type\":\"rerun\",\"run\":3,\"input\":\"n = 9\"}", token), "409"));   // about the endless one
+  CHECK(is(post("{\"type\":\"rerun\",\"run\":4,\"input\":\"n = -5\"}", token), "200") && seen(page, "\"answer\":\"-10\""));
+  CHECK(hello()["answer"]["input"] == "n = -5");
+
+  // Too long: an answer at once, not a wait for the rest.
+  CHECK(is(http.ask("POST /message HTTP/1.1\r\nHost: " + host + "\r\nX-Crix-Token: " + token + "\r\nContent-Length: 2000000\r\n\r\n{"), "400"));
+  c.signal(SIGTERM);
   CHECK(c.wait() == 0);
   return 0;
 }
@@ -375,7 +448,7 @@ int run_app_tests() {
   if (!python) std::cout << "  skipped Python: no .venv next to the build\n";
   const std::set<std::string> before = temp_files();
   std::vector<std::pair<const char *, int (*)()>> parts = {{"options", test_options}};
-  if (native) parts.insert(parts.end(), {{"messages", test_messages}, {"C runs", test_c_runs}, {"C++ runs", test_cpp_run}, {"server", test_server}, {"stopped runs", test_stopped}});
+  if (native) parts.insert(parts.end(), {{"messages", test_messages}, {"C runs", test_c_runs}, {"C++ runs", test_cpp_run}, {"server", test_server}, {"code from the page", test_page_code}, {"stopped runs", test_stopped}});
   if (python) parts.push_back({"Python runs", test_python_runs});
   std::vector<std::future<int>> running;   // each waits for its own crix
   for (const auto &p : parts) running.push_back(std::async(std::launch::async, p.second));

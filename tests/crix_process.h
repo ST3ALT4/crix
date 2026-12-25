@@ -42,13 +42,20 @@ public:
         if (!ok) return Json::Value();   // only messages may be printed
         if (types.count(m["type"].asString())) return m;
       }
-      pollfd p = {m_child.stdout_fd(), POLLIN, 0};
-      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()).count();
-      if (left <= 0 || poll(&p, 1, static_cast<int>(left)) <= 0) return Json::Value();
-      char buf[65536];
-      const ssize_t n = read(m_child.stdout_fd(), buf, sizeof buf);
-      if (n <= 0) return Json::Value();
-      m_in.append(buf, static_cast<size_t>(n));
+      if (!read_more(until)) return Json::Value();
+    }
+  }
+
+  // The first line of plain output with `text` in it, from `text` on; "" when it ends or takes too long.
+  std::string line(const std::string &text, int seconds) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+    for (;;) {
+      for (size_t nl; (nl = m_in.find('\n')) != std::string::npos;) {
+        const std::string l = m_in.substr(0, nl);
+        m_in.erase(0, nl + 1);
+        if (const size_t at = l.find(text); at != std::string::npos) return l.substr(at);
+      }
+      if (!read_more(until)) return "";
     }
   }
 
@@ -62,6 +69,18 @@ public:
   }
 
 private:
+  // False when it ends or `until` has passed.
+  bool read_more(std::chrono::steady_clock::time_point until) {
+    pollfd p = {m_child.stdout_fd(), POLLIN, 0};
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()).count();
+    if (left <= 0 || poll(&p, 1, static_cast<int>(left)) <= 0) return false;
+    char buf[65536];
+    const ssize_t n = read(m_child.stdout_fd(), buf, sizeof buf);
+    if (n <= 0) return false;
+    m_in.append(buf, static_cast<size_t>(n));
+    return true;
+  }
+
   crix::Subprocess m_child;
   std::string m_in;
 };

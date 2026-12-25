@@ -5,17 +5,17 @@ One set of JSON messages connects the engine, the web page and editors.
 | Command | Who talks | How |
 |---|---|---|
 | `crix --stdio` | an editor and the engine | one JSON object per line on stdin and stdout |
-| `crix --serve <answer>` | the page and the engine | localhost, address printed on stdout |
+| `crix --serve [answer]` | the page and the engine | localhost, address printed on stdout; without an answer the page sends the code |
 | `crix --serve --stdio` | an editor, the page and the engine | both; crix exits when stdin closes |
 
-`--serve` listens on 127.0.0.1 only, on a free port. Every request needs the random token from the address. The page gets messages from `GET /events` (server-sent events) and sends them to `POST /message` with the token in an `X-Crix-Token` header. A page that opens late gets the last state.
+`--serve` listens on 127.0.0.1 only, on a free port. Every request needs the random token from the address. The page gets messages from `GET /events` (server-sent events) and sends them to `POST /message` with the token in an `X-Crix-Token` header. A page that opens late gets the last state. The token is what keeps other sites from running code here: whoever has the address can. A message over 1 MB is refused (HTTP 400).
 
 ## To crix
 
 | `type` | From | Fields |
 |---|---|---|
-| `run` | editor | `language` (`c`, `cpp`, `python`, `rust`, `go`), `code`, optional `input` (default: the `// input: ...` comment), `function` and `edits` |
-| `rerun` | page, editor | `run`, `input` and `edits`: runs the last answer again with these. The page cannot send code |
+| `run` | editor, page | `language` (`c`, `cpp`, `python`, `rust`, `go`), `code`, optional `input` (default: the `// input: ...` comment), `function` and `edits`. From the page only when no editor is connected (else HTTP 409), and without `edits` |
+| `rerun` | page, editor | `run`, `input` and `edits`: runs the last answer again with these; the code stays the same |
 | `cancel` | editor, page | with `--serve` only; with `--stdio` alone, send SIGTERM and start a new process |
 | `move` | editor | `by`: steps forward, or back if negative, among those the page stops at. With `--serve` only |
 | `show` | editor | asks how many pages are open; the answer is `pages`. With `--serve` only |
@@ -34,7 +34,7 @@ With `--serve`, a `run` replaces one that is under way. With `--stdio` alone it 
 | `type` | Fields |
 |---|---|
 | `ready` | `url` of the page (editor, `--serve`) |
-| `hello` | `editor`: whether one is connected (page) |
+| `hello` | `editor`: whether one is connected; `answer`: the `language`, `code`, `input` and `function` of the last `run`, with the input of its last rerun, absent when there was none (page). `input` and `function` are left out when empty |
 | `stage` | `stage`: `harness`, `lsp`, `compile`, `trace`, `plan` |
 | `result` | the whole run, below |
 | `error` | `stage` that failed and `message` |

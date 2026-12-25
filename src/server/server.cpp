@@ -210,15 +210,19 @@ private:
       Json::Value hello;
       hello["type"] = "hello";
       hello["editor"] = m_cfg.editor;
+      if (m_run.isObject()) hello["answer"] = answer_fields(m_run);
       push(c, json_line(hello));
       if (!m_last.empty()) push(c, m_last);
       if (!m_last_step.empty()) push(c, m_last_step);
     } else if (r.method == "POST" && r.path == "/message") {
       Json::Value m;
-      const bool ok = parse_message(r.body, m);
-      c.out = !ok            ? http_response("400 Bad Request", "text/plain", "not a JSON message\n")
-              : from_page(m) ? http_response("200 OK", "application/json", "{}")
-                             : http_response("409 Conflict", "text/plain", "The code has changed since this run.\n");
+      if (!parse_message(r.body, m)) {
+        c.out = http_response("400 Bad Request", "text/plain", "not a JSON message\n");
+      } else {
+        const std::string refused = from_page(m);
+        c.out = refused.empty() ? http_response("200 OK", "application/json", "{}")
+                                : http_response("409 Conflict", "text/plain", refused);
+      }
     } else {
       c.out = http_response("404 Not Found", "text/plain", "not found\n");
     }
@@ -257,9 +261,24 @@ private:
   // Whether a message is about the code CRIX has now, not about an older run a page still shows.
   bool is_current(const Json::Value &m) const { return m["run"].isUInt() && m["run"].asUInt() == m_run_number; }
 
-  // False if it came too late.
-  bool from_page(const Json::Value &m) {
-    if ((m["type"] == "step" || m["type"] == "rerun") && !is_current(m)) return false;
+  // The answer in a `run` message: what a page needs to show the code.
+  static Json::Value answer_fields(const Json::Value &run) {
+    Json::Value out(Json::objectValue);
+    for (const char *key : {"language", "code", "input", "function"})
+      if (run[key].isString() && !run[key].asString().empty()) out[key] = run[key];
+    return out;
+  }
+
+  // Why it is refused; empty if it is not.
+  std::string from_page(const Json::Value &m) {
+    if ((m["type"] == "step" || m["type"] == "rerun") && !is_current(m)) return "The code has changed since this run.\n";
+    if (m["type"] == "run") {
+      if (m_cfg.editor) return "The code comes from your editor.\n";
+      Json::Value run = answer_fields(m);
+      run["type"] = "run";
+      new_code(run);
+      return "";
+    }
     if (m["type"] == "step") {
       m_last_step = json_line(m);
       to_editor(m_last_step);
@@ -268,7 +287,7 @@ private:
     } else if (m["type"] == "rerun") {
       rerun(m);
     }
-    return true;
+    return "";
   }
 
   void new_code(const Json::Value &run) {
@@ -277,11 +296,11 @@ private:
     start(json_line(m_run));
   }
 
-  // The page chooses the input and the edits, never the code.
+  // The same code with another input and edits.
   void rerun(const Json::Value &m) {
     if (!m_run.isObject() || !is_current(m)) return;
+    if (m["input"].isString() && !m["input"].asString().empty()) m_run["input"] = m["input"];
     Json::Value run = m_run;
-    if (m["input"].isString() && !m["input"].asString().empty()) run["input"] = m["input"];
     run["edits"] = m["edits"].isArray() ? m["edits"] : Json::Value(Json::arrayValue);
     start(json_line(run));
   }
@@ -398,7 +417,7 @@ private:
   crix::UniqueFd m_listen;
   std::list<Client> m_clients;
   crix::Subprocess m_engine;
-  Json::Value m_run;   // the last `run` from the editor or the command line
+  Json::Value m_run;   // the last `run`, from the editor, the command line or the page, with the input of its last rerun
   unsigned m_run_number = 0;   // its number; reruns keep it, as their code is the same
   bool m_busy = false;
   std::string m_engine_in, m_editor_in, m_editor_out;

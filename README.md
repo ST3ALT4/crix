@@ -2,7 +2,7 @@
 
 **See how your LeetCode answer runs**, step by step.
 
-Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX combines a **live language-server program graph**, **DAP step-by-step debugging**, and a **learned render-plan model** to explain the run on an offline **web page**, opened from the command line, Neovim or VS Code, or to output **headless JSON/table** traces.
+Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX combines a **live language-server program graph**, **DAP step-by-step debugging**, and a **learned render-plan model** to explain the run on an offline **web page**, where you paste the code or which you open from the command line, Neovim or VS Code, or to output **headless JSON/table** traces.
 
 > For a guided map of the codebase and data flow, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -12,7 +12,7 @@ Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX comb
 
 | Mode | Command | Description |
 |------|---------|-------------|
-| **Browser** | `./build/crix <answer>` | Opens the step-by-step page. It is served on localhost only; `--serve` prints the address instead of opening it. |
+| **Browser** | `./build/crix` | Opens the page: paste an answer, give it an example input and press **Run**. `./build/crix <answer>` opens it with that file loaded and running. The page is served on localhost only; `--serve` prints the address instead of opening it. |
 | **Neovim** | `:Crix` | Sends the current buffer to that page and highlights the running line. See [Neovim](#neovim). |
 | **VS Code** | *CRIX: Run This Answer Step by Step* | Shows the page in a tab beside the code and highlights the running line. See [VS Code](#vs-code). |
 | **Headless** *(CLI / CI)* | `./build/crix --headless <answer>` | Traces the answer without the page. Outputs a summary table, summary JSON (`--format=json`), or full step-by-step trace (`--out=<path.json>`). |
@@ -20,6 +20,8 @@ Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX comb
 ---
 
 ## The Page
+
+Without an answer file the page starts with a code editor. Paste your answer; the language is guessed from the code and can be changed in the list. Type the example input as on LeetCode, `nums = [2,7,11,15], target = 9`, or leave it in a `// input: ...` comment in the code, and press **Run** (`Ctrl+Enter`). **Edit code** brings the editor back to change the code and run again. If the code does not compile, the error is shown and your code stays. Nothing is saved: copy your code before you close CRIX. When Neovim or VS Code is connected, the code stays there and the page has no editor.
 
 The page tells each step in a plain sentence, with the calculation and the line of code behind it. It stops at the steps that matter; "Every line" stops at each line. In a recursive tree answer, every node shows whether it is not visited, waiting, current or done, and the answer it gave. Neighbour lists that the code walks from node to node are drawn as a graph, with a button to see the table. A long condition lists each part with a tick or a cross. Neovim and VS Code show the sentence next to the line.
 
@@ -127,6 +129,7 @@ Environment: `CRIX_MODEL_DIR` (model directory), `CRIX_ADAPTER_MAX_MB` (default 
 An answer file is the code as you would submit it. Its input may stand in a comment line, `// input: ...` (`# input: ...` in Python); `--input` replaces it. A testcase JSON (`language`, `code`, `example`, optional `function_name`) works too.
 
 ```bash
+./build/crix                            # paste the code in the page
 ./build/crix examples/reverse_list.cpp
 ./build/crix examples/two_sum.c --input="nums = [3,2,4], target = 6"
 

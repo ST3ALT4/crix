@@ -33,7 +33,7 @@ flowchart LR
 ### 1. Entry Point & Reporting
 | File | Responsibility |
 |------|----------------|
-| `src/main.cpp` | `parse_args()` (`--input`, `--function`, `--headless`, `--format`, `--out`, `--max-steps`, `--adapter`, `--lsp-server`, `--model`), `run_headless()`; otherwise starts the server (`--serve`, or by default, which also opens the browser) or the engine (`--stdio`). Without a render-plan model every run is refused. |
+| `src/main.cpp` | `parse_args()` (`--input`, `--function`, `--headless`, `--format`, `--out`, `--max-steps`, `--adapter`, `--lsp-server`, `--model`), `run_headless()`; otherwise starts the server (`--serve`, or by default, which also opens the browser; without an answer the page sends the code) or the engine (`--stdio`). Without a render-plan model every run is refused. |
 | `include/server/`, `src/server/` | `engine.cpp`: `crix --stdio`, runs answers and turns each step's `VisualScene` into JSON. `server.cpp`: `crix --serve`, one poll loop for the page (HTTP), the editor (stdin/stdout) and a child `crix --stdio`. Messages: [PROTOCOL.md](PROTOCOL.md). |
 | `ui/` | The web page (Svelte, TypeScript, SVG), built by Bun into one file, `ui/dist/index.html`. `story.ts` turns the steps into sentences and picks the key steps, with `expr.ts` working out the conditions and assignments; `edit.ts` says which values can be changed; `graph.ts` turns neighbour lists and 0/1 matrices into graphs when the code walks them; `linked.ts` places lists, trees and graphs; `layout.ts` places the cells; `link.ts` connects the page to the server, or to the VS Code tab it is in. |
 | `editors/nvim/` | The Neovim plugin (`:Crix`). |
@@ -152,6 +152,6 @@ python3 evaluate.py runs/CHOSEN/best.pt --baseline runs/v2_predictions.json
 
 ### How Changing a Value Works
 1. A click on a value sends `rerun` with the input and all edits: step of the whole trace, name, literal.
-2. `server.cpp` adds the code of the last `run` and gives it to the engine; a page can never send code. Every `run` has a number, and a `step` or `rerun` about an older one is refused (409).
+2. `server.cpp` adds the code of the last `run` and gives it to the engine. New code comes as a `run`: from the editor, or from the page's code box when no editor is connected. Every `run` has a number, and a `step` or `rerun` about an older one is refused (409).
 3. `runtime_analyze_dap()` writes the value just before that step's line runs, reads the frame again and records a `MidRunEdit` with what the program then holds.
 4. The new `result` lists the edits; the page returns to the step.

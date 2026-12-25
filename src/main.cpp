@@ -25,7 +25,8 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "Usage:\n"
      << "  " << p << " [options] [answer]\n\n"
      << "  answer                A LeetCode answer (.c, .cpp, .py, .rs, .go) or a testcase .json.\n"
-     << "                        Runs it and opens the step-by-step page in the browser.\n\n"
+     << "                        Runs it and opens the step-by-step page in the browser.\n"
+     << "                        Without one, the page opens empty: paste the code there.\n\n"
      << "Options:\n"
      << "  --input=<text>        Example input, as on LeetCode: \"nums = [2,7,11,15], target = 9\"\n"
      << "                        (default: the answer's \"// input: ...\" comment line)\n"
@@ -45,6 +46,7 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "  -V, --version         Print version and exit\n"
      << "  -h, --help            Show this help message and exit\n\n"
      << "Examples:\n"
+     << "  " << p << "\n"
      << "  " << p << " examples/two_sum.c\n"
      << "  " << p << " examples/two_sum.c --input=\"nums = [3,2,4], target = 6\"\n"
      << "  " << p << " --headless examples/max_depth.py\n"
@@ -146,18 +148,18 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     return EXIT_FAILURE;
   }
   if (opts.stdio) return -1;
-  if (argc == 1) usage(argv[0]);
-  if (opts.file.empty()) {
+  if (!opts.trace_json.empty()) opts.headless = true;
+  if (opts.file.empty() && (opts.headless || !opts.input.empty() || !opts.function.empty())) {
     std::cerr << "Error: no answer file. Run with --help for usage.\n";
     return EXIT_FAILURE;
   }
-  if (!opts.trace_json.empty()) opts.headless = true;
   if (opts.headless && opts.serve) {
     std::cerr << "Error: --headless, --format=json and --out do not go with --serve.\n";
     return EXIT_FAILURE;
   }
   opts.open = !opts.serve;
   opts.serve = !opts.headless;
+  if (opts.file.empty()) return -1;   // the code comes from the page
   std::string err;
   if (!load_answer(opts.file, opts.answer, err)) {
     std::cerr << "Error: " << err << "\n";

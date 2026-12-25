@@ -79,8 +79,16 @@ export interface Result {
   steps: Step[];
 }
 
+// Code to run, with its example input.
+export interface Answer {
+  language: string;
+  code: string;
+  input?: string;
+  function?: string;
+}
+
 export type Message =
-  | { type: "hello"; editor: boolean }
+  | { type: "hello"; editor: boolean; answer?: Answer } // answer: the last one CRIX ran
   | { type: "stage"; stage: string; run?: number }
   | { type: "error"; stage: string; message: string; run?: number }
   | { type: "step"; step: number }

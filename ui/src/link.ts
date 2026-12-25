@@ -25,7 +25,7 @@ export function connect(receive: (m: Message) => void, connected: (yes: boolean)
   events.onmessage = (e) => receive(JSON.parse(e.data));
   return {
     send: (m) => fetch("/message", { method: "POST", headers: { "X-Crix-Token": token }, body: JSON.stringify(m) })
-      .then(async (r) => (r.ok ? "" : (await r.text()).trim()), () => "CRIX did not take the message. The input may be too long."),
+      .then(async (r) => (r.ok ? "" : (await r.text()).trim()), () => "CRIX did not take the message. The code or the input may be too long."),
     close: () => events.close(),
   };
 }

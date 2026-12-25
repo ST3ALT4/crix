@@ -99,6 +99,24 @@ std::string in_answer_terms(std::string text, const std::string &path, int offse
   return text;
 }
 
+// The line numbers clang and rustc print beside the code: "   54 |     return best".
+std::string gutter_in_answer_terms(const std::string &text, int offset, int answer_lines) {
+  std::string out;
+  std::istringstream in(text);
+  for (std::string line; std::getline(in, line);) {
+    const size_t d = line.find_first_not_of(' ');
+    const size_t end = d == std::string::npos ? d : line.find_first_not_of("0123456789", d);
+    if (end != std::string::npos && end > d && end - d < 9 && line.compare(end, 2, " |") == 0) {
+      const int l = answer_line(std::atoi(line.c_str() + d), offset, answer_lines);
+      const std::string number = l > 0 ? std::to_string(l) : "";   // the harness's own lines get none
+      if (number.size() <= end) line.replace(0, end, std::string(end - number.size(), ' ') + number);
+    }
+    out += line + "\n";
+  }
+  if (!out.empty() && (text.empty() || text.back() != '\n')) out.pop_back();
+  return out;
+}
+
 // "Solution::climb(int)" -> "climb".
 std::string short_function(const std::string &name) {
   if (name.find("operator()") != std::string::npos) return "operator()";   // the page finds the lambda's name
@@ -530,7 +548,9 @@ private:
     const int offset = answer_line_offset(res.harness, answer.function_body);
     if (!res.success()) {
       const int lines = static_cast<int>(trimmed_lines(answer.function_body).size());
-      return fail(failure_stage(res.failure), in_answer_terms(res.error_message, res.source_path, offset, lines));
+      std::string message = in_answer_terms(res.error_message, res.source_path, offset, lines);
+      if (res.failure == TracePipelineResult::Failure::COMPILE) message = gutter_in_answer_terms(message, offset, lines);
+      return fail(failure_stage(res.failure), message);
     }
     Json::Value m = result_message(res, answer, offset);
     // Edits whose step was never reached are reported too.

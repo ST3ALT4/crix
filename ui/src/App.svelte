@@ -1,12 +1,15 @@
 <script lang="ts">
+  import CodeBox from "./CodeBox.svelte";
   import SceneView from "./SceneView.svelte";
+  import { draftOf, EXAMPLE, fieldInput, inputInComment, readableInput, runMessage, sameCode, type Draft } from "./draft";
   import { canEdit, elementName, literal, withEdit, withoutEdit } from "./edit";
   import { walks, withGraphs } from "./graph";
   import { extentOf, type Extent } from "./layout";
   import { connect, type Link } from "./link";
   import { groupOf, groups as groupsOf, LINKED } from "./linked";
+  import { guessLanguage, LANGUAGES } from "./language";
   import { clampStep, stepDuration } from "./playback";
-  import { STAGES, type Edit, type Message, type Result, type Scene, type Value } from "./protocol";
+  import { STAGES, type Answer, type Edit, type Message, type Result, type Scene, type Value } from "./protocol";
   import { stops as stopsOf, tell as tellStory, withMembers } from "./story";
 
 
@@ -31,6 +34,17 @@
   let inputTyped = $state<string | null>(null);
   let returnTo = -1; // the step to show when the changed run is back
   let codeBox = $state<HTMLElement>();
+  // Without an editor the code is written here. What CRIX sends fills the
+  // draft until the reader changes it; from then on it is theirs.
+  let composing = $state(false);
+  let draft = $state.raw<Draft>({ language: "python", code: "", input: "" });
+  let mine = false;
+  let sent: Draft | undefined; // the draft that was run last
+  let known: "" | "crix" | "reader" = ""; // who chose the language; "" = guessed
+  let given: Answer | undefined; // with the function CRIX was started with
+  let greeted = false;
+  let problem = $state(""); // why the draft was not run
+  let writer = $state<{ focus: () => void }>();
   let pastBox = $state<HTMLElement>();
 
   const steps = $derived(result?.steps ?? []);
@@ -82,8 +96,15 @@
     if (m.type === "stage" || m.type === "error" || m.type === "result") current = m.run;
     if (m.type === "hello") {
       editor = m.editor;
-      showCode = !m.editor;
-      status = m.editor ? "Waiting for the editor…" : "Starting…";
+      if (!m.editor && m.answer) {
+        if (!given) given = m.answer;
+        take(m.answer);
+      }
+      if (greeted) return; // the connection is back: the reader stays where they are
+      greeted = true;
+      showCode = composing = !m.editor;
+      status = m.editor ? "Waiting for the editor…" : m.answer ? "Starting…" : "";
+      if (composing && !m.answer) compose();
     } else if (m.type === "stage") {
       running = true;
       playing = false;
@@ -99,6 +120,13 @@
     } else if (m.type === "move") {
       go(pos + m.by);
     } else if (m.type === "result") {
+      // The same result again, after the connection was lost: keep the place and what is being typed.
+      if (received && !running && m.run === received.run && m.input === received.input && JSON.stringify(m.edits) === JSON.stringify(received.edits)) return;
+      if (!editor) {
+        take(m);
+        // Not while the reader is already writing the next one.
+        if ((!mine || draft === sent) && sameCode(draft, m) && m.steps.length && (running || !received)) composeOff();
+      }
       running = false;
       error = "";
       received = m;
@@ -130,6 +158,51 @@
       if (!outdated) await post({ type: "step", run: received?.run, step: at, line: now?.line ?? 0, text: now?.text ?? "" });
     }
     telling = false;
+  }
+
+  // ── Writing code ──
+  function take(a: Answer) {
+    if (mine) return;
+    draft = draftOf(a);
+    known = "crix";
+  }
+  function write(change: Partial<Draft>) {
+    problem = "";
+    mine = true;
+    draft = { ...draft, ...change };
+  }
+  function writeCode(code: string, replaced: boolean) {
+    if (known === "crix" && replaced) known = ""; // other code
+    write({ code, language: (!known && guessLanguage(code)) || draft.language });
+  }
+  function compose() {
+    playing = false;
+    editing = null;
+    inputTyped = null;
+    composing = true;
+    requestAnimationFrame(() => writer?.focus());
+  }
+  function composeOff() {
+    composing = false;
+    problem = "";
+    (document.activeElement as HTMLElement | null)?.blur(); // the keys are the steps' again
+  }
+  async function runDraft() {
+    const run = runMessage(draft, given);
+    problem = "problem" in run ? run.problem : "";
+    if (!("message" in run)) return;
+    sent = draft;
+    returnTo = -1;
+    error = "";
+    running = true;
+    status = "Starting…";
+    problem = await post(run.message) ?? "";
+    if (problem) running = false;
+  }
+  function onRunKey(e: KeyboardEvent) {
+    if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return;
+    e.preventDefault();
+    runDraft();
   }
 
   // ── Changing values ──
@@ -170,8 +243,11 @@
   }
   function saveInput(e: SubmitEvent) {
     e.preventDefault();
-    if (inputTyped && !/^\s*\w+\s*=/.test(inputTyped)) error = "Write the input like this: nums = [2,7,11,15], target = 9";
-    else if (inputTyped?.trim()) rerun(inputTyped.trim(), [], 0); // other input, other steps: the changes do not carry over
+    if (inputTyped && !readableInput(inputTyped)) error = `Write the input like this: ${EXAMPLE}`;
+    else if (inputTyped?.trim()) {
+      if (received && sameCode(draft, received)) draft = { ...draft, input: fieldInput(draft.code, inputTyped.trim()) };
+      rerun(inputTyped.trim(), [], 0); // other input, other steps: the changes do not carry over
+    }
   }
   const focus = (el: HTMLInputElement) => { el.focus(); el.select(); };
 
@@ -222,6 +298,7 @@
   });
 
   function onkeydown(e: KeyboardEvent) {
+    if (composing) return onRunKey(e);
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === "SELECT") return;
     if (e.key === " " && (e.target as HTMLElement).closest("button, [role=button]")) return; // it presses that
     if ((e.target as HTMLElement).matches("input:not([type=range])")) {
@@ -260,7 +337,10 @@
       {#if !connected}Not connected to CRIX{:else if running}{status}{:else if !result && !error}{status}{/if}
     </span>
     {#if running}<button onclick={() => post({ type: "cancel" })}>Stop</button>{/if}
-    {#if result}
+    {#if composing && steps.length}
+      <button onclick={composeOff}>Back to the steps</button>
+    {:else if result && !composing}
+      {#if !editor}<button onclick={compose}>Edit code</button>{/if}
       <div class="choice" role="group" aria-label="Steps to show">
         <button aria-pressed={!everyLine} onclick={() => setEveryLine(false)} title="Only the steps that matter (E)">Key steps</button>
         <button aria-pressed={everyLine} onclick={() => setEveryLine(true)} title="Every line that runs (E)">Every line</button>
@@ -278,15 +358,38 @@
     </form>
   {/if}
   {#if error}<pre class="error" role="alert">{error}</pre>{/if}
-  {#if outdated && !running}<p class="outdated">Below is the run before your last change to the code. It cannot be edited.</p>{/if}
+  {#if outdated && !running && !composing}<p class="outdated">Below is the run before your last change to the code. It cannot be edited.</p>{/if}
 
-  {#if step}
+  {#if !editor}
+    <form class="compose" hidden={!composing} onsubmit={(e) => { e.preventDefault(); runDraft(); }}>
+      <div class="write"><CodeBox bind:this={writer} code={draft.code} language={draft.language} onchange={writeCode} onrun={runDraft} /></div>
+      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+      <div class="run">
+        <label>Language
+          <select value={draft.language} onchange={(e) => { known = "reader"; write({ language: e.currentTarget.value }); }}>
+            {#each Object.entries(LANGUAGES) as [id, name]}<option value={id}>{name}</option>{/each}
+          </select>
+        </label>
+        <label class="example">Example input
+          <textarea rows="2" value={draft.input} oninput={(e) => write({ input: e.currentTarget.value })}
+                    placeholder={inputInComment(draft.code) ? `From the comment: ${inputInComment(draft.code)}` : EXAMPLE} autocomplete="off" spellcheck="false"></textarea>
+        </label>
+        <button class="play" title="Ctrl+Enter">Run</button>
+      </div>
+      <p class="keys" id="code-keys">Ctrl+Enter runs it. To leave the code with the keyboard, press Escape, then Tab.</p>
+    </form>
+  {/if}
+
+  {#if step && !composing}
     <main class={{ stale: running || !!error }}>
       {#if showCode}
-        <div class="code" bind:this={codeBox}>
-          {#each codeLines as text, i}
-            <div class={{ now: now?.line === i + 1 }}><span>{i + 1}</span>{text}</div>
-          {/each}
+        <div class="source">
+          {#if !editor && received && !sameCode(draft, received)}<p class="unrun">The code box holds other code, which has not run yet.</p>{/if}
+          <div class="code" bind:this={codeBox}>
+            {#each codeLines as text, i}
+              <div class={{ now: now?.line === i + 1 }}><span>{i + 1}</span>{text}</div>
+            {/each}
+          </div>
         </div>
       {/if}
       <div class="stage">
@@ -403,7 +506,20 @@
   .empty { margin: auto; color: var(--dim); }
   main { flex: 1; min-height: 0; display: flex; }
   .stale { opacity: 0.45; }
-  .code { flex: 0 1 34%; overflow: auto; border-right: 1px solid var(--line); background: var(--panel); padding: 12px 0; white-space: pre; line-height: 1.6; }
+  .compose { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+  .compose[hidden] { display: none; }
+  .compose p { margin: 0; }
+  .write { flex: 1; min-height: 160px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .problem { color: var(--error); }
+  .run { display: flex; align-items: flex-end; gap: 12px; }
+  .run label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); }
+  .run select { font-size: 15px; color: var(--text); }
+  .example { flex: 1; min-width: 0; }
+  textarea { width: 100%; resize: vertical; font: 15px/1.4 var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; }
+  .keys { font-size: 13px; color: var(--dim); }
+  .source { flex: 0 1 34%; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); }
+  .unrun { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--dim); }
+  .code { flex: 1; min-height: 0; overflow: auto; padding: 12px 0; white-space: pre; line-height: 1.6; }
   .code div { padding-right: 12px; min-width: max-content; }
   .code span { display: inline-block; width: 44px; padding-right: 12px; text-align: right; color: var(--dim); user-select: none; }
   .code .now { background: var(--window); box-shadow: inset 3px 0 var(--accent); }
@@ -452,7 +568,9 @@
   @media (max-width: 760px) {
     header, footer { flex-wrap: wrap; }
     main { flex-direction: column; overflow: auto; }
-    .code { flex: none; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
+    .run { flex-wrap: wrap; }
+    .example { flex-basis: 100%; order: -1; }
+    .source { flex: none; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
     .stage { flex: none; overflow: visible; padding: 0 12px 16px; }
     .narration { font-size: 19px; }
     aside { flex: none; border-left: 0; border-top: 1px solid var(--line); }
