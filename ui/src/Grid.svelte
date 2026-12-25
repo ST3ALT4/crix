@@ -4,8 +4,8 @@
   import type { Scene, Step } from "./protocol";
 
   let { scene, steps, at, path = [], onedit }: { scene: Scene; steps: Step[]; at: number; path?: string[]; onedit?: (id: string, value: string) => (() => void) | null } = $props();
-  const cols = $derived(scene.cols ?? 0);
-  const rows = $derived(Array.from({ length: scene.rows ?? 0 }, (_, r) => scene.nodes?.slice(r * cols, (r + 1) * cols) ?? []));
+  const rows = $derived(scene.rows ?? []);
+  const cols = $derived(rows[0]?.length ?? 0);
   const changed = $derived(changedCells(steps, at, scene));
   // Cells whose calls are still under way; the last one is the current cell.
   const waiting = $derived(new Set(path.slice(0, -1)));
@@ -33,10 +33,11 @@
       {#each rows as row, r}
         <tr>
           <th class={{ on: rowLabel(scene, r) !== "" }} style:min-width="max(42px, calc({labelWidth}ch + 8px))">{rowLabel(scene, r) || r}</th>
-          {#each row as cell, c}
-            {@const edit = cell.label === "" ? null : onedit?.(cell.id, cell.label)}
-            <td class={["cell", { none: cell.label === "", waiting: waiting.has(cell.id), changed: changed.has(cell.id), on: r === scene.focusRow && c === scene.focusCol }]} title={cell.label}>
-              {#if edit}<button onclick={edit} title="{cell.label}, click to change">{shorten(cell.label, 8)}</button>{:else}{shorten(cell.label, 8)}{/if}
+          {#each row as value, c}
+            {@const id = `${r},${c}`}
+            {@const edit = value === "" ? null : onedit?.(id, value)}
+            <td class={["cell", { none: value === "", waiting: waiting.has(id), changed: changed.has(id), on: r === scene.focusRow && c === scene.focusCol }]} title={value}>
+              {#if edit}<button onclick={edit} title="{value}, click to change">{shorten(value, 8)}</button>{:else}{shorten(value, 8)}{/if}
             </td>
           {/each}
         </tr>

@@ -3,7 +3,7 @@ import type { Result, Scene, Step, Value } from "../src/protocol";
 import { stops, tell } from "../src/story";
 
 const step = (line: number, fn: string, vars: Record<string, string>, extra: Partial<Step> = {}): Step => ({
-  line, function: fn, scenes: [], watches: [], stack: [fn],
+  line, scenes: [], watches: [], stack: [fn],
   vars: Object.entries(vars).map(([name, value]): Value => ({ name, value, type: "int" })), ...extra,
 });
 const result = (language: string, code: string, fn: string, steps: Step[], answer?: string): Result =>

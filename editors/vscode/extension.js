@@ -123,7 +123,7 @@ async function run() {
   if (fresh) crix = start();
   vscode.commands.executeCommand("setContext", "crix.running", true);
   const current = crix;
-  toCrix({ type: "run", language: document.languageId, code: document.getText().replace(/\r\n/g, "\n") });
+  toCrix({ type: "run", language: document.languageId, code: document.getText().replace(/\r\n/g, "\n"), result: true });
   let page;
   try { page = await current.page; } catch { return; }
   if (crix !== current) return;

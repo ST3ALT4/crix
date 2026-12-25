@@ -1,7 +1,7 @@
 // Lists, trees, heaps and graphs: which nodes and links to draw at a step, and where.
 import type { Scene, Step } from "./protocol";
 import type { Moment } from "./story";
-import { PILL_H, shorten } from "./layout";
+import { PILL_H, shorten, tableCells } from "./layout";
 
 const NODE_H = 46;
 const CHAR_W = 10;
@@ -394,6 +394,6 @@ export function draw(steps: Step[], at: number, all: Map<string, string>, scenes
 // A grid write is reported for its whole row: the cells that really differ from the step before.
 export function changedCells(steps: Step[], at: number, scene: Scene): Set<string> {
   const before = steps[at - 1]?.scenes.find((s) => s.title === scene.title && s.layout === scene.layout);
-  const old = new Map(before?.nodes?.map((n) => [n.id, n.label]));
-  return new Set((scene.nodes ?? []).filter((n) => old.has(n.id) && old.get(n.id) !== n.label).map((n) => n.id));
+  const old = new Map(before && tableCells(before).map((n) => [n.id, n.label]));
+  return new Set(tableCells(scene).filter((n) => old.has(n.id) && old.get(n.id) !== n.label).map((n) => n.id));
 }

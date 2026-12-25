@@ -66,7 +66,8 @@ int run_server_tests() {
     res.plans = {p};
     const Json::Value scene = result_message(res, a, 0)["steps"][0]["scenes"][0];
     CHECK(scene["focusRow"].asInt() == 1 && scene["focusCol"].asInt() == 2 && scene["focusNames"][0] == "r");
-    CHECK(scene["nodes"][1]["label"] == "')'");
+    CHECK(scene["rows"].size() == 2 && scene["rows"][0].size() == 3 && scene["rows"][0][1] == "')'");
+    CHECK(!scene.isMember("cells") && !scene.isMember("nodes") && !scene.isMember("edges"));
   }
   {   // what a call gave back and the answer reach the page; a dict keeps its keys
     HarnessSpec a;

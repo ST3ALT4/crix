@@ -21,12 +21,11 @@ export interface Scene {
   window?: [number, number];
   focus?: number;
   compare?: [number, number];
-  cells: Cell[];
+  cells?: Cell[]; // not of tables and linked structures
   total?: number; // when only the first values were read
   pointers: Pointer[];
   null?: boolean; // linked structures: the variable points nowhere
-  rows?: number;
-  cols?: number;
+  rows?: string[][]; // of a table, all of one length: "" = no such cell
   focusRow?: number;
   focusCol?: number;
   focusNames?: [string, string];
@@ -47,7 +46,6 @@ export interface Value {
 
 export interface Step {
   line: number; // in the answer, from 1; 0 = outside it
-  function: string;
   stdout?: string;
   returned?: string; // by the call that ended just before this step
   scenes: Scene[];

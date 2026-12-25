@@ -111,9 +111,8 @@ export function codeReader(code: string, language: string) {
 
 // The values of a list, or the rows of a table, as they are drawn.
 export function itemsOf(s: Scene): string[] {
-  if (s.layout !== "GRID") return s.cells.map((c) => c.value);
-  const cols = s.cols ?? 0;
-  return Array.from({ length: s.rows ?? 0 }, (_, r) => `[${(s.nodes ?? []).slice(r * cols, (r + 1) * cols).map((n) => n.label).filter(Boolean).join(", ")}]`);
+  if (s.layout !== "GRID") return (s.cells ?? []).map((c) => c.value);
+  return (s.rows ?? []).map((row) => `[${row.filter(Boolean).join(", ")}]`);
 }
 
 // "[1, 3], [1, 5], …": as many whole items as fit.

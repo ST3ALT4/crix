@@ -64,8 +64,8 @@ export function unedited(step: Step, edits: Edit[]): Step {
       const index = m[2].slice(1, -1).replace("][", ",");
       scenes = scenes.map((s) => (s.title !== m[1] ? s : {
         ...s,
-        cells: s.layout === "GRID" ? s.cells : s.cells.map((c, k) => (String(k) === index ? { ...c, value: e.before! } : c)),
-        nodes: s.layout === "GRID" ? s.nodes?.map((n) => (n.id === index ? { ...n, label: e.before! } : n)) : s.nodes,
+        cells: s.cells?.map((c, k) => (String(k) === index ? { ...c, value: e.before! } : c)),
+        rows: s.rows?.map((row, r) => row.map((v, c) => (`${r},${c}` === index ? e.before! : v))),
       }));
     }
   }

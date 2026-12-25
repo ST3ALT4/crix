@@ -19,27 +19,27 @@
   };
   const scene = $derived.by((): Scene => {
     const s = scenes[0];
-    return { ...s, cells: markCells(s, steps[at - 1]?.scenes.find((o) => o.title === s.title && o.layout === s.layout)) };
+    return { ...s, cells: s.cells && markCells(s, steps[at - 1]?.scenes.find((o) => o.title === s.title && o.layout === s.layout)) };
   });
   const path = $derived((story[at]?.calls ?? []).flatMap((c) => (c.cell ? [c.cell] : [])));
   const kind = $derived(scene.layout === "ARRAY" && /str|char/i.test(scene.type) && !/vec|list/i.test(scene.type) ? "text"
-    : scene.layout === "MAP_SET" && scene.cells.length > 0 && !scene.cells.some((c) => splitEntry(c.value)) ? "set of values" : KINDS[scene.layout]);
+    : scene.layout === "MAP_SET" && scene.cells?.length && !scene.cells.some((c) => splitEntry(c.value)) ? "set of values" : KINDS[scene.layout]);
 </script>
 
 <section>
   <h2>{scenes.map((s) => s.title).join(", ")} <span>{kind ?? ""}</span>
     {#if asTable !== null}<button onclick={() => ontable(!asTable)}>{asTable ? "Show as graph" : "Show as table"}</button>{/if}
   </h2>
-  {#if scene.total}<p class="note">Only the first {scene.cells.length || scene.rows} of {scene.total} values are shown.</p>{/if}
+  {#if scene.total}<p class="note">Only the first {(scene.rows ?? scene.cells ?? scene.nodes ?? []).length} of {scene.total} {scene.rows ? "rows" : "values"} are shown.</p>{/if}
   {#if CELL_LAYOUTS.includes(scene.layout)}
-    {#if scene.cells.length}<Cells {scene} {extent} onedit={(i, value) => onedit(scene, i, value)} />
+    {#if scene.cells?.length}<Cells {scene} {extent} onedit={(i, value) => onedit(scene, i, value)} />
     {:else}<p class="note">{scene.type.includes("*") ? "allocated memory, length not known" : "empty"}</p>{/if}
   {:else if scene.layout === "GRAPH" && !scene.nodes?.length}
     <p class="note">empty</p>
   {:else if LINKED.includes(scene.layout)}
     <Linked {scenes} {steps} {at} {groups} {story} />
   {:else if scene.layout === "GRID"}
-    {#if scene.rows}<Grid {scene} {steps} {at} {path} onedit={(id, value) => onedit(scene, id, value)} />{:else}<p class="note">empty</p>{/if}
+    {#if scene.rows?.length}<Grid {scene} {steps} {at} {path} onedit={(id, value) => onedit(scene, id, value)} />{:else}<p class="note">empty</p>{/if}
   {:else if scene.layout === "RECURSION"}
     <ol>
       {#each scene.cells as c}<li><strong>{c.label}</strong> {c.value}</li>{/each}

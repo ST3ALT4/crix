@@ -4,7 +4,7 @@
 import { assigned, condition, type Check, isTrue, parameters, parseValue, returned, show, wentIn, workOut, type Value } from "./expr";
 import { codeReader, itemsOf, listed, type Callback } from "./callbacks";
 import { editsAt, unedited } from "./edit";
-import { rowMarkers, splitEntry } from "./layout";
+import { rowMarkers, splitEntry, tableCells } from "./layout";
 import type { Cell, Result, Scene, Step, Value as Variable } from "./protocol";
 
 export interface Moment {
@@ -231,9 +231,9 @@ export function tell(result: Result): Moment[] {
   for (const s of steps) for (const scene of s.scenes) if (scene.focusNames?.length === 2) for (const n of scene.focusNames) rowsBy.delete(n);
   function rowText(step: Step, name: string, value: string, starts: boolean): string | null {
     const scene = step.scenes.find((s) => s.layout === "GRID" && s.title === rowsBy.get(name));
-    if (!scene?.rows || scene.total || !/^-?\d+$/.test(value)) return null;
+    if (!scene?.rows?.length || scene.total || !/^-?\d+$/.test(value)) return null;
     const row = Number(value);
-    if (row >= scene.rows) return `${name} ${starts ? "starts" : "is now"} past the last row of ${scene.title}`;
+    if (row >= scene.rows.length) return `${name} ${starts ? "starts" : "is now"} past the last row of ${scene.title}`;
     if (row < 0) return language === "python" ? null : `${name} ${starts ? "starts" : "is now"} before the first row of ${scene.title}`;
     return `${name} ${starts ? "starts at" : "moves to"} row ${row} (${short(itemsOf(scene)[row].slice(1, -1), 24)})`;
   }
@@ -279,11 +279,11 @@ export function tell(result: Result): Moment[] {
   }
 
   function cellChanges(now: Scene, before: Scene, line: string, prior: Step): { text: string; why: string }[] {
-    const a = before.cells.map((c) => c.value), b = now.cells.map((c) => c.value);
+    const a = itemsOf(before), b = itemsOf(now);
     const name = now.title;
     if (now.layout === "MAP_SET") {
-      const was = new Map(before.cells.map((c) => { const e = entry(c); return [e.key, e.value]; }));
-      const is = new Map(now.cells.map((c) => { const e = entry(c); return [e.key, e.value]; }));
+      const was = new Map(before.cells!.map((c) => { const e = entry(c); return [e.key, e.value]; }));
+      const is = new Map(now.cells!.map((c) => { const e = entry(c); return [e.key, e.value]; }));
       const out: string[] = [];
       for (const [k, v] of is)
         if (!was.has(k)) out.push(v ? `Store ${k} → ${v} in ${name}.` : `Add ${k} to ${name}.`);
@@ -326,18 +326,16 @@ export function tell(result: Result): Moment[] {
   }
 
   function gridChanges(now: Scene, before: Scene, line: string, prior: Step): { text: string; why: string }[] {
-    if ((now.rows ?? 0) > (before.rows ?? 0)) {
-      const row = (now.nodes ?? []).slice(-(now.cols ?? 0)).map((n) => n.label).filter(Boolean);
-      return [{ text: `Add the row ${row.join(", ") || "(empty)"} to ${now.title}.`, why: "" }];
-    }
-    if ((now.rows ?? 0) < (before.rows ?? 0)) {
-      const rows = (s: Scene) => Array.from({ length: s.rows ?? 0 }, (_, r) => (s.nodes ?? []).filter((n) => n.id.startsWith(`${r},`)).map((n) => n.label).filter(Boolean).join(", "));
-      const a = rows(before), gone = extra(a, rows(now), /left\(|front\(|pop\(\s*0/.test(line));
-      const left = now.rows ? "" : ` ${now.title} is empty now.`;
+    const texts = (s: Scene) => (s.rows ?? []).map((row) => row.filter(Boolean).join(", "));
+    const a = texts(before), b = texts(now);
+    if (b.length > a.length) return [{ text: `Add the row ${b.at(-1) || "(empty)"} to ${now.title}.`, why: "" }];
+    if (b.length < a.length) {
+      const gone = extra(a, b, /left\(|front\(|pop\(\s*0/.test(line));
+      const left = b.length ? "" : ` ${now.title} is empty now.`;
       return [{ text: (gone < 0 ? `${now.title} gets shorter.` : `Take the row ${a[gone] || "(empty)"} out of ${now.title}.`) + left, why: "" }];
     }
-    const old = new Map((before.nodes ?? []).map((n) => [n.id, n.label]));
-    const diff = (now.nodes ?? []).filter((n) => old.has(n.id) && old.get(n.id) !== n.label);
+    const old = new Map(tableCells(before).map((n) => [n.id, n.label]));
+    const diff = tableCells(now).filter((n) => old.has(n.id) && old.get(n.id) !== n.label);
     if (diff.length > 2) return [{ text: `${now.title} changes in ${diff.length} places.`, why: "" }];
     return diff.map((n) => {
       const [r, c] = n.id.split(",");
@@ -397,8 +395,8 @@ export function tell(result: Result): Moment[] {
       if (!before) {
         const isNew = fresh || !prior.vars.some((v) => v.name === now.title);
         if (!isNew) continue;
-        const size = now.layout === "GRID" ? now.rows ?? 0 : now.cells.length;
-        if (size && now.layout === "GRID" && now.cols) { texts.push(`${now.title} is a table with ${now.rows} rows and ${now.cols} columns.`); key = true; }
+        const size = now.rows?.length ?? now.cells?.length ?? 0;
+        if (size && now.rows?.[0].length) { texts.push(`${now.title} is a table with ${size} rows and ${now.rows[0].length} columns.`); key = true; }
         else texts.push(size && !/\*/.test(now.type) ? `${now.title} starts with ${size === 1 ? "one value" : `${size} values`}.` : `${now.title} starts empty.`);
         continue;
       }
@@ -456,7 +454,7 @@ export function tell(result: Result): Moment[] {
       }
       const array = step.scenes.find((s) => s.pointers.some((p) => p.label === v.name));
       const spot = array?.pointers.find((p) => p.label === v.name)?.at;
-      if (array && spot !== undefined && array.cells[spot]) {
+      if (array && spot !== undefined && array.cells?.[spot]) {
         moved.push(`${v.name} ${was === undefined ? "starts at" : "moves to"} position ${spot} (value ${short(array.cells[spot].value, 16)})`);
         why ||= because(assigned(line, v.name, language), prior, v.value);
         key = true;

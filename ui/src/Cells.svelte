@@ -9,11 +9,11 @@
 </script>
 
 <div bind:clientWidth={width}>
-  <svg width={at.width} height={at.height} role="img" aria-label="{scene.title}, {scene.cells.length} cells">
+  <svg width={at.width} height={at.height} role="img" aria-label="{scene.title}, {at.cells.length} cells">
     {#each at.windows as w}
       <rect class="window" x={w.x} y={w.y} width={w.w} height={w.h} rx="8" />
     {/each}
-    {#each scene.cells as cell, i (i)}
+    {#each scene.cells ?? [] as cell, i (i)}
       {@const edit = onedit?.(i, cell.value)}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <g role={edit ? "button" : undefined} tabindex={edit ? 0 : undefined} onclick={edit}

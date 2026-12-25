@@ -221,7 +221,7 @@ int test_cpp_run() {
     for (const Json::Value &scene : s["scenes"]) {
       drawn.insert(scene["title"].asString());
       for (const Json::Value &m : scene["rowMarkers"]) {
-        CHECK(scene["title"] == "logs" && m["at"].asInt() >= 0 && m["at"].asInt() < scene["rows"].asInt());
+        CHECK(scene["title"] == "logs" && m["at"].asInt() >= 0 && m["at"].asUInt() < scene["rows"].size());
         rows.insert(m["label"].asString());
       }
       if (scene["title"] == "q" && scene["cells"].size() == 2) pairs |= scene["cells"][0]["value"] == "(10, 0)" && scene["cells"][1]["value"] == "(11, 1)";
@@ -345,15 +345,21 @@ int test_server() {
   CHECK(c.next(END, 20)["stage"] == "cancelled");
   c.send(forever);
   CHECK(c.next({"stage"}, 20)["stage"] == "harness");
-  c.send(run_of("c", "int f(int n) {\n    int a = n * 2;\n    return a;\n}", "n = 4"));
+  // An editor gets the result only if it asks for it.
+  Json::Value twice = run_of("c", "int f(int n) {\n    int a = n * 2;\n    return a;\n}", "n = 3");
+  c.send(twice);
+  CHECK(Http::read_until(page.get(), "\"answer\":\"6\"", 20).find("\"answer\":\"6\"") != std::string::npos);
+  twice["input"] = "n = 4";
+  twice["result"] = true;
+  c.send(twice);
   Json::Value r = c.next(END);
   if (r["type"] != "result" || r["answer"] != "8") return fails(r);
   CHECK(Http::read_until(page.get(), "\"answer\":\"8\"", 20).find("\"answer\":\"8\"") != std::string::npos);
   // A page that still shows older code can neither run nor move anything.
   const std::string number = r["run"].asString();
-  CHECK(r["run"].asInt() == 3);
-  CHECK(is(post("{\"type\":\"rerun\",\"run\":2,\"input\":\"n = 9\"}", token), "409"));
-  CHECK(is(post("{\"type\":\"step\",\"run\":2,\"step\":1,\"line\":1}", token), "409"));
+  CHECK(r["run"].asInt() == 4);
+  CHECK(is(post("{\"type\":\"rerun\",\"run\":3,\"input\":\"n = 9\"}", token), "409"));
+  CHECK(is(post("{\"type\":\"step\",\"run\":3,\"step\":1,\"line\":1}", token), "409"));
   CHECK(is(post("{\"type\":\"rerun\",\"run\":" + number + ",\"input\":\"n = -5\",\"code\":\"int f(int n) { return 666; }\"}", token), "200"));
   r = c.next(END);
   if (r["answer"] != "-10" || r["run"].asString() != number) return fails(r);   // the page cannot send code

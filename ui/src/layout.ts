@@ -33,6 +33,9 @@ export const shorten = (s: string, max = 16) => (s.length > max ? s.slice(0, max
 
 // Pills above one cell, at most; all of these are taken over the whole
 // run, so that nothing jumps from step to step.
+// The values of a table with their places, "row,column".
+export const tableCells = (s: Scene) => (s.rows ?? []).flatMap((row, r) => row.map((label, c) => ({ id: `${r},${c}`, label })));
+
 export interface Extent {
   chars: number;
   pills: number;
@@ -42,8 +45,8 @@ export interface Extent {
 export function extentOf(scenes: Scene[]): Extent {
   const e = { chars: 2, pills: 0, count: 0 };
   for (const s of scenes) {
-    e.count = Math.max(e.count, s.cells.length);
-    for (const c of s.cells) e.chars = Math.max(e.chars, shorten(c.value).length);
+    e.count = Math.max(e.count, s.cells?.length ?? 0);
+    for (const c of s.cells ?? []) e.chars = Math.max(e.chars, shorten(c.value).length);
     const at = new Map<number, number>();
     for (const p of s.pointers) {
       const n = (at.get(p.at) ?? 0) + 1;
@@ -80,13 +83,14 @@ export const rowMarkers = (s: Scene) =>
 // The trace compares cells by position. In a lookup table or a queue an entry
 // moves when another comes or goes: there, compare by key or by value.
 export function markCells(scene: Scene, before: Scene | undefined): Cell[] {
-  if (scene.layout !== "MAP_SET" && scene.layout !== "QUEUE") return scene.cells;
+  const cells = scene.cells ?? [];
+  if (scene.layout !== "MAP_SET" && scene.layout !== "QUEUE") return cells;
   const old = new Map<string, string[]>();
   for (const { value } of before?.cells ?? []) {
     const [key, entry] = scene.layout === "MAP_SET" ? [splitEntry(value)?.key ?? value, splitEntry(value)?.value ?? value] : [value, value];
     old.set(key, [...(old.get(key) ?? []), entry]);
   }
-  return scene.cells.map(({ label, value, fields }) => {
+  return cells.map(({ label, value, fields }) => {
     const pair = scene.layout === "MAP_SET" ? splitEntry(value) : null;
     const was = old.get(pair?.key ?? value)?.shift();
     if (was === undefined) return { label, value, fields, changed: !!before };
@@ -101,9 +105,9 @@ export function layoutCells(scene: Scene, extent: Extent, width: number): CellsL
   const rowH = top + CELL_H + INDEX_H + ARC_H;
 
   // Centred by the most cells it ever has, so that adding one moves nothing.
-  const columns = Math.min(perRow, Math.max(extent.count, scene.cells.length));
+  const columns = Math.min(perRow, Math.max(extent.count, scene.cells?.length ?? 0));
   const left = Math.max(PAD, (width - columns * (w + GAP) + GAP) / 2);
-  const cells = scene.cells.map((_, i) => ({
+  const cells = (scene.cells ?? []).map((_, i) => ({
     x: left + (i % perRow) * (w + GAP),
     y: Math.floor(i / perRow) * rowH + top,
     w,

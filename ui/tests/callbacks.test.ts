@@ -7,13 +7,13 @@ import type { Result, Scene, Step } from "../src/protocol";
 import { tell } from "../src/story";
 
 const step = (line: number, stack: string[], vars: Record<string, string>, scenes: Scene[] = [], more: Partial<Step> = {}): Step => ({
-  line, function: stack[0], scenes, watches: [], stack, vars: Object.entries(vars).map(([name, value]) => ({ name, value, type: "int" })), ...more,
+  line, scenes, watches: [], stack, vars: Object.entries(vars).map(([name, value]) => ({ name, value, type: "int" })), ...more,
 });
 const list = (title: string, values: string[], more: Partial<Scene> = {}): Scene =>
   ({ title, type: "vector<int>", layout: "ARRAY", cells: values.map((value) => ({ label: "", value })), pointers: [], ...more });
 const grid = (title: string, rows: string[][], markers: Record<string, number> = {}, more: Partial<Scene> = {}): Scene => ({
-  title, type: "vector<vector<int>>", layout: "GRID", cells: [], pointers: [], rows: rows.length, cols: rows[0].length,
-  nodes: rows.flatMap((r, i) => r.map((label, c) => ({ id: `${i},${c}`, label }))), rowMarkers: Object.entries(markers).map(([label, at]) => ({ label, at })), ...more,
+  title, type: "vector<vector<int>>", layout: "GRID", pointers: [], rows,
+  rowMarkers: Object.entries(markers).map(([label, at]) => ({ label, at })), ...more,
 });
 const run = (language: string, code: string, steps: Step[]) => tell({ type: "result", function: "f", language, code, steps } as Result);
 const told = (language: string, code: string, steps: Step[]) => run(language, code, steps).map((m) => (m.key ? "* " : "") + m.text);

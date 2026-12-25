@@ -1,5 +1,6 @@
 // Neighbour lists ("graph[u] = the nodes u leads to") and 0/1 matrices, drawn as
 // a graph when the code walks through them from node to node.
+import { tableCells } from "./layout";
 import { parseValue, type Value } from "./expr";
 import type { Result, Scene, Step } from "./protocol";
 
@@ -64,7 +65,7 @@ function walkOf(code: string, title: string, queues: string[]): Walk | null {
 function neighbours(scene: Scene, walk: Walk): Map<string, string[]> | null {
   const out = new Map<string, string[]>();
   if (scene.layout === "MAP_SET") {
-    for (const c of scene.cells) {
+    for (const c of scene.cells ?? []) {
       const m = /^("(?:\\.|[^"])*"|'(?:\\.|[^'])*'|[^:]+): (.*)$/s.exec(c.value);
       const list = m ? parseValue(m[2]) : undefined;
       if (!m || !Array.isArray(list) || list.some((v) => typeof v !== "number" && typeof v !== "string")) return null;
@@ -73,15 +74,15 @@ function neighbours(scene: Scene, walk: Walk): Map<string, string[]> | null {
     return out;
   }
   if (scene.layout !== "GRID") return null;
-  const rows = scene.rows ?? 0;
+  const rows = scene.rows?.length ?? 0;
   for (let r = 0; r < rows; ++r) out.set(String(r), []);
-  for (const n of scene.nodes ?? []) {
+  for (const n of tableCells(scene)) {
     if (n.label === "") continue; // shorter row
     const [r, c] = n.id.split(",");
     const v = Number(n.label);
     if (!Number.isInteger(v) || v < 0 || v >= Math.max(rows, walk.matrix ? 2 : 0)) return null;
     if (walk.matrix) {
-      if (scene.cols !== rows) return null;
+      if (scene.rows![0].length !== rows) return null;
       if (v === 1 && r !== c) out.get(r)!.push(c);
     } else out.get(r)?.push(String(v));
   }

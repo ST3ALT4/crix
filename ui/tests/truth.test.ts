@@ -6,7 +6,7 @@ import type { Result, Scene, Step } from "../src/protocol";
 import { tell, withMembers } from "../src/story";
 
 const step = (line: number, vars: Record<string, string>, more: Partial<Step> = {}): Step => ({
-  line, function: "f", scenes: [], watches: [], stack: ["f"], vars: Object.entries(vars).map(([name, value]) => ({ name, value })), ...more,
+  line, scenes: [], watches: [], stack: ["f"], vars: Object.entries(vars).map(([name, value]) => ({ name, value })), ...more,
 });
 const run = (language: string, code: string, steps: Step[], more: Partial<Result> = {}) =>
   tell({ type: "result", function: "f", language, code, steps, ...more });
@@ -93,7 +93,7 @@ describe("changes", () => {
     expect(change("q[0] += 1; q[1] -= 1", "ARRAY", ["3", "4"], ["4", "3"])).not.toContain("Swap");
   });
   test("a row that leaves a table", () => {
-    const grid = (rows: string[][]): Scene => ({ ...scene("GRID", []), rows: rows.length, cols: 2, nodes: rows.flatMap((r, i) => r.map((label, c) => ({ id: `${i},${c}`, label }))) });
+    const grid = (rows: string[][]): Scene => ({ ...scene("GRID", []), rows });
     const story = run("python", "def f(q):\n    a, b = q.pop()\n    return\n", [step(2, {}, { scenes: [grid([["x", "1"], ["y", "2"]])] }), step(3, {}, { scenes: [grid([["x", "1"]])] })]);
     expect(story[1]).toMatchObject({ text: "Take the row y, 2 out of q.", key: true });
   });

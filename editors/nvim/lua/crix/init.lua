@@ -70,7 +70,6 @@ local function on_stdout(_, data)
   data[1] = partial .. data[1]
   partial = table.remove(data)
   for _, line in ipairs(data) do
-    -- A result is large and only for the page.
     local ok, m = pcall(vim.json.decode, line)
     if ok and handlers[m.type] then handlers[m.type](m) end
   end

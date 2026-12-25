@@ -5,7 +5,7 @@ import type { Moment } from "../src/story";
 
 type Link = [string, string, string];
 const step = (layout: string, ids: string[], edges: Link[], more: Partial<Scene> = {}): Step => ({
-  line: 1, function: "f", watches: [], vars: [], stack: ["f"],
+  line: 1, watches: [], vars: [], stack: ["f"],
   scenes: [{
     title: "head", type: "", layout, cells: [], pointers: [],
     nodes: ids.map((id) => ({ id, label: id.slice(2) })),
@@ -107,7 +107,7 @@ test("nodes never overlap; cycles end", () => {
 });
 
 test("only the grid cells that differ are changed", () => {
-  const grid = (v: string) => step("GRID", [], [], { nodes: [{ id: "0,0", label: "1", changed: true }, { id: "0,1", label: v, changed: true }] });
+  const grid = (v: string) => step("GRID", [], [], { rows: [["1", v]] });
   const steps = [grid("1"), grid("2")];
   expect([...changedCells(steps, 1, steps[1].scenes[0])]).toEqual(["0,1"]);
   expect(changedCells(steps, 0, steps[0].scenes[0]).size).toBe(0);

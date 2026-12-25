@@ -198,8 +198,6 @@ Json::Value scene_json(const VisualScene &s, const std::string &code, std::map<s
     j["compare"].append(Json::Int64(g.compare_b));
   }
   if (g.grid_rows > 0) {
-    j["rows"] = g.grid_rows;
-    j["cols"] = g.grid_cols;
     // Which markers are its row and column shows in the code: there may be more of them.
     for (const auto &[row, r] : g.grid_markers)
       for (const auto &[col, c] : g.grid_markers) {
@@ -229,8 +227,18 @@ Json::Value scene_json(const VisualScene &s, const std::string &code, std::map<s
     j["null"] = true;
   for (const auto &[name, value] : step.variables)
     if (name == s.title && value.total > value.elements.size()) j["total"] = Json::UInt64(value.total);
-  j["cells"] = Json::arrayValue;
+  const bool grid = g.layout == Layout::GRID;
+  if (grid) {   // its values row by row, all rows of one length: "" where one has no cell
+    j["rows"] = Json::arrayValue;
+    for (int r = 0; r < g.grid_rows; ++r) {
+      Json::Value row = Json::arrayValue;
+      for (int c = 0; c < g.grid_cols; ++c) row.append(readable(g.nodes[static_cast<size_t>(r * g.grid_cols + c)].label));
+      j["rows"].append(row);
+    }
+  }
+  if (!grid && !is_linked(g.layout)) j["cells"] = Json::arrayValue;   // those have rows or nodes instead
   for (const VisualNode &n : s.nodes) {
+    if (!j.isMember("cells")) break;
     Json::Value c;
     c["label"] = readable(n.label);
     c["value"] = readable(n.value);
@@ -252,7 +260,7 @@ Json::Value scene_json(const VisualScene &s, const std::string &code, std::map<s
     j["pointers"].append(q);
   }
   // Linked structures: nodes and edges as they are; the page lays them out.
-  if (is_linked(g.layout) || g.layout == Layout::HEAP || g.layout == Layout::GRID) {
+  if (is_linked(g.layout) || g.layout == Layout::HEAP) {
     j["nodes"] = Json::arrayValue;
     for (const StructureNode &n : g.nodes) {
       if (j.isMember("null") && n.id == s.title) continue;
@@ -261,8 +269,7 @@ Json::Value scene_json(const VisualScene &s, const std::string &code, std::map<s
       m["label"] = readable(n.label);
       if (n.is_mutated) m["changed"] = true;
       if (n.marker_only) m["loose"] = true;
-      if (g.layout != Layout::GRID)
-        for (const auto &l : n.pointer_labels) m["pointers"].append(l);
+      for (const auto &l : n.pointer_labels) m["pointers"].append(l);
       j["nodes"].append(m);
     }
     j["edges"] = Json::arrayValue;
@@ -426,7 +433,6 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
     while (depth > 0 && facts::base_function_name(s.call_stack[depth - 1].name) != res.entry_function) --depth;
     Json::Value j;
     j["line"] = answer_line(s.line, line_offset, lines);
-    j["function"] = short_function(s.function_name);
     if (!s.return_value.empty()) j["returned"] = readable(s.return_value);
     if (!s.stdout_chunk.empty()) j["stdout"] = in_answer_terms(s.stdout_chunk, res.source_path, line_offset, lines);
     j["scenes"] = Json::arrayValue;   // the main structure first

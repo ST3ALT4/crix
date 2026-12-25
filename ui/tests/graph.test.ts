@@ -7,12 +7,11 @@ import { tell } from "../src/story";
 
 const grid = (title: string, rows: number[][]): Scene => {
   const cols = Math.max(...rows.map((r) => r.length));
-  return { title, type: "list", layout: "GRID", cells: [], pointers: [], rows: rows.length, cols,
-    nodes: rows.flatMap((r, i) => Array.from({ length: cols }, (_, c) => ({ id: `${i},${c}`, label: r[c] === undefined ? "" : String(r[c]) }))) };
+  return { title, type: "list", layout: "GRID", pointers: [], rows: rows.map((r) => Array.from({ length: cols }, (_, c) => String(r[c] ?? ""))) };
 };
 const queue = (title: string, values: string[]): Scene => ({ title, type: "deque", layout: "QUEUE", cells: values.map((value) => ({ label: "", value })), pointers: [] });
 const step = (line: number, vars: Record<string, string>, scenes: Scene[], stack = ["f"]): Step => ({
-  line, function: stack[0], scenes, watches: [], stack,
+  line, scenes, watches: [], stack,
   vars: Object.entries(vars).map(([name, value]): Value => ({ name, value })),
 });
 const result = (code: string, steps: Step[], language = "python"): Result => ({ type: "result", function: "f", language, code, steps });

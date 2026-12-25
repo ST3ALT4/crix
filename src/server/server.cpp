@@ -385,7 +385,8 @@ private:
       from = 0;
       if (line.find("\"type\":\"stage\"") == std::string::npos) m_busy = false;   // result or error ends the run
       to_pages(line);
-      to_editor(line);
+      // Large, and most editors leave it to the page.
+      if (line.find("\"type\":\"result\"") == std::string::npos || m_run["result"] == true) to_editor(line);
     }
   }
 

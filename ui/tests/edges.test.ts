@@ -10,7 +10,7 @@ import type { Edit, Result, Scene, Step } from "../src/protocol";
 import { stops, tell } from "../src/story";
 
 const step = (line: number, vars: Record<string, string>, more: Partial<Step> = {}): Step => ({
-  line, function: "f", scenes: [], watches: [], stack: ["f"], vars: Object.entries(vars).map(([name, value]) => ({ name, value })), ...more,
+  line, scenes: [], watches: [], stack: ["f"], vars: Object.entries(vars).map(([name, value]) => ({ name, value })), ...more,
 });
 const cells = (title: string, layout: string, values: string[], more: Partial<Scene> = {}): Scene =>
   ({ title, type: "list", layout, cells: values.map((value) => ({ label: "", value })), pointers: [], ...more });
@@ -127,7 +127,7 @@ describe("the story", () => {
     expect(change("MAP_SET", [], ["(1, 2)"])).toBe("Add (1, 2) to xs.");
   });
   test("of a grid's cells and new rows", () => {
-    const grid = (rows: string[][]): Scene => cells("g", "GRID", [], { rows: rows.length, cols: rows[0]?.length ?? 0, nodes: rows.flatMap((r, i) => r.map((label, c) => ({ id: `${i},${c}`, label }))) });
+    const grid = (rows: string[][]): Scene => cells("g", "GRID", [], { rows });
     const say = (a: string[][], b: string[][]) => texts(run(code, [step(2, { g: "?" }, { scenes: [grid(a)] }), step(3, { g: "?" }, { scenes: [grid(b)] })]))[1];
     expect(say([["0", "0"]], [["0", "5"]])).toBe("g[0][1] becomes 5 (it was 0).");
     expect(say([["0", "0", "0"]], [["1", "1", "1"]])).toBe("g changes in 3 places.");
@@ -186,11 +186,11 @@ describe("changing values", () => {
     expect(editsAt(run("", [], { first: 1, edits: [one, { ...one, applied: false }] }), 0)).toEqual([one]);
   });
   test("the step before a change to an element", () => {
-    const grid = cells("g", "GRID", [], { nodes: [{ id: "0,1", label: "9" }, { id: "1,0", label: "9" }] });
+    const grid = cells("g", "GRID", [], { rows: [["1", "9"], ["9", "1"]] });
     const at = step(2, { a: "9" }, { scenes: [cells("xs", "ARRAY", ["1", "9"]), grid] });
     const was = (name: string) => unedited(at, [{ step: 0, name, value: "9", applied: true, before: "0", after: "9" }]);
-    expect(was("xs[1]").scenes[0].cells.map((c) => c.value)).toEqual(["1", "0"]);
-    expect(was("g[1][0]").scenes[1].nodes!.map((n) => n.label)).toEqual(["9", "0"]);
+    expect(was("xs[1]").scenes[0].cells!.map((c) => c.value)).toEqual(["1", "0"]);
+    expect(was("g[1][0]").scenes[1].rows).toEqual([["1", "9"], ["0", "1"]]);
     expect(was("a").vars[0].value).toBe("0");
     for (const odd of ["xs[7]", "zz", "xs[i]", ""]) expect(was(odd)).toEqual(at);
   });
@@ -223,8 +223,8 @@ describe("drawing", () => {
       }
   });
   test("a grid that grows marks only what is new", () => {
-    const grid = (ids: string[]): Scene => cells("g", "GRID", [], { nodes: ids.map((id) => ({ id, label: "1" })) });
-    const steps = [step(1, {}, { scenes: [grid(["0,0"])] }), step(1, {}, { scenes: [grid(["0,0", "1,0"])] })];
+    const grid = (rows: string[][]): Scene => cells("g", "GRID", [], { rows });
+    const steps = [step(1, {}, { scenes: [grid([["1"]])] }), step(1, {}, { scenes: [grid([["1"], ["1"]])] })];
     expect(changedCells(steps, 1, steps[1].scenes[0]).has("0,0")).toBe(false);
   });
   test("graphs from empty and broken neighbour lists", () => {
