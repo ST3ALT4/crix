@@ -89,16 +89,12 @@ be primary. Omit a function to leave it unscored.
 - **Real programs** (`real_labels/`): hand-reviewed. Test set only, never used
   for training or model selection.
 - **Reviewed programs** (`reviewed_labels/`): 60 LeetCode test programs,
-  pre-filled by `autolabel.py`, corrected by Claude, then checked by a person
-  (at least the open questions) in the page `review.py` writes. Test set only.
+  pre-filled by `autolabel.py`, corrected by Claude and to be checked by a person
+  in the page `review.py` writes. Only the list of programs is here. Test set only.
 - **New corpora** (LeetCode): `autolabel.py`, deterministic rules from the
   program's SCIP index (the indexers behind the LSIF dumps) plus the trace.
   Labels it cannot settle are marked `uncertain`.
 
-The cases the guide left open (uneven grids, strings, windows, counts, sizes,
-records, move tables) were settled on 2026-12-22, after comparing the labeller
-with Claude Sonnet on 199 training programs (`sonnet_label.py`).
-
-`autolabel.py` was revised on 2026-12-22 after reading the 60 reviewed programs;
-the fixes were checked on training programs and `real_labels/`. So agreement of
-the labeller with either hand-checked set is not an independent measure of it.
+The labeller's rules were tuned on the first two sets, so its agreement with
+them is not an independent measure of it. `sonnet_label.py` labels programs with
+Claude Sonnet, to compare the labeller with.

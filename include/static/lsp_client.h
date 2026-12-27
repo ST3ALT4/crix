@@ -45,8 +45,6 @@ public:
   // shutdown + exit, then kills the process.
   void stop();
 
-  bool running() const { return child_.ok(); }
-
 private:
   bool read_message(Json::Value &msg, int timeout_ms);
   void handle(const Json::Value &msg);

@@ -95,7 +95,7 @@ int test_languages() {
     CHECK(language_from_path(path) == lang);
   CHECK(std::string(lsp_language_id(S::CPP)) == "cpp" && std::string(lsp_language_id(S::C)) == "c");
   CHECK(std::string(lsp_language_id(S::RUST)) == "rust" && std::string(lsp_language_id(S::UNKNOWN)) == "plaintext");
-  CHECK(std::string(default_lsp_server(S::GO)) == "gopls" && std::string(default_lsp_server(S::UNKNOWN)) == "clangd");
+  CHECK(std::string(default_lsp_server(S::GO)).empty() && std::string(default_lsp_server(S::UNKNOWN)) == "clangd");
   CHECK(default_dap_adapter(S::PYTHON) == "debugpy" && default_dap_adapter(S::UNKNOWN) == "lldb-dap");
   return 0;
 }
@@ -119,6 +119,11 @@ int test_processes() {
   CHECK(Subprocess::spawn({"printf", "%s|%s", "a b", "$HOME;*"}, true, "/").read_all() == "a b|$HOME;*");
   CHECK(Subprocess::spawn({"pwd"}, true, "/").read_all() == "/\n");
 
+  {
+    std::string out;
+    CHECK(Subprocess::spawn({"echo", "a"}).read_all(out, std::chrono::seconds(10)) && out == "a\n");
+    CHECK(!Subprocess::spawn({"sleep", "9"}).read_all(out, std::chrono::milliseconds(50)));
+  }
   CHECK(!Subprocess::spawn({}).ok() && Subprocess::spawn({}).read_all().empty());
   // What cannot start ends at once, and writing to it does not kill crix.
   for (const auto &[argv, cwd] : std::vector<std::pair<std::vector<std::string>, std::string>>{{{"crix-no-such-program"}, ""}, {{"cat"}, "/no/such/folder"}}) {
@@ -406,43 +411,12 @@ int test_display() {
   return 0;
 }
 
-int test_trace_json() {
-  Json::Value j;
-  CHECK(parses(ExecutionTrace().to_json(), j) && j["total_steps"].asInt() == 0 && j["steps"].empty());
-  ExecutionTrace t;
-  t.source_file = "a \"b\"\\c.py";
-  t.steps.resize(2);
-  StepRecord &s = t.steps[0];
-  s.stdout_chunk = "line\n\ttab \"q\" \x01";
-  s.function_name = "operator<\"x\">";
-  s.call_stack.resize(2);
-  RuntimeValue node;
-  node.kind = ValueKind::STRUCT;
-  node.fields = {{"val", prim("1")}, {"next", array({"\"x\"", "é"})}};
-  RuntimeValue other = prim("0x10"), pointer = prim("0x0");
-  other.kind = ValueKind::OTHER;
-  pointer.kind = ValueKind::POINTER;
-  s.variables = {{"node", node}, {"e", array({})}, {"o", other}, {"p", pointer}};
-  s.delta.modified_vars = {"node", "e"};
-  s.delta.array_mutations = {{"e", 0, "\"", "<none>"}, {"e", 1, "", ""}};
-  s.var_scope_names = {{"node", "f"}, {"e", "<global>"}};
-  CHECK(parses(t.to_json(), j));
-  CHECK(j["source_file"] == t.source_file && j["steps"].size() == 2);
-  const Json::Value &o = j["steps"][0];
-  CHECK(o["stdout"] == s.stdout_chunk && o["function"] == s.function_name && o["call_stack"].size() == 2);
-  CHECK(o["variables"]["node"]["fields"]["next"]["elements"][1] == "é" && o["variables"]["node"]["fields"]["next"]["length"].asInt() == 2);
-  CHECK(o["variables"]["o"]["kind"] == "other" && o["variables"]["p"]["kind"] == "pointer");
-  CHECK(o["delta"]["array_mutations"].size() == 2 && o["delta"]["array_mutations"][0]["prev"] == "\"");
-  CHECK(o["lsp_scopes"]["node"] == "f" && !j["steps"][1].isMember("lsp_scopes"));
-  return 0;
-}
-
 }  // namespace
 
 int run_common_tests() {
   signal(SIGPIPE, SIG_IGN);
   if (test_value_texts() || test_languages() || test_processes() || test_descriptors() || test_signals() || test_pipe_stream() || test_files() || test_values() || test_deltas() ||
-      test_display() || test_trace_json())
+      test_display())
     return 1;
   std::cout << "  common: all checks passed\n";
   return 0;

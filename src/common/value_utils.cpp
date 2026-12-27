@@ -1,4 +1,9 @@
 #include "common/value_utils.h"
+#include <climits>
+#include <cstdlib>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <cctype>
 #include <fstream>
 #include <iomanip>
@@ -73,11 +78,20 @@ std::string to_lower(std::string s) {
   return s;
 }
 
-std::string exe_dir() {
-  char buf[4096];
+std::string exe_path() {
+  char buf[PATH_MAX];
+#ifdef __APPLE__
+  uint32_t size = sizeof buf;
+  char real[PATH_MAX];
+  return _NSGetExecutablePath(buf, &size) == 0 && realpath(buf, real) ? real : "";
+#else
   const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf);
-  if (n <= 0) return "";
-  const std::string p(buf, static_cast<size_t>(n));
+  return n > 0 ? std::string(buf, static_cast<size_t>(n)) : "";
+#endif
+}
+
+std::string exe_dir() {
+  const std::string p = exe_path();
   return p.substr(0, p.rfind('/'));
 }
 

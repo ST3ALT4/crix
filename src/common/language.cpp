@@ -31,17 +31,28 @@ const char *lsp_language_id(SourceLanguage lang) {
 const char *default_lsp_server(SourceLanguage lang) {
   switch (lang) {
     case SourceLanguage::RUST:       return "rust-analyzer";
-    case SourceLanguage::PYTHON:     return "pyright-langserver --stdio";
-    case SourceLanguage::GO:         return "gopls";
+    case SourceLanguage::PYTHON:
+    case SourceLanguage::GO:         return "";
     default:                         return "clangd";
   }
+}
+
+std::string lldb_dap() {
+#ifdef __APPLE__   // Xcode's tools have it, but not on $PATH
+  if (!program_exists("lldb-dap")) {
+    std::string path = Subprocess::spawn({"xcrun", "-f", "lldb-dap"}, true).read_all();
+    while (!path.empty() && path.back() == '\n') path.pop_back();
+    if (!path.empty()) return path;
+  }
+#endif
+  return "lldb-dap";
 }
 
 std::string default_dap_adapter(SourceLanguage lang) {
   switch (lang) {
     case SourceLanguage::PYTHON: return "debugpy";
-    case SourceLanguage::GO:     return program_exists("dlv") ? "dlv-dap" : "lldb-dap";
-    default:                     return "lldb-dap";
+    case SourceLanguage::GO:     return program_exists("dlv") ? "dlv-dap" : lldb_dap();
+    default:                     return lldb_dap();
   }
 }
 

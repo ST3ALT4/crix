@@ -42,7 +42,7 @@ std::shared_ptr<dap::ReaderWriter> connect_adapter(const std::string &adapter, c
 // Kills the debug adapter when its resident memory passes a limit. One request
 // (an adapter expanding a huge or uninitialized container) can take gigabytes
 // before it answers, so this polls from its own thread instead of between steps.
-// Limit: $CRIX_ADAPTER_MAX_MB, default 3072. Linux /proc only; elsewhere a no-op.
+// Limit: $CRIX_ADAPTER_MAX_MB, default 3072.
 class AdapterWatchdog {
 public:
   explicit AdapterWatchdog(pid_t pid);
@@ -57,7 +57,6 @@ public:
   std::string message() const;
 
 private:
-  bool alive() const;
   void run();
 
   pid_t m_pid;

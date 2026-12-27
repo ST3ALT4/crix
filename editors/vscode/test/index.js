@@ -30,18 +30,36 @@ exports.run = async () => {
   const { pid } = state();
   await open("max_depth.py"); // another answer: same tab, same process
   await vscode.commands.executeCommand("crix.run");
-  await wait("the second answer", () => state().last.function === "maxDepth" && state().lastStep);
+  await wait("the second answer", () => state().last?.function === "maxDepth" && state().lastStep);
   assert.equal(state().pid, pid);
   if (process.env.CRIX_TEST_HOLD) { // for screenshots
     for (let i = 0; i < 8; ++i) await vscode.commands.executeCommand("crix.next");
     await new Promise((r) => setTimeout(r, +process.env.CRIX_TEST_HOLD));
   }
 
-  const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "python", content: "def f(n):\n    return n\n" }), vscode.ViewColumn.One);
-  assert.equal(editor.document.languageId, "python");
+  // Hovering, and a line above each example input.
+  const { uri } = vscode.window.activeTextEditor.document;
+  const lenses = await vscode.commands.executeCommand("vscode.executeCodeLensProvider", uri);
+  assert.ok(lenses.some((l) => l.command?.command === "crix.run"));
+  const text = vscode.window.activeTextEditor.document.getText();
+  const names = new Set(state().last.steps[state().lastStep.step].vars.filter((v) => !v.outer).map((v) => v.name));
+  const name = [...names].find((n) => new RegExp(`\\b${n}\\b`).test(text));
+  const at = vscode.window.activeTextEditor.document.positionAt(text.search(new RegExp(`\\b${name}\\b`)));
+  const hovers = await vscode.commands.executeCommand("vscode.executeHoverProvider", uri, at);
+  assert.ok(hovers.some((h) => h.contents.some((c) => c.value?.includes(`${name} = `))), "the value of " + name);
+
+  // An error in the code is underlined, and a change takes that away.
+  const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "c", content: "// input: n = 1\nint f(int n) {\n    return m;\n}\n" }), vscode.ViewColumn.One);
+  const mine = () => vscode.languages.getDiagnostics(editor.document.uri).filter((d) => d.source === "CRIX");
   await vscode.commands.executeCommand("crix.run");
-  await wait("the error", () => state().last.type === "error");
-  assert.match(state().last.message, /input:/);
+  await wait("the error", () => state().last?.type === "error" && mine().length === 1);
+  assert.deepEqual([mine()[0].range.start.line, mine()[0].range.start.character], [2, 11]);
+  await editor.edit((e) => e.replace(new vscode.Range(2, 11, 2, 12), "n"));
+  await wait("no more error", () => !mine().length);
+  await vscode.commands.executeCommand("crix.again");
+  await wait("the corrected answer", () => state().last?.answer === "1" && state().lastStep);
+  await editor.edit((e) => e.insert(new vscode.Position(1, 0), "\n"));
+  assert.match(state().status, /code changed/);
 
   await vscode.commands.executeCommand("crix.stop");
   await wait("crix to leave", () => !alive(pid));

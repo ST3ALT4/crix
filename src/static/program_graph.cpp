@@ -3,14 +3,12 @@
 #include "common/language.h"
 #include "common/subprocess.h"
 #include "common/temp_files.h"
-#include "common/trace_model.h"
 #include "common/value_utils.h"
 #include "static/lsp_client.h"
 
 #include <json/json.h>
 
 #include <algorithm>
-#include <cctype>
 #include <climits>
 #include <cstdlib>
 #include <filesystem>
@@ -26,7 +24,6 @@ using crix::SourceLanguage;
 namespace {
 
 bool is_function_kind(int k) { return k == 6 || k == 9 || k == 12; }          // Method, Constructor, Function
-bool is_variable_kind(int k) { return k == 13 || k == 14 || k == 18; }        // Variable, Constant, Array
 
 std::vector<std::string> split_lines(const std::string &s) {
   std::vector<std::string> out;
@@ -52,8 +49,8 @@ int utf16_to_byte(const std::string &line, int units) {
   return static_cast<int>(std::min(i, line.size()));
 }
 
-// Where the server looks at the document. rust-analyzer and gopls analyse
-// nothing outside a project: they get a throwaway one, deleted with this.
+// Where the server looks at the document. rust-analyzer analyses nothing outside
+// a project: it gets a throwaway one, deleted with this.
 class Workspace {
 public:
   Workspace(const std::string &abs_path, SourceLanguage lang, const std::string &source)
@@ -61,8 +58,6 @@ public:
     if (lang == SourceLanguage::RUST)
       make_project("Cargo.toml", "[package]\nname = \"crix_snippet\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
                    "src/main.rs", source);
-    else if (lang == SourceLanguage::GO)
-      make_project("go.mod", "module crixsnippet\n\ngo 1.21\n", "main.go", source);
   }
 
   bool ok() const { return m_ok; }
@@ -125,7 +120,7 @@ struct Columns {
   }
 };
 
-Json::Value initialize_params(const std::string &root, SourceLanguage lang) {
+Json::Value initialize_params(const std::string &root) {
   Json::Value init;
   init["processId"] = static_cast<int>(getpid());
   init["clientInfo"]["name"] = "crix";
@@ -139,7 +134,6 @@ Json::Value initialize_params(const std::string &root, SourceLanguage lang) {
   init["capabilities"]["general"]["positionEncodings"].append("utf-8");
   init["capabilities"]["general"]["positionEncodings"].append("utf-16");
   init["capabilities"]["experimental"]["serverStatusNotification"] = true;   // rust-analyzer readiness
-  if (lang == SourceLanguage::GO) init["initializationOptions"]["semanticTokens"] = true;
   return init;
 }
 
@@ -198,66 +192,6 @@ void add_declarations(const std::vector<DeclToken> &decls, const std::vector<std
   }
 }
 
-// For servers without semantic tokens (pyright): parameters from each function's signature,
-// name-first ("name", "name: T", "*args", "name=default").
-void add_signature_parameters(const std::vector<std::string> &lines, SymbolTable &table) {
-  const size_t nsym = table.symbols.size();
-  for (size_t f = 0; f < nsym; ++f) {
-    if (!is_function_kind(table.symbols[f].kind)) continue;
-    int line = table.symbols[f].def_line;
-    size_t pos = static_cast<size_t>(std::max(0, table.symbols[f].def_col));
-    if (line < 0 || line >= static_cast<int>(lines.size())) continue;
-    // find '(' after the name, then walk the parameter list (possibly multi-line)
-    pos = lines[static_cast<size_t>(line)].find('(', pos);
-    if (pos == std::string::npos) continue;
-    ++pos;
-    int depth = 0;
-    bool at_param_start = true;
-    for (; line < static_cast<int>(lines.size()); ++line, pos = 0) {
-      const std::string &l = lines[static_cast<size_t>(line)];
-      bool done = false;
-      while (pos < l.size()) {
-        const char c = l[pos];
-        if (c == '(' || c == '[' || c == '{') { ++depth; ++pos; continue; }
-        if (c == ')' || c == ']' || c == '}') {
-          if (depth == 0) { done = true; break; }
-          --depth; ++pos; continue;
-        }
-        if (c == ',' && depth == 0) { at_param_start = true; ++pos; continue; }
-        if (at_param_start && (std::isalpha(static_cast<unsigned char>(c)) || c == '_')) {
-          size_t e = pos;
-          while (e < l.size() && (std::isalnum(static_cast<unsigned char>(l[e])) || l[e] == '_')) ++e;
-          ProgramGraph::Symbol ps;
-          ps.name = l.substr(pos, e - pos);
-          ps.kind = 13;
-          ps.param = true;
-          ps.def_line = line;
-          ps.def_col = static_cast<int>(pos);
-          ps.function = static_cast<int>(f);
-          table.symbols[static_cast<size_t>(table.add(std::move(ps)))].param = true;   // also when documentSymbol had it
-          at_param_start = false;
-          pos = e;
-          continue;
-        }
-        if (c != ' ' && c != '\t' && c != '*' && c != '&') at_param_start = false;
-        ++pos;
-      }
-      if (done) break;
-    }
-  }
-}
-
-// A "variable" declared after a member access (pyright: `self.val = val`) is a field.
-void mark_fields(const std::vector<std::string> &lines, std::vector<ProgramGraph::Symbol> &symbols) {
-  for (auto &sym : symbols) {
-    if (!is_variable_kind(sym.kind) || sym.def_line < 0 || sym.def_line >= static_cast<int>(lines.size())) continue;
-    const std::string &l = lines[static_cast<size_t>(sym.def_line)];
-    int c = std::min(sym.def_col, static_cast<int>(l.size())) - 1;
-    while (c >= 0 && (l[static_cast<size_t>(c)] == ' ' || l[static_cast<size_t>(c)] == '\t')) --c;
-    if (c >= 0 && l[static_cast<size_t>(c)] == '.') sym.kind = 8;   // Field
-  }
-}
-
 // Enclosing function by containment for symbols the hierarchy did not place.
 void place_in_functions(std::vector<ProgramGraph::Symbol> &symbols) {
   for (size_t i = 0; i < symbols.size(); ++i) {
@@ -309,7 +243,7 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
 
   // ── initialize ────────────────────────────────────────────────────────────
   Json::Value resp;
-  if (!lsp.wait(lsp.send("initialize", initialize_params(ws.root(), lang)), resp, cfg.timeout_ms)) return fail("initialize timed out (" + cmd + ")");
+  if (!lsp.wait(lsp.send("initialize", initialize_params(ws.root())), resp, cfg.timeout_ms)) return fail("initialize timed out (" + cmd + ")");
   const Json::Value caps = resp["result"]["capabilities"];
   const Columns col{lines, caps["positionEncoding"].asString() == "utf-8"};
   lsp.notify("initialized", Json::objectValue);
@@ -341,80 +275,11 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
 
   SymbolTable table(g.symbols);
   for (const auto &n : ds["result"]) add_document_symbol(n, -1, col, table);
-  if (stp.isObject()) {
-    if (st["result"].isObject()) add_declarations(declaration_tokens(stp["legend"], st["result"]["data"]), lines, col, table);
-  } else {
-    add_signature_parameters(lines, table);
-  }
-  mark_fields(lines, g.symbols);
+  if (st["result"].isObject()) add_declarations(declaration_tokens(stp["legend"], st["result"]["data"]), lines, col, table);
   place_in_functions(g.symbols);
 
   if (cfg.verbose) {
     std::cerr << "[graph] " << g.symbols.size() << " symbols (" << cmd << ")\n";
   }
   return g;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-
-namespace {
-
-// "Solution::maxDepth(int)::Node::Node(int)" -> "Node"; "main.main" -> "main".
-std::string base_function(const std::string &qualified) {
-  std::string s;
-  int depth = 0;
-  for (char c : qualified) {   // drop parameter lists
-    if (c == '(') ++depth;
-    else if (c == ')') depth = std::max(0, depth - 1);
-    else if (depth == 0) s += c;
-  }
-  for (const char *sep : {"::", "."}) {
-    const size_t p = s.rfind(sep);
-    if (p != std::string::npos) s = s.substr(p + std::string(sep).size());
-  }
-  while (!s.empty() && s.back() == ' ') s.pop_back();
-  return s;
-}
-
-} // namespace
-
-namespace {
-
-// Variable `name` declared in function `fn` (latest declaration at or before
-// the 1-based `line`, else the earliest), or with `globals` a global of that name.
-int find_variable(const ProgramGraph &g, const std::string &function_name, const std::string &var_name, int line,
-                  bool globals) {
-  const std::string fn = base_function(function_name);
-  const std::string name = var_name.substr(0, var_name.find(" @ "));
-  const int line0 = line - 1;
-  int best = -1;
-  for (size_t i = 0; i < g.symbols.size(); ++i) {
-    const auto &s = g.symbols[i];
-    if (s.name != name || !is_variable_kind(s.kind)) continue;
-    if (s.function < 0) {
-      if (globals && best < 0) best = static_cast<int>(i);
-      continue;
-    }
-    if (globals || g.symbols[static_cast<size_t>(s.function)].name != fn) continue;
-    if (best < 0) { best = static_cast<int>(i); continue; }
-    const auto &b = g.symbols[static_cast<size_t>(best)];
-    const bool s_ok = line0 < 0 || s.def_line <= line0, b_ok = line0 < 0 || b.def_line <= line0;
-    if ((s_ok && !b_ok) || (s_ok == b_ok && (s_ok ? s.def_line > b.def_line : s.def_line < b.def_line)))
-      best = static_cast<int>(i);
-  }
-  return best;
-}
-
-} // namespace
-
-int ProgramGraph::resolve(const std::string &function_name, const std::string &var_name, int line) const {
-  const int r = find_variable(*this, function_name, var_name, line, false);
-  return r >= 0 ? r : find_variable(*this, function_name, var_name, line, true);
-}
-
-int ProgramGraph::resolve(const StepRecord &step, const std::string &var_name) const {
-  int r = find_variable(*this, step.function_name, var_name, step.line, false);
-  for (size_t i = 1; r < 0 && i < step.call_stack.size(); ++i)
-    r = find_variable(*this, step.call_stack[i].name, var_name, step.call_stack[i].line, false);
-  return r >= 0 ? r : find_variable(*this, step.function_name, var_name, step.line, true);
 }

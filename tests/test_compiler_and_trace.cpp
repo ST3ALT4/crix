@@ -19,12 +19,6 @@ int run_compiler_and_trace_tests() {
   assert(!bad.success);
   assert(!bad.error_message.empty());
 
-  // JSON export
-  ExecutionTrace trace;
-  trace.source_file = "lc_two_sum.py";
-  trace.steps.resize(1);
-  assert(trace.to_json().find("lc_two_sum.py") != std::string::npos);
-
   // C array parameters show the caller's array, and what was written to it
   auto prim = [](const std::string &v) {
     RuntimeValue r;

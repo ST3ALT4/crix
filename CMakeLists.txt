@@ -13,11 +13,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 
-# ── External dependencies (prefer external/ submodules, fall back to system) ──
+# ── External dependencies (from external/ if they are there, else the system's) ──
 
 # 1. cppdap
 if(EXISTS "${CMAKE_SOURCE_DIR}/external/cppdap/CMakeLists.txt")
-    message(STATUS "Using external/cppdap submodule")
+    message(STATUS "Using external/cppdap")
     add_subdirectory(external/cppdap)
     set(CRIX_CPPDAP_TARGET cppdap)
 else()
@@ -27,13 +27,13 @@ else()
     elseif(TARGET cppdap)
         set(CRIX_CPPDAP_TARGET cppdap)
     else()
-        message(FATAL_ERROR "cppdap not found: run git submodule update --init, or install it")
+        message(FATAL_ERROR "cppdap not found: install it, or see external/README.md")
     endif()
 endif()
 
 # 2. jsoncpp
 if(EXISTS "${CMAKE_SOURCE_DIR}/external/jsoncpp/CMakeLists.txt")
-    message(STATUS "Using external/jsoncpp submodule")
+    message(STATUS "Using external/jsoncpp")
     set(JSONCPP_WITH_TESTS OFF CACHE BOOL "" FORCE)
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     add_subdirectory(external/jsoncpp)
@@ -47,7 +47,7 @@ else()
     if(JSONCPP_FOUND)
         set(CRIX_JSONCPP_TARGET PkgConfig::JSONCPP)
     else()
-        message(FATAL_ERROR "jsoncpp not found: run git submodule update --init, or install it")
+        message(FATAL_ERROR "jsoncpp not found: install it, or see external/README.md")
     endif()
 endif()
 
@@ -58,6 +58,7 @@ enable_testing()
 add_library(crix_core STATIC
     src/common/compiler_helper.cpp
     src/common/language.cpp
+    src/common/sandbox.cpp
     src/common/subprocess.cpp
     src/common/temp_files.cpp
     src/common/display_text.cpp
@@ -81,7 +82,6 @@ add_library(crix_core STATIC
     src/runtime/harness_emit.cpp
     src/runtime/harness_generator.cpp
     src/runtime/trace_pipeline.cpp
-    src/report/report.cpp
     src/visualizer/structure_graph.cpp
     src/visualizer/trace_visual_adapter.cpp
     src/server/engine.cpp
@@ -126,7 +126,7 @@ if(BUN_EXECUTABLE)
         COMMENT "Building the web page")
     add_custom_target(crix-ui ALL DEPENDS "${CMAKE_SOURCE_DIR}/ui/dist/index.html")
 else()
-    message(WARNING "bun not found: the web page is not built, only --headless and --stdio work")
+    message(WARNING "bun not found: the web page is not built, only --stdio works")
 endif()
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
@@ -143,7 +143,6 @@ add_executable(crix-test
     tests/test_server.cpp
     tests/test_common.cpp
     tests/test_structure_graph.cpp
-    tests/test_report.cpp
     tests/test_app.cpp
     tests/test_answers.cpp
 )
@@ -158,7 +157,7 @@ target_compile_options(crix-features PRIVATE -Wall -Wextra)
 target_link_libraries(crix-features PRIVATE crix_core)
 # One test per suite, for "ctest -j".
 foreach(suite common harness_gen compiler_and_trace visual_scene fact_extractor program_graph plan_model tracing
-              structure_graph report server app answers)
+              structure_graph server app answers)
     add_test(NAME ${suite} COMMAND crix-test --filter=${suite} WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endforeach()
 find_program(NVIM_EXECUTABLE nvim)
@@ -168,5 +167,6 @@ if(NVIM_EXECUTABLE AND LLDB_DAP_EXECUTABLE)
              WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endif()
 if(BUN_EXECUTABLE)
+    add_test(NAME vscode-extension COMMAND "${BUN_EXECUTABLE}" test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/editors/vscode")
     add_test(NAME ui-test COMMAND "${BUN_EXECUTABLE}" test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/ui")
 endif()

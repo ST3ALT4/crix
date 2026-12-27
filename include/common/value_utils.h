@@ -27,6 +27,9 @@ std::string json_escape(const std::string &s);
 // ASCII lower-case copy of `s`.
 std::string to_lower(std::string s);
 
+// Path of the running program, links followed; "" if unknown.
+std::string exe_path();
+
 // Folder of the running program ("" if unknown): the model, the page and the
 // Python environment are looked up from it, wherever crix was started.
 std::string exe_dir();

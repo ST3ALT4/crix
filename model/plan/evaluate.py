@@ -3,7 +3,6 @@
 
   python3 evaluate.py runs/plan/best.pt                  # test sets: reviewed (hand-checked LeetCode test
                                                          # programs), real_labels, the whole LeetCode test split
-  python3 evaluate.py runs/plan/best.pt --baseline runs/v2_predictions.json
 
 decode() mirrors decode_functions() in src/model/plan_model.cpp (test_parity.py
 checks that). Every (program, function, own variable) counts once, however long
@@ -11,13 +10,12 @@ the function's loops run.
 """
 import argparse
 import collections
-import json
 import os
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import torch
 
-from features import DISPLAYS, IGNORE, LAYOUTS, MARKERS, base_name, batches, build, collate
+from features import DISPLAYS, IGNORE, LAYOUTS, MARKERS, batches, build, collate
 from model import load
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -94,17 +92,15 @@ def macro_f1(pairs, classes) -> tuple:
     return sum(f for f, _ in per.values()) / max(1, len(per)), per
 
 
-def score(data: List[dict], plans: Dict[str, List[dict]], only: Optional[set] = None, certain: bool = False) -> dict:
+def score(data: List[dict], plans: Dict[str, List[dict]], certain: bool = False) -> dict:
     """Macro-F1 of layout and display, accuracy of marker targets and of each function's main structure.
-    only: the (program, function, variable) keys to count. certain: skip labels the labeller marked uncertain."""
+    certain: skip labels the labeller marked uncertain."""
     lay, dis, tgt, prim = [], [], collections.defaultdict(list), []
     for p in data:
         for f, pl in zip(p["functions"], plans[p["name"]]):
             g, counted = f["gold"], False
             for i in range(f["V"]):
                 if not f["own"][i] or g["layout"][i] == IGNORE:
-                    continue
-                if only is not None and (p["name"], f["function"], base_name(f["names"][i])) not in only:
                     continue
                 if certain and "uncertain" in g and g["uncertain"][i]:
                     continue
@@ -131,25 +127,6 @@ def overall(s: dict) -> float:
     return (s["layout_basic"] + s["display"] + s["target"] + s["primary"]) / 4
 
 
-def baseline_plans(data: List[dict], pred: dict) -> tuple:
-    """Saved v2 predictions as plans, and the keys they cover."""
-    plans, keys = {}, set()
-    for p in data:
-        q = pred.get(p["name"], {"vars": {}, "primary": {}})
-        plans[p["name"]] = []
-        for f in p["functions"]:
-            names = [base_name(n) for n in f["names"]]
-            got, rows = q["vars"].get(f["function"], {}), []
-            for n in names:
-                l, d, t = got.get(n, ("SCALAR", "HIDE", None))
-                rows.append((LAYOUTS.index(l), DISPLAYS.index(d), names.index(t) if t in names else None))
-                if n in got:
-                    keys.add((p["name"], f["function"], n))
-            main = q["primary"].get(f["function"])
-            plans[p["name"]].append({"vars": rows, "primary": names.index(main) if main in names else None})
-    return plans, keys
-
-
 def report(name: str, s: dict, detail: bool = True) -> None:
     print(f"{name}: layout F1 {s['layout_basic']:.3f} (all classes {s['layout']:.3f})  display F1 {s['display']:.3f}  target {s['target']:.3f}  "
           f"primary {s['primary']:.3f}   [{s['n'][0]} variables, {s['n'][1]} targets, {s['n'][2]} functions]")
@@ -162,14 +139,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("checkpoint")
     ap.add_argument("--sets", nargs="+", default=list(TEST_SETS), help="names above, or dirs with labels/ + features/")
-    ap.add_argument("--baseline", default="", help="saved predictions to score on the variables they cover")
     args = ap.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = load(args.checkpoint, device)
-    base = {}
-    if args.baseline:
-        with open(args.baseline) as f:
-            base = json.load(f)
     for name in args.sets:
         where = TEST_SETS.get(name, (name,))
         if not os.path.isdir(where[-1] if len(where) > 1 else os.path.join(where[0], "labels")):
@@ -185,11 +157,6 @@ def main():
             sub = [p for p in data if p["name"].endswith(lang)]
             if sub:
                 report(f"  {lang[1:]:3s}", score(sub, plans), False)
-        if name in base:
-            bp, keys = baseline_plans(data, base[name])
-            print("  on the variables the baseline saw too:")
-            report("    baseline", score(data, bp, keys), False)
-            report("    model   ", score(data, plans, keys), False)
 
 
 if __name__ == "__main__":

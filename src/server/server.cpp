@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <climits>
 #include <fcntl.h>
 #include <cstdlib>
 #include <iostream>
@@ -35,19 +34,20 @@ struct Client {
   bool close_after = false;   // once `out` is sent
 };
 
-std::string exe_path() {
-  char p[PATH_MAX];
-  const ssize_t n = readlink("/proc/self/exe", p, sizeof p);
-  return n > 0 ? std::string(p, static_cast<size_t>(n)) : "crix";
+// Not passed on to children, and never waited for.
+int prepared(int fd) {
+  if (fd >= 0) {
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+  }
+  return fd;
 }
 
 // Built by ui/build.ts: one file, script and styles included.
 std::string load_page() {
-  std::vector<std::string> tries = {crix::exe_dir() + "/../ui/dist/index.html", "ui/dist/index.html"};
-  if (const char *dir = std::getenv("CRIX_UI_DIR"); dir && *dir) tries = {std::string(dir) + "/index.html"};
+  const char *dir = std::getenv("CRIX_UI_DIR");
   std::string page;
-  for (const std::string &t : tries)
-    if (crix::read_text_file(t, page)) break;
+  crix::read_text_file((dir && *dir ? dir : crix::exe_dir() + "/../ui/dist") + "/index.html", page);
   return page;
 }
 
@@ -69,10 +69,11 @@ std::string http_response(const char *status, const char *type, const std::strin
 
 // Opens the address in the default browser, which outlives crix.
 void open_in_browser(const std::string &url) {
+  std::vector<const char *> argv = {"xdg-open", url.c_str(), nullptr};
 #ifdef __APPLE__
-  const char *opener = "open";
+  argv[0] = "open";
 #else
-  const char *opener = "xdg-open";
+  if (std::getenv("WSL_DISTRO_NAME")) argv = {"rundll32.exe", "url.dll,FileProtocolHandler", url.c_str(), nullptr};   // Windows' own browser
 #endif
   const pid_t child = fork();
   if (child == 0) {
@@ -80,7 +81,7 @@ void open_in_browser(const std::string &url) {
     setsid();
     const int null_fd = open("/dev/null", O_RDWR);
     for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) dup2(null_fd, fd);
-    execlp(opener, opener, url.c_str(), static_cast<char *>(nullptr));
+    execvp(argv[0], const_cast<char *const *>(argv.data()));
     _exit(127);
   }
   if (child > 0) waitpid(child, nullptr, 0);
@@ -96,7 +97,7 @@ public:
   int run() {
     signal(SIGPIPE, SIG_IGN);
     const crix::ScopedSignals stopping({SIGINT, SIGTERM, SIGHUP}, [](int) { g_stop = 1; });   // stop the engine first
-    m_exe = exe_path();   // now: once crix is rebuilt, the link names a deleted file
+    m_exe = crix::exe_path();   // now: once crix is rebuilt, the link names a deleted file
     m_html = load_page();
     if (m_html.empty()) {
       std::cerr << "Error: the web page is not built. Install bun and rebuild, or run: cd ui && bun install && bun build.ts\n";
@@ -128,7 +129,7 @@ public:
 
 private:
   bool listen_local() {
-    m_listen.reset(socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+    m_listen.reset(prepared(socket(AF_INET, SOCK_STREAM, 0)));
     const int fd = m_listen.get();
     sockaddr_in a{};
     a.sin_family = AF_INET;
@@ -165,7 +166,7 @@ private:
     if (fds[2].revents) read_engine();
     if (fds[0].revents & POLLIN) {
       Client c;
-      c.fd.reset(accept4(m_listen.get(), nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK));
+      c.fd.reset(prepared(accept(m_listen.get(), nullptr, nullptr)));
       if (c.fd) m_clients.push_back(std::move(c));
     }
     if (fds[1].revents) return read_editor();
@@ -321,6 +322,11 @@ private:
       const std::string move = json_line(m);   // not part of the state a new page gets
       for (Client &c : m_clients)
         if (c.page && c.fd) push(c, move);
+    } else if (m["type"] == "page") {   // for an editor that shows it itself
+      Json::Value out;
+      out["type"] = "page";
+      out["html"] = m_html;
+      to_editor(json_line(out));
     } else if (m["type"] == "show") {
       Json::Value out;
       out["type"] = "pages";

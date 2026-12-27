@@ -1,8 +1,8 @@
 #include "common/trace_model.h"
 #include "common/display_text.h"
 #include "common/value_utils.h"
-#include <sstream>
 #include <algorithm>
+#include <unordered_map>
 
 const char *ending_name(RunEnding::How how) {
   switch (how) {
@@ -60,42 +60,6 @@ std::string RuntimeValue::to_string() const {
     return res;
   }
   return raw_value.empty() ? "?" : raw_value;
-}
-
-static void value_to_json(const RuntimeValue &val, std::ostringstream &ss, int indent) {
-  std::string ind(indent, ' ');
-  ss << "{\n";
-  ss << ind << "  \"type\": \"" << crix::json_escape(val.type_name) << "\",\n";
-  ss << ind << "  \"kind\": \"";
-  switch (val.kind) {
-  case ValueKind::PRIMITIVE: ss << "primitive"; break;
-  case ValueKind::ARRAY: ss << "array"; break;
-  case ValueKind::STRUCT: ss << "struct"; break;
-  case ValueKind::POINTER: ss << "pointer"; break;
-  default: ss << "other"; break;
-  }
-  ss << "\",\n";
-  ss << ind << "  \"value\": \"" << crix::json_escape(val.raw_value) << "\"";
-
-  if (val.kind == ValueKind::ARRAY) {
-    ss << ",\n" << ind << "  \"length\": " << val.elements.size() << ",\n";
-    ss << ind << "  \"elements\": [";
-    for (size_t i = 0; i < val.elements.size(); ++i) {
-      if (i > 0) ss << ", ";
-      ss << "\"" << crix::json_escape(val.elements[i].to_string()) << "\"";
-    }
-    ss << "]";
-  } else if (val.kind == ValueKind::STRUCT) {
-    ss << ",\n" << ind << "  \"fields\": {\n";
-    for (size_t i = 0; i < val.fields.size(); ++i) {
-      ss << ind << "    \"" << crix::json_escape(val.fields[i].first) << "\": ";
-      value_to_json(val.fields[i].second, ss, indent + 4);
-      if (i + 1 < val.fields.size()) ss << ",";
-      ss << "\n";
-    }
-    ss << ind << "  }";
-  }
-  ss << "\n" << ind << "}";
 }
 
 StepDelta compute_delta(const StepRecord &prev, const StepRecord &curr) {
@@ -212,81 +176,4 @@ void prepare_for_display(ExecutionTrace &trace) {
       muts.insert(muts.end(), d.array_mutations.begin(), d.array_mutations.end());
     }
   }
-}
-
-std::string ExecutionTrace::to_json() const {
-  std::ostringstream ss;
-  ss << "{\n";
-  ss << "  \"source_file\": \"" << crix::json_escape(source_file) << "\",\n";
-  ss << "  \"total_steps\": " << steps.size() << ",\n";
-  ss << "  \"steps\": [\n";
-
-  for (size_t i = 0; i < steps.size(); ++i) {
-    const auto &s = steps[i];
-    ss << "    {\n";
-    ss << "      \"step\": " << s.step_number << ",\n";
-    ss << "      \"file\": \"" << crix::json_escape(s.file) << "\",\n";
-    ss << "      \"line\": " << s.line << ",\n";
-    ss << "      \"column\": " << s.col << ",\n";
-    ss << "      \"function\": \"" << crix::json_escape(s.function_name) << "\",\n";
-
-    // Call stack
-    ss << "      \"call_stack\": [";
-    for (size_t f = 0; f < s.call_stack.size(); ++f) {
-      if (f > 0) ss << ", ";
-      ss << "\"" << crix::json_escape(s.call_stack[f].name) << "\"";
-    }
-    ss << "],\n";
-
-    // Variables
-    ss << "      \"variables\": {\n";
-    for (size_t v = 0; v < s.variables.size(); ++v) {
-      ss << "        \"" << crix::json_escape(s.variables[v].first) << "\": ";
-      value_to_json(s.variables[v].second, ss, 8);
-      if (v + 1 < s.variables.size()) ss << ",";
-      ss << "\n";
-    }
-    ss << "      },\n";
-
-    // Deltas
-    ss << "      \"delta\": {\n";
-    ss << "        \"modified_vars\": [";
-    for (size_t m = 0; m < s.delta.modified_vars.size(); ++m) {
-      if (m > 0) ss << ", ";
-      ss << "\"" << crix::json_escape(s.delta.modified_vars[m]) << "\"";
-    }
-    ss << "],\n";
-    ss << "        \"array_mutations\": [\n";
-    for (size_t a = 0; a < s.delta.array_mutations.size(); ++a) {
-      const auto &mut = s.delta.array_mutations[a];
-      ss << "          {\"variable\": \"" << crix::json_escape(mut.variable_name) << "\", ";
-      ss << "\"index\": " << mut.index << ", ";
-      ss << "\"prev\": \"" << crix::json_escape(mut.prev_value) << "\", ";
-      ss << "\"curr\": \"" << crix::json_escape(mut.curr_value) << "\"}";
-      if (a + 1 < s.delta.array_mutations.size()) ss << ",";
-      ss << "\n";
-    }
-    ss << "        ]\n";
-    ss << "      },\n";
-    ss << "      \"stdout\": \"" << crix::json_escape(s.stdout_chunk) << "\"";
-
-    // Declaring functions (only emitted when present)
-    if (!s.var_scope_names.empty()) {
-      ss << ",\n      \"lsp_scopes\": {";
-      bool first = true;
-      for (const auto& kv : s.var_scope_names) {
-        if (!first) ss << ", ";
-        ss << "\"" << crix::json_escape(kv.first) << "\": \""
-           << crix::json_escape(kv.second) << "\"";
-        first = false;
-      }
-      ss << "}";
-    }
-    ss << "\n";
-    ss << "    }" << (i + 1 < steps.size() ? "," : "") << "\n";
-  }
-
-  ss << "  ]\n";
-  ss << "}\n";
-  return ss.str();
 }

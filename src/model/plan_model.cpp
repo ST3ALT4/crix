@@ -10,7 +10,6 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
-#include <unistd.h>
 
 // ── RenderPlan ───────────────────────────────────────────────────────────────
 
@@ -64,8 +63,6 @@ void softmax(const float *x, int n, float *out) {
   for (int i = 0; i < n; ++i) out[i] /= s;
 }
 
-bool exists(const std::string &p) { return access(p.c_str(), R_OK) == 0; }
-
 }  // namespace
 
 struct PlanModel::Impl {
@@ -80,9 +77,7 @@ bool PlanModel::loaded() const { return m_->function != nullptr; }
 
 std::string PlanModel::default_dir() {
   if (const char *env = std::getenv("CRIX_MODEL_DIR"); env && *env) return env;
-  const std::string beside = crix::exe_dir() + "/../models/plan";
-  if (exists(beside + "/plan.json")) return beside;
-  return "models/plan";
+  return crix::exe_dir() + "/../models/plan";
 }
 
 bool PlanModel::load(const std::string &model_dir, std::string &error) {

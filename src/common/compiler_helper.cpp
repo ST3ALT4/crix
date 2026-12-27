@@ -3,17 +3,20 @@
 #include "common/subprocess.h"
 #include "common/temp_files.h"
 #include "common/value_utils.h"
+#include <chrono>
 #include <filesystem>
 #include <sys/stat.h>
 #include <utility>
 
-// The Python that has debugpy: a .venv where crix was started, or crix's own.
+constexpr std::chrono::seconds COMPILE_LIMIT{60};
+
+// The Python that has debugpy: crix's own .venv, or the one on $PATH. Not a .venv
+// where crix was started: that folder may be somebody else's.
 std::string python_program() {
-  for (const std::string &venv : {std::string(".venv"), crix::exe_dir() + "/../.venv"}) {
-    std::error_code ec;
-    for (const auto &lib : std::filesystem::directory_iterator(venv + "/lib", ec))
-      if (std::filesystem::exists(lib.path() / "site-packages" / "debugpy", ec)) return venv + "/bin/python";
-  }
+  const std::string venv = crix::exe_dir() + "/../.venv";
+  std::error_code ec;
+  for (const auto &lib : std::filesystem::directory_iterator(venv + "/lib", ec))
+    if (std::filesystem::exists(lib.path() / "site-packages" / "debugpy", ec)) return venv + "/bin/python";
   return "python3";
 }
 
@@ -81,7 +84,12 @@ CompiledTarget prepare_target(const std::string &input_path) {
     return target;
   }
   compiler.close_stdin();
-  const std::string output = compiler.read_all();
+  std::string output;
+  if (!compiler.read_all(output, COMPILE_LIMIT)) {
+    compiler.kill();
+    target.error_message = "Compilation failed:\nThe compiler was stopped after " + std::to_string(COMPILE_LIMIT.count()) + " seconds.";
+    return target;
+  }
   const int code = compiler.wait();
 
   if (code != 0) {

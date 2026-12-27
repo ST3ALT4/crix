@@ -17,3 +17,6 @@ ui/dist/
 
 # packaged VS Code extension
 *.vsix
+
+# libraries cloned to build with
+external/*/

@@ -34,7 +34,7 @@ struct HarnessSpec {
 struct GeneratedHarness {
   bool        success = false;
   std::string error;
-  std::string source_path;   // /tmp/crix_arena_XXXX.c (or .cpp/.py/.rs/.go), or the requested path
+  std::string source_path;   // a temporary file, or the requested path
   std::string function_name; // the entry function that was called
   crix::TempFile temp;       // the /tmp file, deleted with this; none at a requested path
 };
@@ -43,7 +43,7 @@ struct GeneratedHarness {
 // result with `error` set on failure (no entry function, unsupported type, ...).
 std::string build_harness_source(const HarnessSpec& spec, std::string& function_name, std::string& error);
 
-// Writes the harness to `out_path`, or to a fresh /tmp/crix_arena_* file when empty.
+// Writes the harness to `out_path`, or to a new temporary file when empty.
 GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& out_path = "");
 
 // File extension (".c", ".cpp", ".py", ".rs", ".go") for a language.

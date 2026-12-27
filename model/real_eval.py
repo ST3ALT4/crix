@@ -7,7 +7,7 @@ tracing them with the C++ `crix-features` tool, so a model is tested on exactly
 what the runtime computes. model/plan/evaluate.py does the scoring.
 
   python3 model/real_eval.py                       # (re)trace the labelled programs
-  python3 model/real_eval.py --labels DIR --cache DIR    # or any label dir (generated programs)
+  python3 model/real_eval.py --labels DIR --cache DIR    # or any label dir
 """
 
 import argparse

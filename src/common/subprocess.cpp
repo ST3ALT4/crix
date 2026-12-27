@@ -5,11 +5,16 @@
 #include <dirent.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
+#elif defined(__APPLE__)
+#include <libproc.h>
 #endif
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <poll.h>
+#include <fstream>
 #include <signal.h>
 #include <sstream>
 #include <time.h>
@@ -52,13 +57,15 @@ pid_t parent_of(const char *pid) {
   for (at += 4; *at >= '0' && *at <= '9'; ++at) parent = parent * 10 + (*at - '0');
   return parent;
 }
+#endif
 
-// The processes started below `root`, by /proc. Each is stopped as it is found,
-// so that it starts no more of them meanwhile.
+// The processes started below `root`. Each is stopped as it is found, so that it
+// starts no more of them meanwhile. For signal handlers too: no allocation.
 struct Descendants {
   pid_t pids[256];
   size_t count = 0;
 
+#ifdef __linux__
   explicit Descendants(pid_t root) {
     const int proc = open("/proc", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (proc < 0) return;
@@ -82,6 +89,24 @@ struct Descendants {
     }
     close(proc);
   }
+#elif defined(__APPLE__)
+  explicit Descendants(pid_t root) {
+    for (size_t before = count + 1; before != count;) {
+      before = count;
+      for (size_t i = 0; i <= count; ++i) {
+        pid_t below[256];
+        const int bytes = proc_listpids(PROC_PPID_ONLY, static_cast<uint32_t>(i == 0 ? root : pids[i - 1]), below, sizeof below);
+        for (size_t k = 0; bytes > 0 && k < static_cast<size_t>(bytes) / sizeof(pid_t); ++k) {
+          if (below[k] <= 0 || below[k] == root || has(below[k]) || count == std::size(pids)) continue;
+          pids[count++] = below[k];
+          ::kill(below[k], SIGSTOP);
+        }
+      }
+    }
+  }
+#else
+  explicit Descendants(pid_t) {}
+#endif
 
   bool has(pid_t pid) const {
     for (size_t i = 0; i < count; ++i)
@@ -99,7 +124,6 @@ struct Descendants {
         nanosleep(&moment, nullptr);
   }
 };
-#endif
 
 // Both ends of a pipe, for this process only: another child that holds our end
 // open would keep the first one waiting.
@@ -207,6 +231,22 @@ std::string Subprocess::read_all() {
   return out;
 }
 
+bool Subprocess::read_all(std::string &out, std::chrono::milliseconds limit) {
+  const auto deadline = std::chrono::steady_clock::now() + limit;
+  char buf[4096];
+  while (m_stdout) {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+    if (left <= 0) return false;
+    pollfd p = {m_stdout.get(), POLLIN, 0};
+    if (poll(&p, 1, static_cast<int>(left)) <= 0) continue;
+    const ssize_t n = read(m_stdout.get(), buf, sizeof buf);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    out.append(buf, static_cast<size_t>(n));
+  }
+  return true;
+}
+
 std::optional<int> Subprocess::wait_for_exit(std::chrono::milliseconds grace) {
   const auto deadline = std::chrono::steady_clock::now() + grace;
   while (ok()) {
@@ -252,15 +292,11 @@ void Subprocess::kill() {
 }
 
 void kill_tree(pid_t pid) {
-#ifdef __linux__
   ::kill(pid, SIGSTOP);
   const Descendants below(pid);
   below.kill();
   ::kill(pid, SIGKILL);
   below.reap();
-#else
-  ::kill(pid, SIGKILL);
-#endif
 }
 
 void adopt_orphans() {
@@ -270,10 +306,8 @@ void adopt_orphans() {
 }
 
 void kill_all_children() {
-#ifdef __linux__
   const Descendants below(getpid());
   below.kill();
-#endif
   for (auto &slot : g_groups) {
     const pid_t leader = slot.load();
     if (leader <= 0) continue;
@@ -283,9 +317,45 @@ void kill_all_children() {
     const timespec moment = {0, 1000000};
     for (int i = 0; i < 100 && ::kill(-leader, 0) == 0; ++i) nanosleep(&moment, nullptr);
   }
-#ifdef __linux__
   below.reap();
+}
+
+bool process_runs(pid_t pid) {
+#ifdef __APPLE__
+  proc_bsdinfo info;
+  return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) == static_cast<int>(sizeof info) && info.pbi_status != 5;   // SZOMB
+#else
+  std::ifstream f("/proc/" + std::to_string(pid) + "/stat");
+  std::string line;
+  if (!std::getline(f, line)) return false;
+  const size_t paren = line.rfind(')');
+  return paren != std::string::npos && paren + 2 < line.size() && line[paren + 2] != 'Z' && line[paren + 2] != 'X';
 #endif
+}
+
+long memory_mb(pid_t pid) {
+#ifdef __APPLE__   // and of what it started: there is no other limit on that
+  long long bytes = 0;
+  std::vector<pid_t> tree = {pid};
+  for (size_t i = 0; i < tree.size() && i < 512; ++i) {
+    rusage_info_v2 use;
+    if (proc_pid_rusage(tree[i], RUSAGE_INFO_V2, reinterpret_cast<rusage_info_t *>(&use)) == 0) bytes += static_cast<long long>(use.ri_phys_footprint);
+    pid_t below[256];
+    const int got = proc_listpids(PROC_PPID_ONLY, static_cast<uint32_t>(tree[i]), below, sizeof below);
+    for (size_t k = 0; got > 0 && k < static_cast<size_t>(got) / sizeof(pid_t); ++k)
+      if (below[k] > 0) tree.push_back(below[k]);
+  }
+  return static_cast<long>(bytes >> 20);
+#else
+  std::ifstream f("/proc/" + std::to_string(pid) + "/statm");
+  long size = 0, resident = 0;
+  return f >> size >> resident ? resident * sysconf(_SC_PAGESIZE) / (1024 * 1024) : 0;
+#endif
+}
+
+long adapter_max_mb() {
+  const char *env = std::getenv("CRIX_ADAPTER_MAX_MB");
+  return env ? std::max(64L, std::atol(env)) : 3072;
 }
 
 bool program_exists(const std::string &cmd) {

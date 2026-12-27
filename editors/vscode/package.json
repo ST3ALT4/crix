@@ -1,48 +1,179 @@
 {
   "name": "crix",
   "displayName": "CRIX",
-  "description": "See how your LeetCode answer runs, step by step.",
+  "description": "See how your LeetCode answer runs, step by step: its arrays, lists, trees and graphs, with a sentence for each step.",
   "version": "0.1.0",
   "publisher": "crix",
   "private": true,
-  "engines": { "vscode": "^1.80.0" },
-  "categories": ["Education", "Visualization"],
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Education",
+    "Visualization"
+  ],
   "main": "./extension.js",
   "activationEvents": [],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": false, "description": "CRIX compiles and runs the open file." },
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "CRIX compiles and runs the open file."
+    },
     "virtualWorkspaces": false
   },
   "contributes": {
     "commands": [
-      { "command": "crix.run", "title": "Run This Answer Step by Step", "category": "CRIX", "icon": "$(debug-line-by-line)" },
-      { "command": "crix.next", "title": "Next Step", "category": "CRIX" },
-      { "command": "crix.previous", "title": "Previous Step", "category": "CRIX" },
-      { "command": "crix.stop", "title": "Stop", "category": "CRIX" }
+      {
+        "command": "crix.run",
+        "title": "Run This Answer Step by Step",
+        "category": "CRIX",
+        "icon": "$(debug-line-by-line)"
+      },
+      {
+        "command": "crix.runWithInput",
+        "title": "Run with Another Input",
+        "category": "CRIX"
+      },
+      {
+        "command": "crix.again",
+        "title": "Run the Changed Code",
+        "category": "CRIX"
+      },
+      {
+        "command": "crix.next",
+        "title": "Next Step",
+        "category": "CRIX"
+      },
+      {
+        "command": "crix.previous",
+        "title": "Previous Step",
+        "category": "CRIX"
+      },
+      {
+        "command": "crix.show",
+        "title": "Show the CRIX Tab",
+        "category": "CRIX"
+      },
+      {
+        "command": "crix.stop",
+        "title": "Stop",
+        "category": "CRIX"
+      }
     ],
     "menus": {
       "editor/title/run": [
-        { "command": "crix.run", "when": "resourceLangId =~ /^(c|cpp|python|rust|go)$/", "group": "navigation@9" }
+        {
+          "command": "crix.run",
+          "when": "resourceLangId =~ /^(c|cpp|python|rust|go)$/",
+          "group": "navigation@9"
+        }
       ],
       "commandPalette": [
-        { "command": "crix.run", "when": "editorLangId =~ /^(c|cpp|python|rust|go)$/" },
-        { "command": "crix.next", "when": "crix.running" },
-        { "command": "crix.previous", "when": "crix.running" },
-        { "command": "crix.stop", "when": "crix.running" }
+        {
+          "command": "crix.run",
+          "when": "editorLangId =~ /^(c|cpp|python|rust|go)$/"
+        },
+        {
+          "command": "crix.runWithInput",
+          "when": "editorLangId =~ /^(c|cpp|python|rust|go)$/"
+        },
+        {
+          "command": "crix.again",
+          "when": "crix.running"
+        },
+        {
+          "command": "crix.next",
+          "when": "crix.running"
+        },
+        {
+          "command": "crix.previous",
+          "when": "crix.running"
+        },
+        {
+          "command": "crix.show",
+          "when": "crix.running"
+        },
+        {
+          "command": "crix.stop",
+          "when": "crix.running"
+        }
       ]
     },
     "configuration": {
       "title": "CRIX",
       "properties": {
         "crix.path": {
-          "type": "string", "default": "", "scope": "machine",
-          "markdownDescription": "Path of the `crix` program. Empty: the build next to this extension, else `crix` on the PATH."
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path of the `crix` program. Empty: the build next to this extension, else `crix` on the PATH. On Windows a path inside WSL, for example `~/crix/build/crix`."
         },
         "crix.arguments": {
-          "type": "array", "items": { "type": "string" }, "default": [], "scope": "machine",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
           "markdownDescription": "More arguments, for example `--max-steps=2000`."
+        },
+        "crix.wslDistribution": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Windows only: the WSL distribution `crix` is in. Empty: the default one."
+        },
+        "crix.runOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run the answer again when it is saved, while CRIX is open."
+        },
+        "crix.codeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show \"Run in CRIX\" above example inputs in comments."
         }
       }
-    }
+    },
+    "keybindings": [
+      {
+        "command": "crix.run",
+        "key": "ctrl+alt+x",
+        "mac": "cmd+alt+x",
+        "when": "editorTextFocus && editorLangId =~ /^(c|cpp|python|rust|go)$/"
+      },
+      {
+        "command": "crix.next",
+        "key": "ctrl+alt+.",
+        "mac": "cmd+alt+.",
+        "when": "crix.running"
+      },
+      {
+        "command": "crix.previous",
+        "key": "ctrl+alt+,",
+        "mac": "cmd+alt+,",
+        "when": "crix.running"
+      }
+    ]
+  },
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ST3ALT4/crix.git",
+    "directory": "editors/vscode"
+  },
+  "keywords": [
+    "leetcode",
+    "algorithm",
+    "visualizer",
+    "debugger",
+    "data structures"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "scripts": {
+    "package": "bun x @vscode/vsce package --no-dependencies --skip-license -o crix.vsix",
+    "test": "bun test test/answers.test.js"
   }
 }
