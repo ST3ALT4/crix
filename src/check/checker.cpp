@@ -125,11 +125,11 @@ public:
     std::string err;
     crix::read_text_file(dir + "/out", out.output);
     crix::read_text_file(dir + "/err", err);
-    if (out.output.size() > MAX_OUTPUT) out.output.resize(MAX_OUTPUT);
-    if (!m_spec.program) {
+    if (!m_spec.program) {   // its result comes after all that the answer printed itself
       const size_t at = out.output.rfind(OUTPUT_MARK);
       out.output = at == std::string::npos ? "" : harness::trim(out.output.substr(at + std::strlen(OUTPUT_MARK)));
     }
+    if (out.output.size() > MAX_OUTPUT) out.output.resize(MAX_OUTPUT);
     int line = 0;
     out.reason = crash_reason(err, m_source, line);
     out.line = m_lines.line(line);

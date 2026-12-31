@@ -229,6 +229,7 @@ const Case CASES[] = {
     {"a right answer", "python", "class Solution:\n    def twoSum(self, nums, target):\n        seen = {}\n        for i, x in enumerate(nums):\n            if target - x in seen:\n"
      "                return [seen[target - x], i]\n            seen.setdefault(x, i)\n        return []\n",
      "python", BRUTE_PAIR, "nums = [2,7,11,15], target = 9", false, "", "", 0},
+    {"a right answer that prints a lot", "python", "def f(n):\n    print('debug ' * 60000)\n    return n + 1\n", "python", "def f(n):\n    return n + 1\n", "n = 3", false, "", "", 0},
 };
 
 // The results of every type come out as LeetCode writes them, in each language.
