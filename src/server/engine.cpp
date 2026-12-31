@@ -1,4 +1,5 @@
 #include "server/engine.h"
+#include "check/checker.h"
 #include "common/scoped_signals.h"
 #include "common/subprocess.h"
 #include "common/temp_files.h"
@@ -302,6 +303,34 @@ bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::strin
   return true;
 }
 
+// The `reference` or `generator` of a `check` message, into `out` if there is one. False if its language is unknown.
+static bool helper_from_message(const Json::Value &msg, const char *key, const HarnessSpec &answer, std::optional<HarnessSpec> &out, std::string &error) {
+  const Json::Value &m = msg[key];
+  if (!m.isObject() || blank(text_in(m, "code"))) return true;
+  HarnessSpec helper = answer;   // for the same example
+  helper.function_name.clear();
+  helper.function_body = text_in(m, "code");
+  if (m["language"].isString() && !harness_language_from_name(m["language"].asString(), helper.language)) {
+    error = std::string("the ") + key + "'s language is unknown";
+    return false;
+  }
+  out = helper;
+  return true;
+}
+
+bool task_from_message(const Json::Value &msg, crix::check::Task &task, std::string &error) {
+  if (!answer_from_message(msg, task.answer, error) || !helper_from_message(msg, "reference", task.answer, task.reference, error) ||
+      !helper_from_message(msg, "generator", task.answer, task.generator, error))
+    return false;
+  if (task.generator) task.generator->program = true;
+  std::string expected = text_in(msg, "expected");
+  if (expected.empty()) expected = expected_in_comment(task.answer.function_body);
+  if (!expected.empty()) task.expected = expected;
+  task.any_order = msg["any_order"] == true;
+  task.strict = msg["strict"] == true;
+  return true;
+}
+
 namespace {
 
 // The answer in words a person would use: a list's values, not its structs.
@@ -342,6 +371,27 @@ Json::Value edit_json(const MidRunEdit &e) {
   j["before"] = readable(e.before);
   j["after"] = readable(e.after);
   return j;
+}
+
+Json::Value check_json(const crix::check::Finding &f, const TracePipelineResult &res, const AnswerLines &lines) {
+  Json::Value c;
+  c["found"] = f.found;
+  c["tried"] = f.tried;
+  c["compared"] = f.compared;
+  if (!f.note.empty()) c["note"] = f.note;
+  if (!f.found) return c;
+  c["how"] = crix::check::how_name(f.how);
+  c["example"] = f.example;
+  c["step"] = Json::UInt64(crix::check::step_of(f, res.trace, lines));
+  if (f.how == crix::check::Finding::WRONG) {
+    c["expected"] = f.expected;
+    c["got"] = f.got;
+  }
+  if (!f.reason.empty()) c["reason"] = f.reason;
+  if (f.line > 0) c["line"] = f.line;
+  if (!f.doubt.empty()) c["doubt"] = f.doubt;
+  if (!f.passes.empty()) c["passes"] = f.passes;
+  return c;
 }
 
 }  // namespace
@@ -412,7 +462,7 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
 
 namespace {
 
-// Answers `run` messages, one at a time.
+// Answers `run` and `check` messages, one at a time.
 class Engine {
 public:
   Engine(const TracePipelineConfig &defaults, const std::string &model_dir) : m_defaults(defaults) {
@@ -439,6 +489,7 @@ public:
           m_run = Json::nullValue;
           if (!parse_message(line, msg)) fail("message", "not a JSON message");
           else if (msg["type"] == "run") run(msg);
+          else if (msg["type"] == "check") check(msg);
           else fail("message", "unknown message type");
         }
       }
@@ -488,6 +539,32 @@ private:
     HarnessSpec answer;
     std::string err;
     if (!answer_from_message(msg, answer, err)) return fail("input", err);
+    trace(answer, edits_from_message(msg), nullptr);
+  }
+
+  // Looks for an input on which the answer fails, and traces it; the example if there is none.
+  void check(const Json::Value &msg) {
+    m_run = msg["run"];
+    crix::check::Task task;
+    std::string err;
+    if (!task_from_message(msg, task, err)) return fail("input", err);
+    if (!m_model.loaded()) return fail("model", m_model_error);   // before the long search
+    Json::Value stage;
+    stage["type"] = "stage";
+    stage["stage"] = "check";
+    send(stage);
+    const crix::check::Finding f = crix::check::find_failure(task);
+    if (!f.error.empty()) return fail("check", f.error);
+    if (f.found) {   // reruns are of this input
+      stage["stage"] = "found";
+      put_example(stage, f.answer);
+      send(stage);
+    }
+    trace(f.answer, {}, &f);
+  }
+
+  // Runs it in a debugger and sends the steps, with what `finding` says about them.
+  void trace(const HarnessSpec &answer, const std::vector<MidRunOverride> &edits, const crix::check::Finding *finding) {
     if (!m_model.loaded()) return fail("model", m_model_error);
     auto on_stage = [&](TracePipelineStage s) {
       Json::Value m;
@@ -497,7 +574,7 @@ private:
     };
     TracePipelineConfig cfg = m_defaults;
     cfg.model = &m_model;
-    cfg.mid_run_overrides = edits_from_message(msg);
+    cfg.mid_run_overrides = edits;
     const TracePipelineResult res = run_answer(answer, cfg, on_stage);
     const AnswerLines lines(res.harness, answer.function_body);
     if (!res.success())
@@ -510,6 +587,7 @@ private:
             return e.request.step_index == ov.step_index && e.request.var_name == ov.var_name;
           }))
         m["edits"].append(edit_json({ov, false, "", ""}));
+    if (finding) m["check"] = check_json(*finding, res, lines);
     send(m);
   }
 

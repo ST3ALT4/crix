@@ -4,6 +4,7 @@
 // `crix --stdio`: traces answers for an editor or for the web page's server.
 // One JSON message per line on stdin and stdout; docs/PROTOCOL.md lists them.
 
+#include "check/checker.h"
 #include "runtime/answer_lines.h"
 #include "runtime/harness_generator.h"
 #include "runtime/trace_pipeline.h"
@@ -11,7 +12,7 @@
 #include <json/json.h>
 #include <string>
 
-// Reads `run` messages until stdin closes, one run at a time. To cancel a run,
+// Reads `run` and `check` messages until stdin closes, one run at a time. To cancel a run,
 // send SIGTERM: the engine removes its temporary files and exits.
 int run_engine(const TracePipelineConfig &defaults, const std::string &model_dir);
 
@@ -24,6 +25,9 @@ bool parse_message(const std::string &line, Json::Value &out);
 // message has no code, language or input.
 std::string run_message(const HarnessSpec &answer);
 bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::string &error);
+
+// What a `check` message asks for.
+bool task_from_message(const Json::Value &msg, crix::check::Task &task, std::string &error);
 
 // The `edits` of a `run` message; malformed ones are left out.
 std::vector<MidRunOverride> edits_from_message(const Json::Value &msg);

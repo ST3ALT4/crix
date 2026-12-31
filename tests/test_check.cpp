@@ -190,6 +190,45 @@ int test_doctor() {
   return 0;
 }
 
+struct Case {
+  const char *name, *language, *code;
+  const char *reference_language, *reference;   // "" = none
+  const char *input;
+  bool program;
+  const char *how;      // "wrong", "crash", "endless", "" = none is found
+  const char *reason;   // starts so
+  int line;             // of the step it shows; 0 = any
+};
+
+const char *const BRUTE_SUM = "n = int(input())\na = list(map(int, input().split()))\n"
+                              "print(max(sum(a[i:j]) for i in range(n) for j in range(i + 1, n + 1)))\n";
+const char *const BRUTE_PAIR = "class Solution:\n    def twoSum(self, nums, target):\n        for i in range(len(nums)):\n            for j in range(i):\n"
+                               "                if nums[i] + nums[j] == target:\n                    return [j, i]\n        return []\n";
+
+const Case CASES[] = {
+    {"a list with only negative numbers", "cpp",
+     "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n  int n;\n  cin >> n;\n  int best = 0, sum = 0;\n  while (n--) {\n    int x;\n    cin >> x;\n"
+     "    sum = max(0, sum + x);\n    best = max(best, sum);\n  }\n  cout << best << endl;\n}\n",
+     "python", BRUTE_SUM, "8\n-1 3 -2 5 3 -5 2 2\n", true, "wrong", "", 0},
+    {"overflow", "cpp", "#include <iostream>\nint main() {\n  int n, sum = 0;\n  std::cin >> n;\n  for (int x; n-- && std::cin >> x;)\n    sum += x;\n  std::cout << sum;\n}\n",
+     "", "", "3\n10 70 20\n", true, "crash", "signed integer overflow", 6},
+    {"one too far in C", "c", "int largest(int* nums, int numsSize) {\n    int best = nums[0];\n    for (int i = 0; i < numsSize; i++)\n        if (nums[i + 1] > best)\n            best = nums[i + 1];\n"
+     "    return best;\n}\n", "", "", "nums = [3,1,2]", false, "crash", "", 4},
+    {"a search that stands still", "python", "class Solution:\n    def search(self, nums, target):\n        lo, hi = 0, len(nums) - 1\n        while lo < hi:\n            mid = (lo + hi) // 2\n"
+     "            if nums[mid] <= target:\n                lo = mid\n            else:\n                hi = mid - 1\n        return lo\n",
+     "", "", "nums = [1,3,5], target = 1", false, "endless", "still running", 0},
+    {"the example itself", "go", "func last(nums []int) int {\n\treturn nums[len(nums)]\n}\n", "", "", "nums = [1,2]", false, "crash", "index out of range [2]", 2},
+    {"an empty stack in Rust", "rust", "impl Solution {\n    pub fn is_valid(s: String) -> bool {\n        let mut open = vec![];\n        for c in s.chars() {\n            if c == '(' {\n"
+     "                open.push(c);\n            } else {\n                open.pop().unwrap();\n            }\n        }\n        open.is_empty()\n    }\n}\n",
+     "", "", "s = \"()\"", false, "crash", "called `Option::unwrap()`", 8},
+    {"the same element twice", "cpp", "vector<int> twoSum(vector<int>& nums, int target) {\n    for (int i = 0; i < nums.size(); i++)\n        for (int j = 0; j < nums.size(); j++)\n"
+     "            if (nums[i] + nums[j] == target) return {min(i, j), max(i, j)};\n    return {};\n}\n",
+     "python", BRUTE_PAIR, "nums = [3,2,4], target = 6", false, "wrong", "", 0},
+    {"a right answer", "python", "class Solution:\n    def twoSum(self, nums, target):\n        seen = {}\n        for i, x in enumerate(nums):\n            if target - x in seen:\n"
+     "                return [seen[target - x], i]\n            seen.setdefault(x, i)\n        return []\n",
+     "python", BRUTE_PAIR, "nums = [2,7,11,15], target = 9", false, "", "", 0},
+};
+
 // The results of every type come out as LeetCode writes them, in each language.
 struct Shown { const char *language, *code, *input, *expected; };
 const Shown SHOWN[] = {
@@ -226,6 +265,24 @@ Json::Value run(const Json::Value &m) {
   Crix crix({"--stdio"});
   crix.send(m);
   return crix.next({"result", "error"}, 120);
+}
+
+int check_case(const Case &c) {
+  if (!can_run(c.language)) return 0;
+  Json::Value m = message("check", c.language, c.code, c.input, c.program);
+  if (*c.reference) {
+    m["reference"]["language"] = c.reference_language;
+    m["reference"]["code"] = c.reference;
+  }
+  const Json::Value r = run(m), &f = r["check"];
+  const bool found = *c.how != 0;
+  const Json::Value &step = r["steps"][f["step"].asUInt()];
+  if (r["type"] == "result" && f["found"] == found &&
+      (!found || (f["how"] == c.how && f["reason"].asString().rfind(c.reason, 0) == 0 && (c.line == 0 || step["line"] == c.line) &&
+                  (f["how"] != "wrong" || (f.isMember("expected") && f["expected"] != f["got"])))))
+    return 0;
+  std::cerr << c.name << ": not as expected: " << json_line(f) << " " << r["input"] << r["stdin"] << r["message"] << " line " << step["line"] << "\n";
+  return 1;
 }
 
 // The example is right if its output is the expected one, and else `got` is what came out.
@@ -273,6 +330,7 @@ int check_program(const Program &p) {
 int run_check_tests() {
   if (test_outputs() || test_reasons() || test_inputs_like_stdin() || test_inputs_like_arguments() || test_comments() || test_doctor()) return 1;
   std::vector<std::function<int()>> all;
+  for (const Case &c : CASES) all.push_back([&c] { return check_case(c); });
   for (const Program &p : PROGRAMS) all.push_back([&p] { return check_program(p); });
   for (const Shown &s : SHOWN) all.push_back([&s] { return check_shown(s); });
   std::atomic<size_t> next{0};
