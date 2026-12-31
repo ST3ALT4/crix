@@ -1,7 +1,7 @@
 {
   "name": "crix",
   "displayName": "CRIX",
-  "description": "See how your LeetCode answer runs, step by step: its arrays, lists, trees and graphs, with a sentence for each step.",
+  "description": "Why does your LeetCode, CSES or Codeforces answer fail? Finds a small input that breaks it and shows the run step by step: its arrays, lists, trees and graphs.",
   "version": "0.1.0",
   "publisher": "crix",
   "private": true,
@@ -40,6 +40,12 @@
         "category": "CRIX"
       },
       {
+        "command": "crix.check",
+        "title": "Find Why It Fails",
+        "category": "CRIX",
+        "icon": "$(bug)"
+      },
+      {
         "command": "crix.next",
         "title": "Next Step",
         "category": "CRIX"
@@ -58,6 +64,16 @@
         "command": "crix.stop",
         "title": "Stop",
         "category": "CRIX"
+      },
+      {
+        "command": "crix.install",
+        "title": "Install or Update CRIX",
+        "category": "CRIX"
+      },
+      {
+        "command": "crix.doctor",
+        "title": "Check the Compilers and Debuggers",
+        "category": "CRIX"
       }
     ],
     "menus": {
@@ -75,6 +91,10 @@
         },
         {
           "command": "crix.runWithInput",
+          "when": "editorLangId =~ /^(c|cpp|python|rust|go)$/"
+        },
+        {
+          "command": "crix.check",
           "when": "editorLangId =~ /^(c|cpp|python|rust|go)$/"
         },
         {
@@ -106,7 +126,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Path of the `crix` program. Empty: the build next to this extension, else `crix` on the PATH. On Windows a path inside WSL, for example `~/crix/build/crix`."
+          "markdownDescription": "Path of the `crix` program. Empty: the build next to this extension, else the one that *CRIX: Install or Update CRIX* installs, else `crix` on the PATH. On Windows a path inside WSL, for example `~/crix/build/crix`."
         },
         "crix.arguments": {
           "type": "array",
@@ -131,7 +151,7 @@
         "crix.codeLens": {
           "type": "boolean",
           "default": true,
-          "description": "Show \"Run in CRIX\" above example inputs in comments."
+          "description": "Show \"Run in CRIX\" and \"Why does it fail?\" above example inputs in comments, and above programs."
         }
       }
     },
@@ -140,6 +160,12 @@
         "command": "crix.run",
         "key": "ctrl+alt+x",
         "mac": "cmd+alt+x",
+        "when": "editorTextFocus && editorLangId =~ /^(c|cpp|python|rust|go)$/"
+      },
+      {
+        "command": "crix.check",
+        "key": "ctrl+alt+w",
+        "mac": "cmd+alt+w",
         "when": "editorTextFocus && editorLangId =~ /^(c|cpp|python|rust|go)$/"
       },
       {
@@ -167,13 +193,15 @@
     "algorithm",
     "visualizer",
     "debugger",
-    "data structures"
+    "data structures",
+    "cses",
+    "codeforces"
   ],
   "extensionKind": [
     "workspace"
   ],
   "scripts": {
-    "package": "bun x @vscode/vsce package --no-dependencies --skip-license -o crix.vsix",
+    "package": "cp ../../install.sh . && bun x @vscode/vsce package --no-dependencies --skip-license -o crix.vsix",
     "test": "bun test test/answers.test.js"
   }
 }

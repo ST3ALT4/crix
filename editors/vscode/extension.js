@@ -1,18 +1,19 @@
 // Runs the open answer in crix, shows its page in a tab beside the code, and
 // marks the line the page is at.
 const vscode = require("vscode");
-const { inputs, problems } = require("./answers");
-const { start } = require("./crix");
+const path = require("path");
+const { helpers, inputs, installCommands, isProgram, languageOf, problems, stdinInComment } = require("./answers");
+const { doctor, install, start, terminal } = require("./crix");
 
 const LANGUAGES = ["c", "cpp", "python", "rust", "go"];
 const EXAMPLE = "nums = [2,7,11,15], target = 9";
-const STAGES = { harness: "setting up", lsp: "reading the code", compile: "compiling", trace: "running", plan: "planning" };
+const STAGES = { check: "looking for a failing input", harness: "setting up", lsp: "reading the code", compile: "compiling", trace: "running", plan: "planning" };
 
 let memory, output, marker, squiggles, status, lenses; // made once
 let crix; // the running program
 let html; // its page; undefined until crix sent it
 let panel; // the tab
-let answer; // { uri, version, input } of the code being shown
+let answer; // { uri, version, input or stdin } of the code being shown
 let last, lastStep, loaded = false; // what a reloaded page has to be told
 
 const same = (a, b) => a?.toString() === b?.toString();
@@ -48,6 +49,7 @@ function underline() {
   const document = shown();
   if (!document) return;
   const found = last.type === "error" && last.stage === "compile" ? problems(last.message)
+    : last.check?.line ? [{ line: last.check.line, column: 0, text: `CRIX found an input on which this fails: ${last.check.reason}` }]
     : last.ended?.how === "crashed" && last.ended.line ? [{ line: last.ended.line, column: 0, text: `The answer crashes here: ${last.ended.reason}` }] : [];
   squiggles.set(document.uri, found.filter((p) => p.line >= 1 && p.line <= document.lineCount).map((p) => {
     const line = document.lineAt(p.line - 1);
@@ -71,6 +73,7 @@ function receive(m) {
     last = m;
     lastStep = undefined;
     if (m.type !== "stage") underline();
+    if (m.type === "error" && ["trace", "check", "compile"].includes(m.stage)) checkTools();
     mark();
     tellStatus();
     toPage(m);
@@ -80,10 +83,38 @@ function receive(m) {
 async function ended(why, missing) {
   stop();
   output.appendLine(why);
-  const setUp = "Open Settings", log = "Show Log";
-  const chosen = await vscode.window.showErrorMessage(`CRIX: ${why.split("\n").slice(0, 3).join(" ")}`, ...(missing ? [setUp, log] : [log]));
+  const get = "Install CRIX", setUp = "Open Settings", log = "Show Log";
+  const chosen = await vscode.window.showErrorMessage(`CRIX: ${why.split("\n").slice(0, 3).join(" ")}`, ...(missing ? [get, setUp, log] : [log]));
+  if (chosen === get) install();
   if (chosen === setUp) vscode.commands.executeCommand("workbench.action.openSettings", "crix.");
   if (chosen === log) output.show();
+}
+
+// Are the compiler and the debugger there? Tells once, and only if not, unless `asked`.
+let checked = new Set();
+async function checkTools(asked) {
+  const document = shown() ?? vscode.window.activeTextEditor?.document;
+  const language = isAnswer(document) ? document.languageId : "cpp";
+  if (!asked && checked.has(language)) return;
+  checked.add(language);
+  const found = await doctor(language);
+  if (!found) {
+    if (asked && await vscode.window.showWarningMessage("CRIX is not installed.", "Install CRIX")) install();
+    return;
+  }
+  output.appendLine(found.text);
+  if (found.ready) {
+    if (asked) vscode.window.showInformationMessage("CRIX: everything is installed.");
+    return;
+  }
+  const commands = installCommands(found.text), open = "Install in Terminal", log = "Show Details";
+  const chosen = await vscode.window.showWarningMessage(`CRIX: ${found.text.split("\n").find((l) => /missing|not installed|not allowed/.test(l)) ?? "something is missing"}.`,
+    ...(commands.length ? [open, log] : [log]));
+  if (chosen === log) output.show();
+  if (chosen !== open) return;
+  const t = terminal("CRIX tools");
+  t.show();
+  t.sendText(commands.join(" && "), false); // the user reads it, and presses Enter
 }
 
 function openTab() {
@@ -104,7 +135,8 @@ function openTab() {
       lastStep = m;
       mark();
       tellStatus();
-    } else if (m.type === "rerun" || m.type === "cancel") crix?.send(m);
+    } else if (m.type === "check") checkAgain(m);
+    else if (m.type === "rerun" || m.type === "cancel") crix?.send(m);
   });
   // Its script and styles are in the page itself; nothing may be loaded from outside.
   made.webview.html = html.replace("<head>", () => `<head>
@@ -112,6 +144,7 @@ function openTab() {
 }
 
 const key = (uri) => `input ${uri}`;
+const referenceKey = (uri) => `reference ${uri}`;
 
 // Asks for an example input, and remembers it for this file. The file stays as it is.
 async function ask(document) {
@@ -125,8 +158,79 @@ async function ask(document) {
   return input.trim();
 }
 
-function runDocument(document, input) {
-  answer = { uri: document.uri, version: document.version, input };
+const beside = (document, name) => vscode.Uri.joinPath(document.uri, "..", name);
+const nameOf = (document) => path.posix.basename(document.uri.path);
+async function read(uri) {
+  const open = vscode.workspace.textDocuments.find((d) => same(d.uri, uri)); // unsaved changes count
+  if (open) return open.getText();
+  try { return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)); } catch { return undefined; }
+}
+
+// What a program reads: its "stdin:" comment, or the file "name.in" beside it. Undefined if the user has to write that first.
+async function stdinOf(document) {
+  const name = nameOf(document).replace(/\.\w+$/, "") + ".in", uri = beside(document, name);
+  const text = stdinInComment(document.getText()) ?? (document.isUntitled ? undefined : await read(uri));
+  if (text !== undefined) return text;
+  if (!/\b(?:cin|scanf|gets|getline|getchar|input|stdin|Scan\w*|read_line)\b/.test(document.getText())) return ""; // Project Euler
+  const make = `Create ${name}`;
+  const chosen = await vscode.window.showInformationMessage(`CRIX: what does this program read? Put the example input in a file ${name} beside it, or after a comment "stdin:".`,
+    ...(document.isUntitled ? [] : [make]), "It Reads Nothing");
+  if (chosen === "It Reads Nothing") return "";
+  if (chosen !== make) return undefined;
+  await vscode.workspace.fs.writeFile(uri, new Uint8Array());
+  await vscode.window.showTextDocument(uri, { viewColumn: vscode.ViewColumn.Beside });
+  return undefined;
+}
+
+// Asks for a slow answer to compare with, and remembers it for this file. null = compare with none; undefined if the user backs out.
+async function pickReference(document) {
+  const pick = "$(file-code) Compare with a slow answer that is right…", crash = "$(zap) Only look for crashes and endless loops";
+  const chosen = await vscode.window.showQuickPick([{ label: pick, detail: `Finds wrong outputs. CRIX takes a file like ${nameOf(document).replace(/(\.\w+)$/, "_brute$1")} by itself.` }, { label: crash }],
+    { title: "CRIX: why does it fail?", ignoreFocusOut: true });
+  if (chosen?.label === crash) return null;
+  const [file] = chosen ? await vscode.window.showOpenDialog({ title: "A slow answer that is surely right", filters: { Answers: ["c", "cpp", "cc", "py", "rs", "go"] } }) ?? [] : [];
+  if (file) await memory.update(referenceKey(document.uri), file.toString());
+  return file;
+}
+
+// The slow answer, and the program that makes inputs, for a `check`. Undefined if the user backs out.
+async function compareWith(document) {
+  const load = async (uri) => ({ language: languageOf(uri.path), code: (await read(uri) ?? "").replace(/\r\n/g, "\n") });
+  const files = document.isUntitled ? [] : (await vscode.workspace.fs.readDirectory(beside(document, "."))).map(([name]) => name);
+  const { reference, generator } = helpers(nameOf(document), files);
+  const kept = memory.get(referenceKey(document.uri)), remembered = kept && vscode.Uri.parse(kept);
+  const slow = reference ? beside(document, reference) : remembered && await read(remembered) !== undefined ? remembered : await pickReference(document);
+  if (slow === undefined) return undefined;
+  return { ...(generator && { generator: await load(beside(document, generator)) }), ...(slow && { reference: await load(slow) }) };
+}
+
+// The answer at `uri`, or the open one; undefined, and the user is told, if it is none.
+async function answerAt(uri) {
+  const document = uri instanceof vscode.Uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
+  if (isAnswer(document)) return document;
+  vscode.window.showWarningMessage("CRIX: open a C, C++, Python, Rust or Go file first.");
+}
+
+// Looks for a small input on which the open answer fails, and shows that run.
+async function check(uri) {
+  const document = await answerAt(uri);
+  if (!document) return;
+  const example = await exampleOf(document);
+  const more = example && await compareWith(document);
+  if (more) runDocument(document, example, { type: "check", ...more });
+}
+
+// From the page: of the code it shows.
+async function checkAgain(m) {
+  const document = shown();
+  if (!document || !current(document) || m.strict || m.any_order) return crix?.send(m); // crix has the slow answer already
+  const more = await compareWith(document);
+  if (more) crix?.send({ ...m, ...more });
+  else if (last) toPage(last); // it waits for an answer
+}
+
+function runDocument(document, example, message = { type: "run" }) {
+  answer = { uri: document.uri, version: document.version, ...example };
   last = lastStep = undefined;
   squiggles.clear();
   mark();
@@ -135,31 +239,42 @@ function runDocument(document, input) {
     vscode.commands.executeCommand("setContext", "crix.running", true);
   }
   tellStatus();
-  crix.send({ type: "run", language: document.languageId, code: document.getText().replace(/\r\n/g, "\n"), input, result: true });
+  crix.send({ language: document.languageId, code: document.getText().replace(/\r\n/g, "\n"), ...example, result: true, ...message });
   if (html) openTab();
+}
+
+// { input } or { stdin }; undefined if the user has to write it first.
+async function exampleOf(document, given) {
+  if (isProgram(document.getText(), document.languageId)) {
+    const stdin = await stdinOf(document);
+    return stdin === undefined ? undefined : { stdin: stdin.replace(/\r\n/g, "\n") };
+  }
+  const input = given || inputs(document.getText())[0]?.input || memory.get(key(document.uri)) || await ask(document);
+  return input && { input };
 }
 
 // `input`: from the line above the code that was clicked.
 async function run(uri, input) {
-  const document = uri instanceof vscode.Uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
-  if (!isAnswer(document)) return vscode.window.showWarningMessage("CRIX: open a C, C++, Python, Rust or Go file first.");
-  const example = (typeof input === "string" && input) || inputs(document.getText())[0]?.input || memory.get(key(document.uri)) || await ask(document);
+  const document = await answerAt(uri);
+  if (!document) return;
+  const example = await exampleOf(document, typeof input === "string" && input);
   if (example) runDocument(document, example);
 }
 
 async function runWithInput() {
   const document = vscode.window.activeTextEditor?.document;
-  if (!isAnswer(document)) return run();
+  if (!isAnswer(document) || isProgram(document.getText(), document.languageId)) return run();
   const input = await ask(document);
-  if (input) runDocument(document, input);
+  if (input) runDocument(document, { input });
 }
 
 // The changed code, with the input it had. One in a comment may have changed too.
 function again() {
   const document = shown();
   if (!document) return run();
+  if (answer.stdin !== undefined) return run(document.uri);
   const written = inputs(document.getText()).map((i) => i.input);
-  runDocument(document, written.length && !written.includes(answer.input) && answer.input !== memory.get(key(document.uri)) ? written[0] : answer.input);
+  runDocument(document, { input: written.length && !written.includes(answer.input) && answer.input !== memory.get(key(document.uri)) ? written[0] : answer.input });
 }
 
 function stop() {
@@ -177,8 +292,11 @@ function stop() {
 
 // "Run in CRIX" above each example input.
 const provideCodeLenses = (document) => !vscode.workspace.getConfiguration("crix").get("codeLens") ? [] :
-  inputs(document.getText()).map(({ line, input }) => new vscode.CodeLens(new vscode.Range(line, 0, line, 0),
-    { title: "$(debug-line-by-line) Run in CRIX", command: "crix.run", arguments: [document.uri, input] }));
+  (isProgram(document.getText(), document.languageId) ? [{ line: 0 }] : inputs(document.getText())).flatMap(({ line, input }) => {
+    const range = new vscode.Range(line, 0, line, 0);
+    return [new vscode.CodeLens(range, { title: "$(debug-line-by-line) Run in CRIX", command: "crix.run", arguments: [document.uri, input] }),
+      new vscode.CodeLens(range, { title: "Why does it fail?", command: "crix.check", arguments: [document.uri] })];
+  });
 
 // A variable's value at the step the page is at.
 function provideHover(document, position) {
@@ -203,7 +321,7 @@ function activate(context) {
     overviewRulerColor: new vscode.ThemeColor("editorInfo.foreground"),
     after: { margin: "0 0 0 2em", color: new vscode.ThemeColor("editorInfo.foreground"), fontStyle: "italic" },
   });
-  const commands = { run, runWithInput, again, stop, show: () => (html ? openTab() : output.show()),
+  const commands = { run, check, install, doctor: () => checkTools(true), runWithInput, again, stop, show: () => (html ? openTab() : output.show()),
     next: () => toPage({ type: "move", by: 1 }), previous: () => toPage({ type: "move", by: -1 }) };
   context.subscriptions.push(output, squiggles, status, lenses, marker,
     ...Object.entries(commands).map(([name, f]) => vscode.commands.registerCommand(`crix.${name}`, f)),

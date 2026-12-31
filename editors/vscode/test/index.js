@@ -61,6 +61,16 @@ exports.run = async () => {
   await editor.edit((e) => e.insert(new vscode.Position(1, 0), "\n"));
   assert.match(state().status, /code changed/);
 
+  // A program with a bug, its input and a slow answer beside it.
+  await open("programs/max_subarray.cpp");
+  await vscode.commands.executeCommand("crix.run");
+  await wait("the program", () => state().last?.type === "result" && state().last.stdin?.startsWith("8\n") && state().lastStep, 40000);
+  await vscode.commands.executeCommand("crix.check");
+  await wait("the failing input", () => state().last?.check?.found && state().lastStep, 60000);
+  assert.equal(state().last.check.how, "wrong");
+  assert.ok(+state().last.check.expected < 0, "only negative numbers");
+  if (process.env.CRIX_TEST_HOLD) await new Promise((r) => setTimeout(r, +process.env.CRIX_TEST_HOLD));
+
   await vscode.commands.executeCommand("crix.stop");
   await wait("crix to leave", () => !alive(pid));
   assert.deepEqual([state().running, state().open], [false, false]);

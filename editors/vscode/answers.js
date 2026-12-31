@@ -22,4 +22,42 @@ function problems(message) {
   return out;
 }
 
-module.exports = { inputs, problems };
+// Whether the code is a program of its own, which reads stdin, not a function to call: as crix decides it.
+function isProgram(code, language) {
+  if (inputs(code).length) return false;
+  if (language === "python") {
+    const bare = code.replace(/("""|''')[\s\S]*?\1/g, "").replace(/#.*/g, "");
+    return bare.split("\n").some((l) => /^(?:for|while|if|with|try|print)\b/.test(l)
+      || (/^\w/.test(l) && !/^(?:import|from|def|class|async)\b/.test(l) && (/^\w+ *[(.]/.test(l) || /\b(?:input|stdin)\b/.test(l))));
+  }
+  const bare = code.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+  return (language === "go" ? /\bfunc\s+main\s*\(/ : language === "rust" ? /\bfn\s+main\s*\(/ : /\bmain\s*\([^)]*\)\s*\{/).test(bare);
+}
+
+// The comment lines after "// stdin:", or undefined if there is none.
+function stdinInComment(code) {
+  // The same mark on each line: "#include" after "//" lines is code.
+  const m = /^[ \t]*(\/\/|#)[ \t]*[Ss]tdin:(.*)((?:\n[ \t]*\1.*)*)/m.exec(code.replace(/\r\n/g, "\n"));
+  if (!m) return undefined;
+  const rest = m[3].split("\n").slice(1).map((l) => l.replace(/^[ \t]*(?:\/\/|#) ?/, ""));
+  return [m[2].trim(), ...rest].filter((l, i) => i || l).map((l) => l + "\n").join("");
+}
+
+const EXTENSIONS = { c: "c", h: "c", cpp: "cpp", cc: "cpp", cxx: "cpp", py: "python", rs: "rust", go: "go" };
+const languageOf = (file) => EXTENSIONS[/\.(\w+)$/.exec(file)?.[1]];
+
+// Among the files beside an answer: the slow answer to compare it with, and the program that prints inputs.
+function helpers(name, files) {
+  const base = name.replace(/\.\w+$/, "");
+  const find = (words) => {
+    const code = files.filter((f) => f !== name && languageOf(f));
+    const named = (test) => code.find((f) => test(f.replace(/\.\w+$/, "").toLowerCase()));
+    return named((f) => words.some((w) => [`${base}_${w}`, `${base}-${w}`, `${base}.${w}`].some((n) => n.toLowerCase() === f))) ?? named((f) => words.includes(f));
+  };
+  return { reference: find(["brute", "slow", "reference", "ref"]), generator: find(["gen", "generator"]) };
+}
+
+// What `crix --doctor` tells to type, if something is missing.
+const installCommands = (text) => text.split("\n").filter((l) => l.startsWith("  $ ")).map((l) => l.slice(4));
+
+module.exports = { inputs, problems, isProgram, stdinInComment, languageOf, helpers, installCommands };

@@ -1,8 +1,10 @@
 # CRIX
 
-See how your LeetCode answer runs, step by step: its arrays, lists, trees and graphs, with a plain sentence for each step. For C, C++, Python, Rust and Go. Everything runs on your computer, in a sandbox.
+Why does your answer fail? CRIX finds a small input that breaks it, and shows the run step by step: its arrays, lists, trees and graphs, with a plain sentence for each step. For C, C++, Python, Rust and Go. Everything runs on your computer, in a sandbox.
 
-This extension needs the `crix` program: [how to build it](https://github.com/ST3ALT4/crix#build). Set `crix.path` to it, unless it is on your PATH.
+It works with LeetCode functions and with programs that read stdin (CSES, Codeforces, Project Euler).
+
+This extension needs the `crix` program, and offers to install it the first time (Linux and WSL2; on macOS [build it](https://github.com/ST3ALT4/crix#build) and set `crix.path`). *CRIX: Check the Compilers and Debuggers* tells what else is missing.
 
 ## Use
 
@@ -10,8 +12,16 @@ This extension needs the `crix` program: [how to build it](https://github.com/ST
 2. Click **Run in CRIX** above that comment, press the CRIX button at the top right, or `Ctrl+Alt+X` (`Cmd+Alt+X`).
 3. Step in the CRIX tab, or with `Ctrl+Alt+.` and `Ctrl+Alt+,`. The line that runs is marked in your code; point at a variable to see its value at that step.
 
+For a program, put the example input in `name.in` beside `name.cpp`, or in comment lines after `// stdin:`.
+
+## Why does it fail?
+
+Click **Why does it fail?** or press `Ctrl+Alt+W` (`Cmd+Alt+W`). CRIX tries hundreds of small inputs like your example and opens the smallest that crashes or hangs. With a slow answer that is surely right, it finds wrong outputs too: call it `name_brute.py` (any of the languages) in the same folder, or choose a file when CRIX asks. If your example's shape is unusual, a `name_gen.py` that reads `seed size` and prints an input helps.
+
+## More
+
 Compiler errors and crashes are underlined in the code. After a change, click *code changed* in the status bar to run it again, or turn on `crix.runOnSave`. Several `input:` comments each get their own **Run in CRIX**.
 
 ## Windows
 
-CRIX runs in WSL2. Install it with `wsl --install`, build `crix` inside it, and set `crix.path` to its path there, for example `~/crix/build/crix`. With several distributions, choose one in `crix.wslDistribution`. Your files can stay on Windows.
+CRIX runs in WSL2. Install it with `wsl --install`, and let the extension install `crix` there. For your own build, set `crix.path` to its path in WSL, for example `~/crix/build/crix`. With several distributions, choose one in `crix.wslDistribution`. Your files can stay on Windows.
