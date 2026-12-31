@@ -8,7 +8,20 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The program, the extension and the tag have one version
+        run: |
+          program=$(sed -n 's/^project(crix VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          extension=$(jq -r .version editors/vscode/package.json)
+          echo "program $program, extension $extension, $GITHUB_REF_NAME"
+          [ "$program" = "$extension" ]
+          case $GITHUB_REF in refs/tags/*) [ "$GITHUB_REF_NAME" = "v$program" ] ;; esac
+
   linux:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +51,7 @@ jobs:
           path: package/*
 
   extension:
+    needs: version
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +68,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:   # tokens of the two shops; without one, that shop is skipped
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -62,3 +79,11 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+      # After the release: the extension installs the program from there.
+      - uses: oven-sh/setup-bun@v2
+      - name: VS Code Marketplace
+        if: ${{ env.VSCE_PAT != '' }}
+        run: bun x @vscode/vsce publish --packagePath files/crix.vsix
+      - name: Open VSX, for VSCodium and Cursor
+        if: ${{ env.OVSX_PAT != '' }}
+        run: bun x ovsx publish files/crix.vsix
