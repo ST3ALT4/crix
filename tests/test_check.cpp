@@ -288,6 +288,19 @@ int check_case(const Case &c) {
   return 1;
 }
 
+// The reason for a crash keeps to a length that can be shown, and whole characters.
+int check_long_reason() {
+  if (!can_run("python")) return 0;
+  Task t;
+  crix::language_from_name("python", t.answer.language);
+  t.answer.function_body = "def f(n):\n    raise ValueError('é' * 200000)\n";
+  t.answer.inputs = parse_example_inputs("n = 3");
+  const Finding f = find_failure(t);
+  if (f.found && f.reason.rfind("ValueError: é", 0) == 0 && f.reason.size() < 310 && f.reason.substr(f.reason.size() - 5) == "é…") return 0;
+  std::cerr << "a long reason: " << f.reason.size() << " bytes " << f.error << "\n";
+  return 1;
+}
+
 // The example is right if its output is the expected one, and else `got` is what came out.
 int check_shown(const Shown &s) {
   if (!can_run(s.language)) return 0;
@@ -336,6 +349,7 @@ int run_check_tests() {
   for (const Case &c : CASES) all.push_back([&c] { return check_case(c); });
   for (const Program &p : PROGRAMS) all.push_back([&p] { return check_program(p); });
   for (const Shown &s : SHOWN) all.push_back([&s] { return check_shown(s); });
+  all.push_back(check_long_reason);
   std::atomic<size_t> next{0};
   std::atomic<int> failed{0};
   std::vector<std::thread> workers;

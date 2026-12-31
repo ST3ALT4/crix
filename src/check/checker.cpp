@@ -29,7 +29,7 @@ using Clock = std::chrono::steady_clock;
 using std::chrono::milliseconds;
 
 constexpr milliseconds ANSWER_LIMIT{2000}, REFERENCE_LIMIT{4000};
-constexpr size_t MAX_OUTPUT = 200000;
+constexpr size_t MAX_OUTPUT = 200000, MAX_REASON = 300;
 
 std::vector<std::string> words(const std::string &s) {
   std::istringstream in(s);
@@ -82,6 +82,14 @@ void sort_json(Json::Value &v) {
   for (Json::Value &i : items) v.append(i);
 }
 
+// An exception may have a text of any length.
+std::string shortened(std::string s) {
+  if (s.size() <= MAX_REASON) return s;
+  size_t end = MAX_REASON;
+  while (end > 0 && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) --end;   // not inside a character
+  return s.substr(0, end) + "…";
+}
+
 struct Outcome {
   enum How { OK, CRASH, ENDLESS } how = OK;
   std::string output, reason;
@@ -131,7 +139,7 @@ public:
     }
     if (out.output.size() > MAX_OUTPUT) out.output.resize(MAX_OUTPUT);
     int line = 0;
-    out.reason = crash_reason(err, m_source, line);
+    out.reason = shortened(crash_reason(err, m_source, line));
     out.line = m_lines.line(line);
     if (*status == 0) {
       if (err.find("runtime error: ") == std::string::npos) return {Outcome::OK, out.output, "", false, 0};
