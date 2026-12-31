@@ -267,14 +267,14 @@ std::vector<MidRunOverride> edits_from_message(const Json::Value &msg) {
   return out;
 }
 
-std::string run_message(const HarnessSpec &answer) {
+Json::Value run_message(const HarnessSpec &answer) {
   Json::Value m;
   m["type"] = "run";
   m["language"] = language_name(answer.language);
   m["code"] = answer.function_body;
   if (!answer.function_name.empty()) m["function"] = answer.function_name;
   put_example(m, answer);
-  return json_line(m);
+  return m;
 }
 
 bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::string &error) {

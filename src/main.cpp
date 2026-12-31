@@ -34,6 +34,10 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "                        (default: the answer's \"// input: ...\" comment line)\n"
      << "  --stdin=<file>        What a program reads (default: its \"// stdin:\" comment, or the .in file\n"
      << "                        beside it)\n"
+     << "  --check               Look for an input on which the answer crashes or does not end, and show that\n"
+     << "  --reference=<file>    The same, and compare with a slow answer that is surely right\n"
+     << "  --generator=<file>    For --check: a program that reads \"seed size\" and prints an input\n"
+     << "  --any-order           For --reference: the output may come in any order\n"
      << "  --doctor              Show which tools are installed, and how to get the others\n"
      << "  --function=<name>     Function to call (default: the one whose parameters match the input)\n"
      << "  --serve               Print the page's localhost address instead of opening it\n"
@@ -71,7 +75,8 @@ struct CliOptions {
   std::string file;
   std::string input;      // --input, replaces the file's
   std::string function;   // --function
-  std::string stdin_file;
+  std::string stdin_file, reference, generator;
+  bool check = false, any_order = false;
   bool serve = false;     // the web page, unless --stdio alone
   bool open = false;      // no --serve: open the page too
   bool stdio = false;     // --stdio: messages on stdin/stdout
@@ -111,6 +116,16 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       opts.function = take_value(i, arg, "--function");
     } else if (arg == "--stdin" || arg.rfind("--stdin=", 0) == 0) {
       opts.stdin_file = take_value(i, arg, "--stdin");
+    } else if (arg == "--check") {
+      opts.check = true;
+    } else if (arg == "--reference" || arg.rfind("--reference=", 0) == 0) {
+      opts.reference = take_value(i, arg, "--reference");
+      opts.check = true;
+    } else if (arg == "--generator" || arg.rfind("--generator=", 0) == 0) {
+      opts.generator = take_value(i, arg, "--generator");
+      opts.check = true;
+    } else if (arg == "--any-order") {
+      opts.any_order = true;
     } else if (arg == "--doctor" || arg.rfind("--doctor=", 0) == 0) {
       const std::vector<crix::Part> parts = {{"Model", PlanModel::default_dir() + "/plan.json"}, {"Page", page_path()}};
       return crix::print_doctor(std::cout, parts, arg == "--doctor" ? "" : arg.substr(9)) ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -148,12 +163,12 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     }
   }
 
-  if (opts.stdio && !(opts.file.empty() && opts.input.empty() && opts.function.empty() && opts.stdin_file.empty())) {
+  if (opts.stdio && !(opts.file.empty() && opts.input.empty() && opts.function.empty() && opts.stdin_file.empty() && !opts.check)) {
     std::cerr << "Error: with --stdio the answer, its input and its function come in a message, not as options.\n";
     return EXIT_FAILURE;
   }
   if (opts.stdio) return -1;
-  if (opts.file.empty() && (!opts.input.empty() || !opts.function.empty() || !opts.stdin_file.empty())) {
+  if (opts.file.empty() && (!opts.input.empty() || !opts.function.empty() || !opts.stdin_file.empty() || opts.check)) {
     std::cerr << "Error: no answer file. Run with --help for usage.\n";
     return EXIT_FAILURE;
   }
@@ -187,6 +202,27 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     return EXIT_FAILURE;
   }
   return -1;
+}
+
+// The first message of the page's server. False if a file of --check cannot be read.
+bool first_message(const CliOptions& opts, Json::Value& m) {
+  m = run_message(opts.answer);
+  if (!opts.check) return true;
+  m["type"] = "check";
+  if (opts.any_order) m["any_order"] = true;
+  const std::pair<const char*, std::string> helpers[] = {{"reference", opts.reference}, {"generator", opts.generator}};
+  for (const auto& [key, path] : helpers) {
+    if (path.empty()) continue;
+    std::string code;
+    HarnessLanguage language;
+    if (!harness_language_from_path(path, language) || !crix::read_text_file(path, code)) {
+      std::cerr << "Error: could not read " << path << " as a .c, .cpp, .py, .rs or .go file\n";
+      return false;
+    }
+    m[key]["language"] = std::string(harness_extension(language)).substr(1);
+    m[key]["code"] = code;
+  }
+  return true;
 }
 
 // The options another crix needs to trace as this process would.
@@ -244,7 +280,7 @@ int main(int argc, char** argv) {
     scfg.editor = opts.stdio;
     scfg.open = opts.open && !opts.stdio;
     scfg.engine_args = engine_args(opts);
-    if (!opts.file.empty()) scfg.first_run = run_message(opts.answer);
+    if (!opts.file.empty() && !first_message(opts, scfg.first_run)) return EXIT_FAILURE;
     return run_server(scfg);
   }
   return opts.sandbox ? run_boxed(opts) : run_engine(opts.trace, opts.model_dir);

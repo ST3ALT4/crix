@@ -23,7 +23,7 @@ bool parse_message(const std::string &line, Json::Value &out);
 
 // The `run` message for an answer, and back. False with `error` set if the
 // message has no code, language or input.
-std::string run_message(const HarnessSpec &answer);
+Json::Value run_message(const HarnessSpec &answer);
 bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::string &error);
 
 // What a `check` message asks for.

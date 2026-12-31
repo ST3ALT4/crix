@@ -4,6 +4,8 @@
 // `crix --serve`: the web page on 127.0.0.1, behind a random token. Runs go to
 // a child `crix --stdio`, so a new run can replace one that is under way.
 
+#include <json/json.h>
+
 #include <string>
 #include <vector>
 
@@ -11,7 +13,7 @@ struct ServerConfig {
   bool editor = false;                    // an editor sends messages on stdin and reads stdout; exit when it leaves
   bool open = false;                      // open the page in the browser
   std::vector<std::string> engine_args;   // arguments of the child crix
-  std::string first_run;                  // `run` message to start with; empty: the code comes from the page or the editor
+  Json::Value first_run;                  // `run` or `check` message to start with; null: the code comes from the page or the editor
 };
 
 int run_server(const ServerConfig &cfg);

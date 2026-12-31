@@ -11,7 +11,7 @@ int run_server_tests() {
     a.language = HarnessLanguage::PYTHON;
     a.function_body = "def f(s):\n\treturn \"é\\n\"\n";
     a.inputs = parse_example_inputs("s = \"a, b = c\", n = [1,2]");
-    const std::string line = run_message(a);
+    const std::string line = json_line(run_message(a));
     CHECK(line.find('\n') == std::string::npos);
     Json::Value m;
     std::string err;

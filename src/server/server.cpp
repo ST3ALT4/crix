@@ -117,10 +117,7 @@ public:
       std::cout << "CRIX is at " << url << "\nPress Ctrl+C to stop.\n" << std::flush;
       if (m_cfg.open) open_in_browser(url);
     }
-    if (!m_cfg.first_run.empty()) {
-      Json::Value first;
-      if (parse_message(m_cfg.first_run, first)) new_code(first);
-    }
+    if (m_cfg.first_run.isObject()) new_code(m_cfg.first_run);
     while (!g_stop && step()) {}
     stop_engine();   // while a signal still only asks for it
     return EXIT_SUCCESS;
@@ -210,7 +207,7 @@ private:
       Json::Value hello;
       hello["type"] = "hello";
       hello["editor"] = m_cfg.editor;
-      if (m_run.isObject()) hello["answer"] = answer_fields(m_run);
+      if (m_code.isObject()) hello["answer"] = joined(m_code, m_input);
       push(c, json_line(hello));
       if (!m_last.empty()) push(c, m_last);
       if (!m_last_step.empty()) push(c, m_last_step);
@@ -261,48 +258,79 @@ private:
   // Whether a message is about the code CRIX has now, not about an older run a page still shows.
   bool is_current(const Json::Value &m) const { return m["run"].isUInt() && m["run"].asUInt() == m_run_number; }
 
-  // The answer in a `run` message: what a page needs to show the code.
-  static Json::Value answer_fields(const Json::Value &run) {
+  // The parts of a `run` or `check` message.
+  static Json::Value fields(const Json::Value &m, std::initializer_list<const char *> keys) {
     Json::Value out(Json::objectValue);
-    for (const char *key : {"language", "code", "input", "function"})
-      if (run[key].isString() && !run[key].asString().empty()) out[key] = run[key];
+    for (const char *key : keys)
+      if (m.isMember(key) && !(m[key].isString() && m[key].asString().empty())) out[key] = m[key];
     return out;
   }
+  static Json::Value code_of(const Json::Value &m) { return fields(m, {"language", "code", "function"}); }
+  static Json::Value example_of(const Json::Value &m) {
+    Json::Value out = fields(m, {"input"});
+    if (m["stdin"].isString()) out["stdin"] = m["stdin"];   // may be empty
+    return out;
+  }
+  static Json::Value options_of(const Json::Value &m) { return fields(m, {"reference", "generator", "expected", "any_order", "strict"}); }
+
+  static Json::Value joined(Json::Value a, const Json::Value &b) {
+    for (const std::string &key : b.getMemberNames()) a[key] = b[key];
+    return a;
+  }
+
+  // Whether a message has an answer of its own. Others are about the one CRIX has.
+  static bool brings_code(const Json::Value &m) { return m["type"] == "run" || (m["type"] == "check" && m["code"].isString()); }
 
   // Why it is refused; empty if it is not.
   std::string from_page(const Json::Value &m) {
-    if ((m["type"] == "step" || m["type"] == "rerun") && !is_current(m)) return "The code has changed since this run.\n";
-    if (m["type"] == "run") {
+    if (brings_code(m)) {
       if (m_cfg.editor) return "The code comes from your editor.\n";
-      Json::Value run = answer_fields(m);
-      run["type"] = "run";
-      new_code(run);
-      return "";
-    }
-    if (m["type"] == "step") {
-      m_last_step = json_line(m);
-      to_editor(m_last_step);
+      Json::Value run = joined(code_of(m), example_of(m));
+      run["type"] = m["type"];
+      new_code(joined(run, options_of(m)));
     } else if (m["type"] == "cancel") {
       cancel();
-    } else if (m["type"] == "rerun") {
-      rerun(m);
+    } else if (m["type"] == "step" || m["type"] == "rerun" || m["type"] == "check") {
+      if (!is_current(m)) return "The code has changed since this run.\n";
+      if (m["type"] == "step") to_editor(m_last_step = json_line(m));
+      else if (m["type"] == "rerun") rerun(m);
+      else check_again(m);
     }
     return "";
   }
 
-  void new_code(const Json::Value &run) {
-    m_run = run;
-    m_run["run"] = ++m_run_number;
-    start(json_line(m_run));
+  // A `run`, or a `check`.
+  void new_code(Json::Value message) {
+    message["run"] = ++m_run_number;
+    m_code = code_of(message);
+    m_example = m_input = example_of(message);
+    m_options = options_of(message);
+    m_editor_wants_result = message["result"] == true;
+    start(message);
   }
 
-  // The same code with another input and edits.
+  // The code CRIX has, again.
+  void same_code(const char *type, const Json::Value &example, const Json::Value &more) {
+    Json::Value m = joined(joined(m_code, example), more);
+    m["type"] = type;
+    m["run"] = m_run_number;
+    start(m);
+  }
+
+  // Searches for a failing input. Starts from the example, not from the input found last.
+  void check_again(const Json::Value &m) {
+    if (!m_code.isObject() || !is_current(m)) return;
+    m_options = joined(m_options, options_of(m));
+    same_code("check", m_example, m_options);
+  }
+
+  // With another input and edits.
   void rerun(const Json::Value &m) {
-    if (!m_run.isObject() || !is_current(m)) return;
-    if (m["input"].isString() && !m["input"].asString().empty()) m_run["input"] = m["input"];
-    Json::Value run = m_run;
-    run["edits"] = m["edits"].isArray() ? m["edits"] : Json::Value(Json::arrayValue);
-    start(json_line(run));
+    if (!m_code.isObject() || !is_current(m)) return;
+    if (const Json::Value given = example_of(m); !given.empty() && given != m_input) m_example = m_input = given;
+    Json::Value more;
+    more["edits"] = m["edits"].isArray() ? m["edits"] : Json::Value(Json::arrayValue);
+    same_code("run", m_input, more);
   }
 
   void from_editor(const std::string &line) {
@@ -311,9 +339,11 @@ private:
       std::cerr << "[crix] not a JSON message on stdin\n";
       return;
     }
-    if (m["type"] == "run") {
+    if (brings_code(m)) {
       new_code(m);
-    } else if (m["type"] == "rerun") {   // from a page inside the editor
+    } else if (m["type"] == "check") {   // these from a page inside the editor
+      check_again(m);
+    } else if (m["type"] == "rerun") {
       rerun(m);
     } else if (m["type"] == "cancel") {
       cancel();
@@ -351,14 +381,14 @@ private:
     return true;
   }
 
-  void start(const std::string &run) {
+  void start(const Json::Value &message) {
     if (m_busy) stop_engine();   // the new run replaces it
     if (!m_engine.ok()) {
       std::vector<std::string> argv = {m_exe};
       argv.insert(argv.end(), m_cfg.engine_args.begin(), m_cfg.engine_args.end());
       m_engine = crix::Subprocess::spawn(argv);
     }
-    const std::string line = run + "\n";
+    const std::string line = json_line(message) + "\n";
     size_t at = 0;
     while (m_engine.ok() && at < line.size()) {
       const ssize_t n = write(m_engine.stdin_fd(), line.data() + at, line.size() - at);
@@ -388,10 +418,15 @@ private:
       const std::string line = m_engine_in.substr(0, nl);
       m_engine_in.erase(0, nl + 1);
       from = 0;
-      if (line.find("\"type\":\"stage\"") == std::string::npos) m_busy = false;   // result or error ends the run
+      if (line.find("\"type\":\"stage\"") == std::string::npos) {
+        m_busy = false;   // result or error ends the run
+      } else if (Json::Value m; parse_message(line, m) && m["stage"] == "found") {
+        m_input = example_of(m);
+        continue;
+      }
       to_pages(line);
       // Large, and most editors leave it to the page.
-      if (line.find("\"type\":\"result\"") == std::string::npos || m_run["result"] == true) to_editor(line);
+      if (line.find("\"type\":\"result\"") == std::string::npos || m_editor_wants_result) to_editor(line);
     }
   }
 
@@ -423,8 +458,13 @@ private:
   crix::UniqueFd m_listen;
   std::list<Client> m_clients;
   crix::Subprocess m_engine;
-  Json::Value m_run;   // the last `run`, from the editor, the command line or the page, with the input of its last rerun
-  unsigned m_run_number = 0;   // its number; reruns keep it, as their code is the same
+  // The answer CRIX has, from the editor, the command line or the page; null = none yet.
+  Json::Value m_code;      // its language, code and function
+  Json::Value m_example;   // the `input` or `stdin` it was given, by a rerun too
+  Json::Value m_input;     // that of the last run: the example, or an input that a check found
+  Json::Value m_options;   // of a check of it
+  bool m_editor_wants_result = false;
+  unsigned m_run_number = 0;   // its number; reruns and checks of it keep it
   bool m_busy = false;
   std::string m_engine_in, m_editor_in, m_editor_out;
   std::string m_last, m_last_step;

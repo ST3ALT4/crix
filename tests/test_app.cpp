@@ -360,6 +360,24 @@ int test_server() {
   CHECK(is(post("{\"type\":\"rerun\",\"run\":" + number + ",\"input\":\"n = -5\",\"code\":\"int f(int n) { return 666; }\"}", token), "200"));
   r = c.next(END);
   if (r["answer"] != "-10" || r["run"].asString() != number) return fails(r);   // the page cannot send code
+  // Why does it fail? The page names the run, not the code. The search starts from the example,
+  // not from what it found before; "not allowed" (strict) keeps to numbers like those.
+  Json::Value division = run_of("c", "int f(int n) {\n    return 12 / (n - 1);\n}", "n = 3");
+  division["result"] = true;
+  c.send(division);
+  r = c.next(END);
+  if (r["answer"] != "6") return fails(r);
+  const std::string search = "{\"type\":\"check\",\"run\":" + r["run"].asString();
+  for (int k = 0; k < 2; ++k) {
+    CHECK(is(post(search + "}", token), "200"));
+    r = c.next(END);
+    if (r["check"]["found"] != true || r["input"] != "n = 1" || r["check"]["example"] == true) return fails(r);
+  }
+  CHECK(is(post("{\"type\":\"check\",\"run\":" + number + "}", token), "409"));   // older code
+  c.send(twice);
+  if (r = c.next(END); r["answer"] != "8" || r.isMember("check")) return fails(r);
+  CHECK(is(post("{\"type\":\"rerun\",\"run\":" + r["run"].asString() + ",\"input\":\"n = -5\"}", token), "200"));
+  if (r = c.next(END); r["answer"] != "-10") return fails(r);
   page.reset();
   // A page that opens late gets the last result.
   crix::UniqueFd late = http.open_socket();
