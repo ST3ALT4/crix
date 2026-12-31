@@ -23,7 +23,7 @@ import sys
 from typing import List, Optional, Tuple
 
 EXTRA_PATHS = [os.path.expanduser(p) for p in ("~/go/bin", "~/.local/bin", "~/.cargo/bin")]
-VENV_BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".venv", "bin")
+VENV_BIN = os.path.join(sys.prefix, "bin")   # of the Python that runs this
 os.environ["PATH"] = os.pathsep.join(EXTRA_PATHS + [VENV_BIN, os.environ.get("PATH", "")])
 
 LANG_BY_EXT = {
