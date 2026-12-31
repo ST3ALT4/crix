@@ -160,9 +160,13 @@ target_link_libraries(crix-test PRIVATE crix_core)
 add_dependencies(crix-test crix)   # the app tests run it
 
 # Dev tool: dumps traces and the render-plan model's exact inputs for model/ scripts
-add_executable(crix-features tools/crix_features.cpp)
-target_compile_options(crix-features PRIVATE -Wall -Wextra)
-target_link_libraries(crix-features PRIVATE crix_core)
+option(CRIX_MODEL_TOOLS "Build crix-features, which the scripts in model/ need" OFF)
+if(CRIX_MODEL_TOOLS)
+    add_executable(crix-features tools/crix_features.cpp)
+    target_compile_options(crix-features PRIVATE -Wall -Wextra)
+    target_link_libraries(crix-features PRIVATE crix_core)
+endif()
+
 # One test per suite, for "ctest -j".
 foreach(suite common harness_gen compiler_and_trace visual_scene fact_extractor program_graph plan_model tracing
               structure_graph server app answers check)
