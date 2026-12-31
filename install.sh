@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Installs the latest CRIX release for this user, on Linux, in WSL2 or on macOS. Nothing outside
-# your home folder changes; the compilers and debuggers it needs are listed at the end.
+# Installs CRIX for this user, on Linux, in WSL2 or on macOS:
+#   install.sh            the latest release
+#   install.sh --source   what is in this clone
+# Nothing outside your home folder changes; the compilers and debuggers it
+# needs are listed at the end.
 #   Program: ~/.local/share/crix     Link: ~/.local/bin/crix
 set -euo pipefail
 
@@ -11,34 +14,61 @@ links=$HOME/.local/bin
 say() { printf '%s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
-case $(uname -s) in
-  Linux) os=linux; sum=sha256sum ;;
-  Darwin) os=macos; sum="shasum -a 256" ;;
-  *) fail "there is no ready-made CRIX for $(uname -s). See \"Build\" in https://github.com/$repo#build" ;;
-esac
-case $(uname -m) in
-  x86_64) arch=x64 ;;
-  aarch64 | arm64) arch=arm64 ;;
-  *) fail "there is no ready-made CRIX for $(uname -m). See \"Build\" in https://github.com/$repo#build" ;;
-esac
-from=${CRIX_RELEASE:-https://github.com/$repo/releases/latest/download}
-case $from in file://*) curl= ;; *) curl=curl ;; esac
-for tool in $curl tar ${sum%% *}; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
+# Builds this clone into $work/new/crix.
+build_source() {
+  root=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
+  [ -f "$root/CMakeLists.txt" ] || fail "--source needs a clone: git clone --depth 1 https://github.com/$repo && crix/install.sh --source"
+  missing=
+  for tool in cmake pkg-config bun; do command -v "$tool" >/dev/null || missing="$missing $tool"; done
+  command -v c++ >/dev/null || command -v clang++ >/dev/null || missing="$missing clang"
+  [ -z "$missing" ] || fail "to build CRIX, first install:$missing (bun: https://bun.sh)"
 
-name=crix-$os-$arch.tar.gz
+  # A compile job can take 1 to 2 GB of memory.
+  if [ "$(uname -s)" = Darwin ]; then cores=$(sysctl -n hw.ncpu); memory=$(($(sysctl -n hw.memsize) / 1073741824))
+  else cores=$(nproc); memory=$(awk '/^MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo); fi
+  jobs=$((memory / 2)); [ "$jobs" -le "$cores" ] || jobs=$cores; [ "$jobs" -ge 1 ] || jobs=1
+  cmake -S "$root" -B "$root/build"
+  cmake --build "$root/build" -j "${CRIX_JOBS:-$jobs}" --target crix crix-ui
+  cmake --install "$root/build" --prefix "$work/new/crix" --component crix >/dev/null
+}
+
+# Downloads the release, or takes it from a folder, into $work/new/crix.
+fetch_release() {
+  case $(uname -s) in
+    Linux) os=linux; sum=sha256sum ;;
+    Darwin) os=macos; sum="shasum -a 256" ;;
+    *) fail "there is no ready-made CRIX for $(uname -s). Build it: https://github.com/$repo#from-source" ;;
+  esac
+  case $(uname -m) in
+    x86_64) arch=x64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) fail "there is no ready-made CRIX for $(uname -m). Build it: https://github.com/$repo#from-source" ;;
+  esac
+  from=${CRIX_RELEASE:-https://github.com/$repo/releases/latest/download}
+  case $from in file://*) curl= ;; *) curl=curl ;; esac
+  for tool in $curl tar ${sum%% *}; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
+
+  name=crix-$os-$arch.tar.gz
+  if [ -z "$curl" ]; then   # a file, as the VS Code extension for Windows brings it
+    cp "${from#file://}/$name" "${from#file://}/$name.sha256" "$work/" || fail "$from has no CRIX for $(uname -m)"
+  else
+    say "Downloading $from/$name"
+    curl -fL --progress-bar "$from/$name" -o "$work/$name" || fail "could not download it. Without a release there, build it: https://github.com/$repo#from-source"
+    curl -fsSL "$from/$name.sha256" -o "$work/$name.sha256" || fail "could not download its checksum"
+  fi
+  (cd "$work" && $sum --check "$name.sha256" >/dev/null) || fail "the download is damaged: its checksum is another one"
+
+  tar -xzf "$work/$name" -C "$work/new"
+}
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-if [ -z "$curl" ]; then   # a file, as the VS Code extension for Windows brings it
-  cp "${from#file://}/$name" "${from#file://}/$name.sha256" "$work/" || fail "$from has no CRIX for $(uname -m)"
-else
-  say "Downloading $from/$name"
-  curl -fL --progress-bar "$from/$name" -o "$work/$name" || fail "could not download it. Is there a release at https://github.com/$repo/releases?"
-  curl -fsSL "$from/$name.sha256" -o "$work/$name.sha256" || fail "could not download its checksum"
-fi
-(cd "$work" && $sum --check "$name.sha256" >/dev/null) || fail "the download is damaged: its checksum is another one"
-
 mkdir "$work/new"
-tar -xzf "$work/$name" -C "$work/new"
+case ${1:-} in
+  "") fetch_release ;;
+  --source) build_source ;;
+  *) fail "unknown option $1. There is only --source" ;;
+esac
 "$work/new/crix/bin/crix" --version >/dev/null || fail "this CRIX does not run on your system: it may be too old"
 
 # An older version goes only once the new one is known to run. Never a folder that is not CRIX's.
