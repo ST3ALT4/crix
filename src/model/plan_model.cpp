@@ -56,14 +56,6 @@ const char *const FUNCTION_OUT[] = {"layout", "display", "target", "primary"};
 
 std::vector<int64_t> widen(const std::vector<int32_t> &v) { return {v.begin(), v.end()}; }
 
-void softmax(const float *x, int n, float *out) {
-  float m = x[0];
-  for (int i = 1; i < n; ++i) m = std::max(m, x[i]);
-  float s = 0;
-  for (int i = 0; i < n; ++i) s += (out[i] = std::exp(x[i] - m));
-  for (int i = 0; i < n; ++i) out[i] /= s;
-}
-
 }  // namespace
 
 struct PlanModel::Impl {
@@ -175,13 +167,11 @@ std::vector<FunctionPlan> decode_functions(const std::vector<plan::FunctionInput
       vp.name = f.names[static_cast<size_t>(i)];
       const float *lay = l.layout.data() + i * NUM_LAYOUTS;
       vp.layout = static_cast<Layout>(std::max_element(lay, lay + NUM_LAYOUTS) - lay);
-      float pd[NUM_DISPLAYS];
-      softmax(l.display.data() + i * NUM_DISPLAYS, NUM_DISPLAYS, pd);
+      std::array<float, NUM_DISPLAYS> dis;
+      std::copy_n(l.display.data() + i * NUM_DISPLAYS, NUM_DISPLAYS, dis.begin());
       if (vp.layout == Layout::SCALAR)
-        pd[static_cast<int>(Display::STRUCTURE)] = pd[static_cast<int>(Display::NODE_MARKER)] = -1.0f;
-      const int d = static_cast<int>(std::max_element(pd, pd + NUM_DISPLAYS) - pd);
-      vp.display = static_cast<Display>(d);
-      vp.confidence = pd[d];
+        dis[static_cast<size_t>(Display::STRUCTURE)] = dis[static_cast<size_t>(Display::NODE_MARKER)] = -INFINITY;
+      vp.display = static_cast<Display>(std::max_element(dis.begin(), dis.end()) - dis.begin());
       vp.primary_score = l.primary[static_cast<size_t>(i)];
       fp.vars.push_back(vp);
       fp.own.push_back(f.var_own[static_cast<size_t>(i)] != 0);
@@ -197,7 +187,6 @@ std::vector<FunctionPlan> decode_functions(const std::vector<plan::FunctionInput
       if (it == decided.end()) continue;
       out[k].vars[i].layout = it->second.layout;
       out[k].vars[i].display = it->second.display;
-      out[k].vars[i].confidence = it->second.confidence;
     }
   for (size_t k = 0; k < out.size(); ++k) {
     FunctionPlan &fp = out[k];

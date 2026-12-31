@@ -49,8 +49,7 @@ public:
   bool load(const std::string &dir, std::string &error);
   bool loaded() const;
 
-  // Default model directory: $CRIX_MODEL_DIR, else models/plan next to the
-  // executable's parent (<exe>/../models/plan), else ./models/plan.
+  // Default model directory: $CRIX_MODEL_DIR, else <exe>/../models/plan.
   static std::string default_dir();
 
   // One plan per function that runs in the trace.

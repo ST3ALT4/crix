@@ -25,7 +25,6 @@ struct VarPlan {
   Display display = Display::WATCH;
   int target = -1;               // markers: index into the same plan's vars, -1 = none
   float primary_score = 0.0f;    // logit: how much this is the main structure
-  float confidence = 0.0f;       // probability of the chosen display
 };
 
 // One function's variables, then its callers' (context: possible targets and primaries).
