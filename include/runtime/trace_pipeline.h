@@ -5,7 +5,6 @@
 #include "model/plan_model.h"
 #include "runtime/harness_generator.h"
 #include "runtime/runtime_analyze.h"
-#include "static/program_graph.h"
 
 #include <functional>
 #include <string>
@@ -48,7 +47,6 @@ struct TracePipelineResult {
   std::vector<MidRunEdit> edits;   // mid_run_overrides whose step was reached
   RuntimeValue answer;         // what the function returned; empty type and value if not seen
   ExecutionTrace trace;
-  ProgramGraph program_graph;
   std::vector<facts::StepFacts> step_facts;
   std::vector<FunctionPlan> function_plans;
   std::vector<RenderPlan> plans;   // one per trace step, looked up from function_plans

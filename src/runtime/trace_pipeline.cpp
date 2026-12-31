@@ -62,12 +62,13 @@ TracePipelineResult run_trace_pipeline(
 
   // ── 1. Program graph (language server; an empty graph is not fatal) ──────
   // Python and Go need none: their debuggers list a variable once it has a value.
+  ProgramGraph graph;
   if (!detect_lsp_server(cfg.source_path).empty()) {
     stage(TracePipelineStage::LSP);
     ProgramGraphConfig gcfg;
     gcfg.server_cmd = cfg.lsp_server_cmd;
     gcfg.verbose = cfg.verbose;
-    out.program_graph = build_program_graph(cfg.source_path, gcfg);
+    graph = build_program_graph(cfg.source_path, gcfg);
   }
 
   // ── 2. Compile ────────────────────────────────────────────────────────────
@@ -86,7 +87,7 @@ TracePipelineResult run_trace_pipeline(
   rcfg.adapter_path = cfg.adapter_path.empty() ? detect_dap_adapter(cfg.source_path)
                                                : cfg.adapter_path;
   rcfg.mid_run_overrides = cfg.mid_run_overrides;
-  rcfg.graph = &out.program_graph;
+  rcfg.graph = &graph;
   rcfg.stdin_path = cfg.stdin_path;
   RuntimeResult res = runtime_analyze_dap(target.binary_path, cfg.source_path, rcfg);
   if (!res.success) {

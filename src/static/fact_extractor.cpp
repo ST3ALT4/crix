@@ -535,11 +535,6 @@ std::string strip_shadow(const std::string &name) {
   return at == std::string::npos ? name : name.substr(0, at);
 }
 
-std::string file_base(const std::string &p) {
-  const size_t s = p.find_last_of('/');
-  return s == std::string::npos ? p : p.substr(s + 1);
-}
-
 // numeric value of a scalar, or NaN
 double numeric(const std::string &v) {
   if (v.empty() || v.rfind("0x", 0) == 0) return std::nan("");
@@ -573,7 +568,7 @@ std::string base_function_name(const std::string &fn) {
 ProgramFacts extract_static(const std::string &source_text, crix::SourceLanguage lang, const ExecutionTrace &trace) {
   ProgramFacts pf;
   const bool py = lang == SourceLanguage::PYTHON;
-  const std::string src_base = file_base(trace.source_file);
+  const std::string src_base = crix::path_basename(trace.source_file);
 
   // functions: observed line ranges and variable names
   std::unordered_map<std::string, std::pair<int, int>> range;
@@ -583,7 +578,7 @@ ProgramFacts extract_static(const std::string &source_text, crix::SourceLanguage
     const std::string f = base_function_name(st.function_name);
     fn_names.insert(f);
     for (const auto &v : st.variables) known[f].insert(strip_shadow(v.first));
-    if (!st.file.empty() && !src_base.empty() && file_base(st.file) != src_base) continue;
+    if (!st.file.empty() && !src_base.empty() && crix::path_basename(st.file) != src_base) continue;
     auto it = range.find(f);
     if (it == range.end()) range[f] = {st.line, st.line};
     else {

@@ -7,7 +7,7 @@
 
 namespace crix {
 
-// Files in /tmp. Their owner deletes them; they are also tracked, so that a
+// Files in $TMPDIR or /tmp. Their owner deletes them; they are also tracked, so that a
 // signal handler can delete them when crix is stopped in the middle of a run.
 
 // A file only the user can read, deleted with its owner.

@@ -76,9 +76,7 @@ std::string base_type(const std::string &t) {
 }
 
 bool is_nullish(const RuntimeValue &v) {
-  const std::string &r = v.raw_value;
-  return crix::is_null_address(r) || r == "None" || r == "nil" || r == "nullptr" || r == "NULL" ||
-         r == "<nil>" || r == "0x0" || r == "0x0000000000000000";
+  return crix::is_null_address(v.raw_value) || v.raw_value == "<nil>";
 }
 
 std::string address_of(const RuntimeValue &v) {

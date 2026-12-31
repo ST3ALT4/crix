@@ -2,7 +2,6 @@
 #include "common/unique_fd.h"
 
 #include <cerrno>
-#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -12,6 +11,7 @@
 #include <random>
 #include <sys/stat.h>
 #ifdef __linux__
+#include <dirent.h>
 #include <sys/syscall.h>
 #endif
 #include <unistd.h>
@@ -28,22 +28,15 @@ std::mutex g_writing;   // for track and remove; the signal handler only reads
 // handler may not use opendir(), which allocates: this asks the kernel itself.
 void empty_folder(int fd, int depth = 0) {
 #ifdef __linux__
-  struct Entry {   // linux_dirent64
-    uint64_t inode;
-    int64_t offset;
-    unsigned short size;
-    unsigned char type;
-    char name[1];
-  };
-  alignas(Entry) char buf[2048];
+  alignas(dirent64) char buf[2048];
   for (long n; fd >= 0 && (n = syscall(SYS_getdents64, fd, buf, sizeof buf)) > 0;)
     for (long at = 0; at < n;) {
-      const auto *e = reinterpret_cast<const Entry *>(buf + at);
-      at += e->size;
-      if (std::strcmp(e->name, ".") == 0 || std::strcmp(e->name, "..") == 0) continue;
-      if (unlinkat(fd, e->name, 0) == 0 || depth >= 16) continue;
-      empty_folder(openat(fd, e->name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC), depth + 1);
-      unlinkat(fd, e->name, AT_REMOVEDIR);
+      const auto *e = reinterpret_cast<const dirent64 *>(buf + at);
+      at += e->d_reclen;
+      if (std::strcmp(e->d_name, ".") == 0 || std::strcmp(e->d_name, "..") == 0) continue;
+      if (unlinkat(fd, e->d_name, 0) == 0 || depth >= 16) continue;
+      empty_folder(openat(fd, e->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC), depth + 1);
+      unlinkat(fd, e->d_name, AT_REMOVEDIR);
     }
 #else
   (void)depth;

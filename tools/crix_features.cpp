@@ -185,8 +185,7 @@ int main(int argc, char **argv) {
       }
       std::cout << "}";
     }
-    std::cout << "]";
-    std::cout << "}\n";
+    std::cout << "]}\n";
   }
   if (!plan_inputs && !model.loaded()) return 0;
 

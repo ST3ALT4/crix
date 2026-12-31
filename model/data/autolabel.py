@@ -764,7 +764,7 @@ def label_program(src: str, steps: List[dict], idx: Optional[dict],
     def halved_by(fn, a, b) -> bool:
         """Some variable is the midpoint of a and b: a binary search, over an array or over the answers."""
         return any(d["write"] and re.search(r"/\s*2|>>\s*1", d["rhs"]) and {a, b} <= set(IDENT.findall(d["rhs"]))
-                   for (f2, m), ds in sites.items() if f2 == fn for d in ds)
+                   for (f2, _), ds in sites.items() if f2 == fn for d in ds)
 
     searched = set()               # bounds of a binary search
 
