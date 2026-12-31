@@ -22,7 +22,7 @@ std::string path_to_uri(const std::string &path);
 class LspClient {
 public:
   LspClient() = default;
-  ~LspClient();
+  ~LspClient();   // shutdown + exit, then the process is killed
   LspClient(const LspClient &) = delete;
   LspClient &operator=(const LspClient &) = delete;
 
@@ -34,20 +34,18 @@ public:
   void notify(const std::string &method, const Json::Value &params);
 
   // Reads messages until the response to `id` arrives (true) or `timeout_ms`
-  // passes without any message (false). Responses to other pending requests
-  // are kept for later wait() calls; notifications go to on_notification.
+  // passes in total (false). Responses to other pending requests are kept for
+  // later wait() calls.
   bool wait(int id, Json::Value &response, int timeout_ms);
 
   // Reads messages until `pred` accepts a notification (true) or `timeout_ms`
   // passes in total (false).
   bool wait_notification(const std::function<bool(const Json::Value &)> &pred, int timeout_ms);
 
-  // shutdown + exit, then kills the process.
-  void stop();
-
 private:
   bool read_message(Json::Value &msg, int timeout_ms);
   void handle(const Json::Value &msg);
+  bool read_until(const std::function<bool()> &done, int timeout_ms);
 
   Subprocess child_;
   int next_id_ = 1;

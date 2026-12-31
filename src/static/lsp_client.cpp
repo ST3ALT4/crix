@@ -70,7 +70,11 @@ int id_of(const Json::Value &msg) {
 
 } // namespace
 
-LspClient::~LspClient() { stop(); }
+LspClient::~LspClient() {
+  if (!child_.ok()) return;
+  send("shutdown", Json::nullValue);
+  notify("exit", Json::nullValue);
+}
 
 bool LspClient::start(const std::string &server_cmd, const std::string &cwd) {
   std::vector<std::string> argv;
@@ -151,45 +155,30 @@ void LspClient::handle(const Json::Value &msg) {
   }
 }
 
-bool LspClient::wait(int id, Json::Value &response, int timeout_ms) {
-  if (id < 0) return false;
+bool LspClient::read_until(const std::function<bool()> &done, int timeout_ms) {
   using clock = std::chrono::steady_clock;
   const auto deadline = clock::now() + std::chrono::milliseconds(timeout_ms);
-  while (true) {
-    auto it = responses_.find(id);
-    if (it != responses_.end()) {
-      response = std::move(it->second);
-      responses_.erase(it);
-      return true;
-    }
-    Json::Value msg;
+  while (!done()) {
     const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now()).count();
+    Json::Value msg;
     if (left <= 0 || !child_.ok() || !read_message(msg, static_cast<int>(left))) return false;
     handle(msg);
   }
+  return true;
+}
+
+bool LspClient::wait(int id, Json::Value &response, int timeout_ms) {
+  if (id < 0 || !read_until([&] { return responses_.count(id) > 0; }, timeout_ms)) return false;
+  response = std::move(responses_.extract(id).mapped());
+  return true;
 }
 
 bool LspClient::wait_notification(const std::function<bool(const Json::Value &)> &pred, int timeout_ms) {
-  using clock = std::chrono::steady_clock;
-  const auto deadline = clock::now() + std::chrono::milliseconds(timeout_ms);
   notification_pred_ = pred;
   notification_hit_ = false;
-  while (!notification_hit_) {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now()).count();
-    Json::Value msg;
-    if (left <= 0 || !child_.ok() || !read_message(msg, static_cast<int>(left))) break;
-    handle(msg);
-  }
+  read_until([&] { return notification_hit_; }, timeout_ms);
   notification_pred_ = nullptr;
   return notification_hit_;
-}
-
-void LspClient::stop() {
-  if (!child_.ok()) return;
-  send("shutdown", Json::nullValue);
-  notify("exit", Json::nullValue);
-  child_.kill();
-  responses_.clear();
 }
 
 } // namespace crix
