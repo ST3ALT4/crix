@@ -132,10 +132,14 @@ struct Pipe {
 
   bool open() {
     int fds[2];
+#ifdef __linux__
+    if (pipe2(fds, O_CLOEXEC) != 0) return false;   // at once: another thread may fork in between
+#else
     if (pipe(fds) != 0) return false;
+    for (const int fd : fds) fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
     read_end.reset(fds[0]);
     write_end.reset(fds[1]);
-    for (const int fd : fds) fcntl(fd, F_SETFD, FD_CLOEXEC);
     return true;
   }
 };
@@ -249,6 +253,7 @@ bool Subprocess::read_all(std::string &out, std::chrono::milliseconds limit) {
 
 std::optional<int> Subprocess::wait_for_exit(std::chrono::milliseconds grace) {
   const auto deadline = std::chrono::steady_clock::now() + grace;
+  std::chrono::microseconds pause(250);   // most programs end at once
   while (ok()) {
     int status = 0;
     if (waitpid(m_pid, &status, WNOHANG) == m_pid) {
@@ -256,7 +261,8 @@ std::optional<int> Subprocess::wait_for_exit(std::chrono::milliseconds grace) {
       return status;
     }
     if (std::chrono::steady_clock::now() >= deadline) break;
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    std::this_thread::sleep_for(pause);
+    pause = std::min(pause * 2, std::chrono::microseconds(5000));
   }
   return std::nullopt;
 }
