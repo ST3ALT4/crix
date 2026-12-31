@@ -84,20 +84,25 @@ struct CliOptions {
 
 // Parses argv into `opts`. Returns -1 to continue, otherwise the exit code.
 int parse_args(int argc, char** argv, CliOptions& opts) {
-  auto take_value = [&](int& i, const std::string& arg, const std::string& prefix) -> std::string {
-    if (arg.size() > prefix.size() && arg[prefix.size()] == '=') {
-      return arg.substr(prefix.size() + 1);
+  int i = 1;
+  std::string arg, raw;
+  // Whether `arg` is this option; its value, "--name=value" or "--name value", goes into `out`.
+  auto value_of = [&](const std::string& name, std::string& out) {
+    if (arg.rfind(name + "=", 0) == 0) {
+      out = arg.substr(name.size() + 1);
+      return true;
     }
-    if (i + 1 < argc) {
-      return argv[++i];
+    if (arg != name) return false;
+    if (i + 1 == argc) {
+      std::cerr << "Error: option '" << name << "' requires a value.\n";
+      usage(argv[0]);
     }
-    std::cerr << "Error: option '" << prefix << "' requires a value.\n";
-    usage(argv[0]);
-    return "";
+    out = argv[++i];
+    return true;
   };
 
-  for (int i = 1; i < argc; ++i) {
-    std::string arg = argv[i];
+  for (; i < argc; ++i) {
+    arg = argv[i];
 
     if (arg == "--help" || arg == "-h") {
       usage(argv[0], EXIT_SUCCESS);
@@ -108,47 +113,34 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       opts.serve = true;
     } else if (arg == "--stdio") {
       opts.stdio = true;
-    } else if (arg == "--input" || arg.rfind("--input=", 0) == 0) {
-      opts.input = take_value(i, arg, "--input");
-    } else if (arg == "--function" || arg.rfind("--function=", 0) == 0) {
-      opts.function = take_value(i, arg, "--function");
-    } else if (arg == "--stdin" || arg.rfind("--stdin=", 0) == 0) {
-      opts.stdin_file = take_value(i, arg, "--stdin");
+    } else if (value_of("--input", opts.input) || value_of("--function", opts.function) || value_of("--stdin", opts.stdin_file) ||
+               value_of("--model", opts.model_dir) || value_of("--adapter", opts.trace.adapter_path) ||
+               value_of("--lsp-server", opts.trace.lsp_server_cmd)) {
+      continue;
     } else if (arg == "--check") {
       opts.check = true;
-    } else if (arg == "--reference" || arg.rfind("--reference=", 0) == 0) {
-      opts.reference = take_value(i, arg, "--reference");
-      opts.check = true;
-    } else if (arg == "--generator" || arg.rfind("--generator=", 0) == 0) {
-      opts.generator = take_value(i, arg, "--generator");
+    } else if (value_of("--reference", opts.reference) || value_of("--generator", opts.generator)) {
       opts.check = true;
     } else if (arg == "--any-order") {
       opts.any_order = true;
     } else if (arg == "--doctor" || arg.rfind("--doctor=", 0) == 0) {
       const std::vector<crix::Part> parts = {{"Model", PlanModel::default_dir() + "/plan.json"}, {"Page", page_path()}};
       return crix::print_doctor(std::cout, parts, arg == "--doctor" ? "" : arg.substr(9)) ? EXIT_SUCCESS : EXIT_FAILURE;
-    } else if (arg == "--model" || arg.rfind("--model=", 0) == 0) {
-      opts.model_dir = take_value(i, arg, "--model");
     } else if (arg == "--no-sandbox") {
       opts.sandbox = false;
-    } else if (arg == "--allow-read" || arg.rfind("--allow-read=", 0) == 0) {
-      opts.reads.push_back(take_value(i, arg, "--allow-read"));
-      if (access(opts.reads.back().c_str(), R_OK) != 0) {
-        std::cerr << "Error: --allow-read: cannot read '" << opts.reads.back() << "'.\n";
+    } else if (value_of("--allow-read", raw)) {
+      if (access(raw.c_str(), R_OK) != 0) {
+        std::cerr << "Error: --allow-read: cannot read '" << raw << "'.\n";
         return EXIT_FAILURE;
       }
+      opts.reads.push_back(raw);
     } else if (arg == "--verbose" || arg == "-v") {
       opts.trace.verbose = true;
-    } else if (arg == "--max-steps" || arg.rfind("--max-steps=", 0) == 0) {
-      std::string raw = take_value(i, arg, "--max-steps");
+    } else if (value_of("--max-steps", raw)) {
       if (!parse_positive_int(raw, opts.trace.max_steps)) {
         std::cerr << "Error: invalid --max-steps value '" << raw << "' (expected positive integer).\n";
         return EXIT_FAILURE;
       }
-    } else if (arg == "--adapter" || arg.rfind("--adapter=", 0) == 0) {
-      opts.trace.adapter_path = take_value(i, arg, "--adapter");
-    } else if (arg == "--lsp-server" || arg.rfind("--lsp-server=", 0) == 0) {
-      opts.trace.lsp_server_cmd = take_value(i, arg, "--lsp-server");
     } else if (!arg.empty() && arg[0] != '-') {
       if (!opts.file.empty()) {
         std::cerr << "Error: unexpected extra argument '" << arg << "'.\n";
