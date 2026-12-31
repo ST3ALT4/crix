@@ -1,12 +1,63 @@
 # CRIX — Code Runtime & Input eXplorer
 
-**See how your LeetCode answer runs**, step by step.
+**Find out why your answer fails**, and see it run step by step. For LeetCode functions, and for programs that read stdin: CSES, Codeforces, Project Euler.
 
-Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX combines a **live language-server program graph**, **DAP step-by-step debugging**, and a **learned render-plan model** to explain the run on an offline **web page**, where you paste the code or which you open from the command line, Neovim or VS Code.
+Give it an answer (C, C++, Python, Rust or Go) with its example input. Press **Why does it fail?** and CRIX looks for a small input on which it crashes, hangs or prints something wrong, and opens that run at the step where it goes wrong. CRIX combines a **live language-server program graph**, **DAP step-by-step debugging**, and a **learned render-plan model** to explain the run on an offline **web page**, where you paste the code or which you open from the command line, Neovim or VS Code.
 
 ![CRIX stepping through a recursive maximum-depth answer: the tree, the running line and a sentence for each step](docs/demo.gif)
 
 > For a guided map of the codebase and data flow, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+---
+
+## Install
+
+On Linux and in WSL2 (x64, arm64), without building anything:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ST3ALT4/crix/main/install.sh | bash
+```
+
+It goes into `~/.local/share/crix`, and nothing outside your home folder changes. The compilers and debuggers come from your system: `crix --doctor` shows which are there and the command that installs the others. In VS Code, the extension does both for you: *CRIX: Install or Update CRIX* and *CRIX: Check the Compilers and Debuggers*. On macOS, [build it](#build).
+
+---
+
+## Why Does It Fail?
+
+| What you give | What CRIX finds |
+|---|---|
+| the answer and its example | crashes, endless loops, reads past the end of a list, integer overflow |
+| and a slow answer that is surely right, in any of the languages | wrong outputs too |
+| or the expected output, in a comment `// output: [0,1]` | whether the example itself comes out right |
+
+CRIX makes hundreds of inputs shaped like your example: as many numbers as `n` says, vertices between 1 and `n`, trees that are trees, grids with one start and one end. It runs them without a debugger, small ones first, keeps the smallest that fails, and shows next to it a similar one that works.
+
+- It knows the problem's limits only from your example. An input that is less regular than that (unsorted, repeated or larger values) is marked, and **This input is not allowed** searches on without such inputs.
+- Where several outputs are right, tick *The output may come in any order*. A problem that accepts any valid answer in another sense cannot be compared.
+- For an input whose shape CRIX cannot work out, give a generator: a program that reads `seed size` and prints an input.
+- No failing input found is no proof that there is none: time limits and very large inputs are not tried.
+
+```bash
+crix max_subarray.cpp --reference=max_subarray_brute.py
+crix max_subarray.cpp --check                              # only crashes and endless loops
+```
+
+Try it with [examples/programs](examples/programs).
+
+---
+
+## Programs That Read stdin
+
+A file with its own `main` (in Python: code outside functions) runs as it is, without a harness. What it reads comes from `--stdin=<file>`, from the file `name.in` beside `name.cpp`, or from a comment:
+
+```cpp
+// stdin: 5 3
+// 1 2
+// 3 4
+// 2 4
+```
+
+Global variables that the running function uses are shown too, large arrays only as far as they are in use. CRIX records at most 1000 steps, so use small inputs; for a Project Euler script, a smaller limit.
 
 ---
 
@@ -15,7 +66,7 @@ Give it an answer (C, C++, Python, Rust or Go) with its example input. CRIX comb
 | Mode | Command | Description |
 |------|---------|-------------|
 | **Browser** | `./build/crix` | Opens the page: paste an answer, give it an example input and press **Run**. `./build/crix <answer>` opens it with that file loaded and running. The page is served on localhost only; `--serve` prints the address instead of opening it. |
-| **Neovim** | `:Crix` | Sends the current buffer to that page and highlights the running line. See [Neovim](#neovim). |
+| **Neovim** | `:Crix`, `:CrixCheck` | Sends the current buffer to that page and highlights the running line. See [Neovim](#neovim). |
 | **VS Code** | *CRIX: Run This Answer Step by Step* | Shows the page in a tab beside the code and highlights the running line. See [VS Code](#vs-code). |
 
 ---
@@ -42,20 +93,24 @@ vim.opt.rtp:append("/path/to/crix/editors/nvim")
 
 Open an answer with an example input in a comment, `// input: nums = [2,7,11,15], target = 9` (`#` in Python), and run `:Crix`. Unsaved changes are included. Running it again refreshes the same tab.
 
+`:CrixCheck` looks for an input on which it fails, and compares with `name_brute.py` (or `.cpp`, ...) if that is beside the file.
+
 `:CrixNext` and `:CrixPrev` step without leaving Neovim; `:CrixStop` closes CRIX. Options: `require("crix").setup({ cmd = "/path/to/crix", args = { "--max-steps=2000" } })`, and `open = function(url) ... end` to open the page in your own way.
 
 ---
 
 ## VS Code
 
-Package the extension and install it (needs `bun`):
+Get `crix.vsix` from the [releases](https://github.com/ST3ALT4/crix/releases), or package it (needs `bun`), and install it:
 
 ```bash
 cd editors/vscode && bun run package
 code --install-extension crix.vsix
 ```
 
-Set `crix.path` in the settings to `/path/to/crix/build/crix`, unless `crix` is on your PATH. Then open an answer and click **Run in CRIX** above its `input:` comment, press the CRIX button at the top right of the editor, or `Ctrl+Alt+X` (`Cmd+Alt+X`). Without such a comment, CRIX asks for an example input. Unsaved changes are included.
+If `crix` is not installed yet, the extension offers to do it. To use your own build, set `crix.path` to `/path/to/crix/build/crix`. Then open an answer and click **Run in CRIX** above its `input:` comment, press the CRIX button at the top right of the editor, or `Ctrl+Alt+X` (`Cmd+Alt+X`). Without such a comment, CRIX asks for an example input. Unsaved changes are included.
+
+**Why does it fail?** stands beside it (`Ctrl+Alt+W`, `Cmd+Alt+W`). A slow answer called `name_brute.py` or `brute.cpp` in the same folder is used by itself, as is a generator `name_gen.py` or `gen.py`; otherwise CRIX asks once. A program's input comes from `name.in`, which CRIX offers to create.
 
 The running line is marked in the code with its sentence, hovering over a variable shows its value at that step, and compiler errors and crashes are underlined. The status bar shows where CRIX is; after a change, click it to run the new code. `Ctrl+Alt+.` and `Ctrl+Alt+,` step. Closing the tab stops CRIX. Settings: `crix.arguments`, `crix.runOnSave`, `crix.codeLens`, `crix.wslDistribution`.
 
@@ -65,10 +120,11 @@ Tests in a real VS Code: `code --extensionDevelopmentPath=$PWD/editors/vscode --
 
 ## How It Works
 
-1. **Harness:** Wraps the answer in a small program that builds the example input (arrays, linked lists, trees) and calls the function whose parameters match it.
+0. **Search:** For *Why does it fail?*, runs the answer on many inputs (C and C++ with clang's address and undefined-behaviour sanitizers) and goes on with the one that fails.
+1. **Harness:** Leaves a program as it is. Wraps a function in a small program that builds the example input (arrays, linked lists, trees) and calls the function whose parameters match it.
 2. **Program graph (LSP):** Auto-detects the language server (`clangd`, `rust-analyzer`) for C, C++ and Rust and records every function and variable; the tracer uses it to leave out variables that have no value yet.
 3. **Execution Tracing (DAP):** Steps through execution via `cppdap` + `lldb-dap`, capturing call stacks, scopes, stdout, pointer/value mutations, and optional `MidRunOverride` edits. Only the answer's own steps are shown, not the harness's.
-4. **Render plan:** A small graph neural network (ONNX) reads each step's values, types and facts — never the code or a name — and decides what to draw: which variables are structures and in which layout (array, grid, list, tree, heap, graph, stack, queue, map), which are cursors, range bounds or node pointers into them, which are watched, and which are hidden. No model, no run: there is no rule-based fallback.
+4. **Render plan:** A small graph neural network (ONNX) reads each step's values, types and facts — never the code or a name — and decides what to draw: which variables are structures and in which layout (array, grid, list, tree, heap, graph, stack, queue, map), which are cursors, range bounds or node pointers into them, which are watched, and which are hidden. Only where the type leaves no doubt (a `std::map`, a node with a list of children) is its layout corrected. No model, no run: there is no rule-based fallback.
 5. **Page:** `ui/` (Svelte, SVG) turns the steps into sentences and drawings.
 
 ---
@@ -93,7 +149,7 @@ The sandbox shares your system's kernel, so it does not protect against a bug in
 
 ### Systems
 
-- **Linux:** as below. On Ubuntu 24.04 install `lldb-20` and link its debugger to the usual name: `sudo ln -s /usr/bin/lldb-dap-20 /usr/local/bin/lldb-dap`.
+- **Linux:** as below. On Ubuntu 24.04 install `lldb-20`; CRIX finds it in `/usr/lib/llvm-20/bin` by itself. `build/crix --doctor` shows what is missing.
 - **macOS:** `brew install jsoncpp onnxruntime pkgconf cmake`, cppdap in `external/` (see [external/README.md](external/README.md)), and Xcode or its command line tools, which have `clang` and `lldb-dap`. Not tested on a Mac yet.
 - **Windows:** in WSL2, as on Linux. Install it with `wsl --install`. The page opens in the Windows browser, and the VS Code extension on Windows finds `crix` in WSL.
 
@@ -124,7 +180,9 @@ cmake --build build -j$(nproc)
 ```bash
 ./build/crix [--serve] [--stdio] [--max-steps=<N>] [--adapter=<path>]
              [--lsp-server=<cmd>] [--model=<dir>] [-v|--verbose] [-V|--version] [-h|--help]
-             [--input=<text>] [--function=<name>] [--allow-read=<path>] [--no-sandbox]
+             [--input=<text>] [--stdin=<file>] [--function=<name>] [--doctor]
+             [--check] [--reference=<file>] [--generator=<file>] [--any-order]
+             [--allow-read=<path>] [--no-sandbox]
              [answer]
 ```
 
@@ -133,6 +191,12 @@ cmake --build build -j$(nproc)
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--input=<text>` | the file's | Example input as on LeetCode: `"nums = [2,7,11,15], target = 9"` |
+| `--stdin=<file>` | the file's | What a program reads |
+| `--check` | off | Look for an input on which it crashes or does not end |
+| `--reference=<file>` | none | The same, and compare with this slow answer |
+| `--generator=<file>` | none | Makes the inputs: reads `seed size`, prints one |
+| `--any-order` | off | The output may come in any order |
+| `--doctor[=<language>]` | | Which tools are installed, and how to get the others |
 | `--function=<name>` | matched | Function to call (default: the one whose parameters match the input) |
 | `--serve` | off | Print the page's address instead of opening it |
 | `--stdio` | off | JSON messages on stdin/stdout, for editors ([docs/PROTOCOL.md](docs/PROTOCOL.md)) |
