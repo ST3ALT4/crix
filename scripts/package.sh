@@ -20,6 +20,20 @@ ldd "$build/crix" | awk '$1 ~ /^lib(onnxruntime|jsoncpp|cppdap)/ {print $1, $3}'
   cp -L "$path" "$work/crix/lib/$lib"
 done
 
+# What their licenses ask for: their text goes with them.
+mkdir -p "$work/crix/licenses"
+keep() { [ -f "$1" ] || { echo "Error: no license at $1" >&2; exit 1; }; cp -L "$1" "$work/crix/licenses/$2"; }
+onnx=$(sed -n 's/^ONNXRUNTIME_INCLUDE_DIR:[A-Z]*=//p' "$build/CMakeCache.txt")
+keep "$onnx/../LICENSE" onnxruntime.txt
+keep "$onnx/../ThirdPartyNotices.txt" onnxruntime-third-party.txt
+keep "$root/external/cppdap/LICENSE" cppdap.txt
+keep /usr/share/doc/libjsoncpp-dev/copyright jsoncpp.txt
+for package in "$root"/ui/node_modules/*/ "$root"/ui/node_modules/@*/*/; do   # in the page
+  for file in "$package"LICENSE*; do
+    if [ -f "$file" ]; then printf '%s\n\n%s\n\n' "== ${package#"$root"/ui/node_modules/}" "$(cat "$file")"; fi
+  done
+done > "$work/crix/licenses/page.txt"
+
 # debugpy without compiled parts, for any Python 3.
 python3 -m pip download --quiet --no-deps --only-binary :all: --platform any --dest "$work" debugpy
 mkdir -p "$work/crix/python"
