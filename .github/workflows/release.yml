@@ -81,7 +81,7 @@ jobs:
         run: |
           mkdir try && tar xzf package/*.tar.gz -C try
           sudo DevToolsSecurity -enable
-          python3 -c 'import json; print(json.dumps({"type": "run", "language": "c", "code": open("examples/two_sum.c").read()}))' | try/crix/bin/crix --stdio | tee out.txt | cut -c1-300
+          python3 -c 'import json; print(json.dumps({"type": "run", "language": "c", "code": open("examples/binary_search.c").read()}))' | try/crix/bin/crix --stdio | tee out.txt | cut -c1-300
           grep -q '"answer"' out.txt
       - uses: actions/upload-artifact@v4
         with:
