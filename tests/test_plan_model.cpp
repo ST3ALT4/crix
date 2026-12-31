@@ -118,8 +118,7 @@ int run_plan_model_tests() {
     lp.vars = {{"head", Layout::LINKED_LIST, Display::STRUCTURE}, {"cur", Layout::SCALAR, Display::NODE_MARKER, 0}};
     StepRecord ls;
     ls.variables = {{"head", node("0x10", "1", null)}, {"cur", node("0x20", "2", node("0x30", "3", null))}};
-    CHECK(build_structure_graph(ls, lp, 0).nodes.size() == 1);
-    StructureGraph g = build_structure_graph(ls, lp, 0, true);
+    StructureGraph g = build_structure_graph(ls, lp, 0);
     CHECK(g.nodes.size() == 3 && g.edges.size() == 1);
     CHECK(!g.nodes[0].marker_only && g.nodes[1].marker_only && g.nodes[2].marker_only);
     CHECK((g.nodes[1].pointer_labels == std::vector<std::string>{"cur"}));
@@ -174,7 +173,7 @@ int run_plan_model_tests() {
     adj.elements = {array({1, 0}), array({0, 1})};
     cs.variables[0].second = adj;
     StructureGraph cg = build_structure_graph(cs, cp, 0);
-    CHECK(cg.grid_rows == 2 && cg.grid_cols == 2 && cg.focus_row == 0 && cg.focus_col == 1);
+    CHECK(cg.grid_rows == 2 && cg.grid_cols == 2 && cg.grid_markers.size() == 2 && cg.grid_markers[1].second == 1);
   }
 
   // ── Model inputs: names never reach the model ────────────────────────────

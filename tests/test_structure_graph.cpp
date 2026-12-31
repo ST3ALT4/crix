@@ -62,7 +62,7 @@ struct Marker {
 };
 
 // The graph of one structure `x`, with markers on it.
-StructureGraph draw(Layout layout, const RuntimeValue &v, const std::vector<Marker> &markers = {}, bool follow = false) {
+StructureGraph draw(Layout layout, const RuntimeValue &v, const std::vector<Marker> &markers = {}) {
   StepRecord s;
   RenderPlan p;
   s.variables = {{"x", v}};
@@ -72,7 +72,7 @@ StructureGraph draw(Layout layout, const RuntimeValue &v, const std::vector<Mark
     s.variables.push_back({m.name, m.value});
     p.vars.push_back({m.name, Layout::SCALAR, m.display, 0});
   }
-  return build_structure_graph(s, p, 0, follow);
+  return build_structure_graph(s, p, 0);
 }
 
 // Every edge joins two drawn nodes and no id is used twice.
@@ -96,7 +96,7 @@ int test_any_value_any_layout() {
                    Layout::HEAP, Layout::STACK, Layout::QUEUE, Layout::MAP_SET})
     for (size_t i = 0; i < values.size(); ++i)
       for (const RuntimeValue &m : {prim("0"), prim("-1"), prim("99999999999999999999"), bad, null()}) {
-        const StructureGraph g = draw(l, values[i], {{"i", m, Display::INDEX_MARKER}, {"r", m, Display::RANGE_BOUND}, {"n", m, Display::NODE_MARKER}}, true);
+        const StructureGraph g = draw(l, values[i], {{"i", m, Display::INDEX_MARKER}, {"r", m, Display::RANGE_BOUND}, {"n", m, Display::NODE_MARKER}});
         if (!sound(g)) std::cerr << "  layout " << layout_name(l) << ", value " << i << ", marker " << m.raw_value << "\n";
         CHECK(sound(g));
       }

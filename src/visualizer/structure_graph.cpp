@@ -105,7 +105,6 @@ struct Builder {
   const StepRecord &step;
   const RenderPlan &plan;
   int var_index;
-  bool follow_markers;
   StructureGraph g;
   std::unordered_map<std::string, std::vector<std::string>> labels_by_id;   // node id -> marker names
   std::unordered_set<std::string> visited;
@@ -124,11 +123,9 @@ struct Builder {
     }
   }
 
-  StructureNode make_node(const std::string &id, const std::string &addr, const std::string &type,
-                          const std::string &label, bool root) {
+  StructureNode make_node(const std::string &id, const std::string &addr, const std::string &label, bool root) {
     StructureNode n;
     n.id = id;
-    n.type = type;
     n.label = label.empty() ? id : label;
     auto add = [&](const std::string &key) {
       auto it = labels_by_id.find(key);
@@ -148,7 +145,7 @@ struct Builder {
     if (depth > 128 || visited.count(id) || g.nodes.size() > 512) return;
     visited.insert(id);
     const RuntimeValue &v = unwrap_value(raw);
-    g.nodes.push_back(make_node(id, value_address(raw), v.type_name, payload_text(v), depth == 0));
+    g.nodes.push_back(make_node(id, value_address(raw), payload_text(v), depth == 0));
     int slot = 0;
     // A node may link elsewhere too (to its parent): then left and right go by their names.
     auto side_named = [](const std::string &f) { return crix::to_lower(f) == "left" ? 0 : crix::to_lower(f) == "right" ? 1 : -1; };
@@ -163,7 +160,7 @@ struct Builder {
         for (size_t i = 0; i < f.elements.size() && slot < max_children; ++i) {
           const std::string child = child_id(f.elements[i], id + "/" + fname + "[" + std::to_string(i) + "]");
           if (child.empty()) continue;
-          g.edges.push_back({id, child, "[" + std::to_string(i) + "]", false});
+          g.edges.push_back({id, child, "[" + std::to_string(i) + "]"});
           ++slot;
           walk(child, f.elements[i], max_children, binary, depth + 1);
         }
@@ -174,7 +171,7 @@ struct Builder {
       ++slot;
       const std::string child = child_id(f, id + "/" + fname);
       if (child.empty()) continue;   // null link: keeps its slot (a lone right child stays right)
-      g.edges.push_back({id, child, side, false});
+      g.edges.push_back({id, child, side});
       walk(child, f, max_children, binary, depth + 1);
     }
   }
@@ -191,7 +188,7 @@ struct Builder {
   void linked(const RuntimeValue &val, int max_children, bool binary) {
     const std::string root = value_address(val);
     walk(root.empty() ? name() : root, val, max_children, binary, 0);
-    if (follow_markers) walk_markers(max_children, binary);
+    walk_markers(max_children, binary);
     // Cut at the limits: no links to what is not drawn.
     g.edges.erase(std::remove_if(g.edges.begin(), g.edges.end(), [&](const StructureEdge &e) { return !visited.count(e.to_id); }),
                   g.edges.end());
@@ -252,7 +249,6 @@ struct Builder {
       StructureNode n;
       n.id = std::to_string(i);
       n.label = display_text(seq.elements[i]);
-      n.type = "[" + std::to_string(i) + "]";
       n.is_mutated = mutated.count(i) > 0;
       auto it = at.find(static_cast<int64_t>(i));
       if (it != at.end()) n.pointer_labels = it->second;
@@ -264,29 +260,17 @@ struct Builder {
     g.grid_rows = static_cast<int>(val.elements.size());
     g.grid_cols = 0;
     for (const auto &row : val.elements) g.grid_cols = std::max<int>(g.grid_cols, static_cast<int>(row.elements.size()));
-    g.description = "Grid " + name() + " (" + std::to_string(g.grid_rows) + "x" + std::to_string(g.grid_cols) + ")";
-    std::vector<std::pair<int64_t, std::string>> idx;   // its markers in plan order: row, then column
     for (int m : plan.markers_of(var_index)) {
+      const auto &[marker, value] = step.variables[static_cast<size_t>(m)];
       int64_t k = 0;
-      if (as_int(step.variables[static_cast<size_t>(m)].second, k)) idx.push_back({k, step.variables[static_cast<size_t>(m)].first});
+      if (as_int(value, k)) g.grid_markers.emplace_back(marker, k);
     }
-    if (idx.size() >= 2) {
-      g.focus_row = idx[0].first;
-      g.focus_col = idx[1].first;
-    }
-    for (const auto &[value, marker] : idx) g.grid_markers.emplace_back(marker, value);
-    std::unordered_set<size_t> mutated_rows;
-    for (const auto &m : step.delta.array_mutations)
-      if (m.variable_name == name()) mutated_rows.insert(m.index);
     for (int r = 0; r < g.grid_rows; ++r) {
       for (int c = 0; c < g.grid_cols; ++c) {
         StructureNode n;
         n.id = std::to_string(r) + "," + std::to_string(c);
-        n.type = "[" + std::to_string(r) + "][" + std::to_string(c) + "]";
         const auto &row = val.elements[static_cast<size_t>(r)];
         n.label = c < static_cast<int>(row.elements.size()) ? display_text(row.elements[static_cast<size_t>(c)]) : "";
-        n.is_mutated = mutated_rows.count(static_cast<size_t>(r)) > 0;
-        if (r == g.focus_row && c == g.focus_col) n.pointer_labels = {idx[0].second + "," + idx[1].second};
         g.nodes.push_back(std::move(n));
       }
     }
@@ -297,7 +281,7 @@ struct Builder {
     cells(seq);
     for (size_t i = 0; i < g.nodes.size(); ++i) {
       for (size_t c : {2 * i + 1, 2 * i + 2})
-        if (c < g.nodes.size()) g.edges.push_back({g.nodes[i].id, g.nodes[c].id, c == 2 * i + 1 ? "left" : "right", false});
+        if (c < g.nodes.size()) g.edges.push_back({g.nodes[i].id, g.nodes[c].id, c == 2 * i + 1 ? "left" : "right"});
     }
     if (!g.nodes.empty()) g.nodes[0].pointer_labels.insert(g.nodes[0].pointer_labels.begin(), name());
   }
@@ -335,15 +319,15 @@ struct Builder {
       const auto &elems = rows[i].second->elements;
       for (size_t j = 0; j < elems.size(); ++j) {
         if (matrix) {
-          if (elems[j].raw_value == "1") g.edges.push_back({ids[i], ids[j], "", false});
+          if (elems[j].raw_value == "1") g.edges.push_back({ids[i], ids[j], ""});
         } else {
           const std::string to = elems[j].raw_value;
           if (!known.count(to)) { known.insert(to); ids.push_back(to); }
-          g.edges.push_back({ids[i], to, "", false});
+          g.edges.push_back({ids[i], to, ""});
         }
       }
     }
-    for (const auto &id : ids) g.nodes.push_back(make_node(id, "", "", id, false));
+    for (const auto &id : ids) g.nodes.push_back(make_node(id, "", id, false));
   }
 
   void entries(const RuntimeValue &val) {
@@ -381,9 +365,8 @@ struct Builder {
 
 }  // namespace
 
-StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index,
-                                     bool follow_markers) {
-  Builder b{step, plan, var_index, follow_markers, {}, {}, {}};
+StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index) {
+  Builder b{step, plan, var_index, {}, {}, {}};
   if (var_index < 0 || static_cast<size_t>(var_index) >= step.variables.size()) return b.g;
   const Layout layout = static_cast<size_t>(var_index) < plan.vars.size() ? plan.vars[static_cast<size_t>(var_index)].layout
                                                                          : Layout::SCALAR;
@@ -395,19 +378,15 @@ StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &p
   const RuntimeValue *seq = text.elements.empty() ? as_sequence(val) : &text;
   switch (layout) {
     case Layout::LINKED_LIST:
-      b.g.description = "Linked list " + name;
       b.linked(val, 2, false);
       break;
     case Layout::BINARY_TREE:
-      b.g.description = "Binary tree " + name;
       b.linked(val, 2, true);
       break;
     case Layout::NARY_TREE:
-      b.g.description = "Tree " + name;
       b.linked(val, 64, false);
       break;
     case Layout::GRAPH:
-      b.g.description = "Graph " + name;
       b.graph(val);
       break;
     case Layout::GRID:
@@ -415,24 +394,20 @@ StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &p
       else if (seq) { b.g.layout = Layout::ARRAY; b.cells(*seq); }
       break;
     case Layout::HEAP:
-      b.g.description = "Heap " + name;
       if (seq) b.heap(*seq);
       break;
     case Layout::MAP_SET:
-      b.g.description = "Map / set " + name;
       b.entries(val);
       break;
     case Layout::ARRAY:
     case Layout::STACK:
     case Layout::QUEUE:
-      b.g.description = std::string(layout == Layout::STACK ? "Stack " : layout == Layout::QUEUE ? "Queue " : "Array ") + name;
       if (seq) b.cells(*seq);
       break;
     case Layout::SCALAR: {
       StructureNode n;
       n.id = name;
       n.label = val.to_string();
-      n.type = val.type_name;
       b.g.nodes.push_back(std::move(n));
       break;
     }

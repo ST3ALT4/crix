@@ -97,7 +97,7 @@ The page's server runs as the user started it. Everything that touches the answe
 | File | Key Symbols & Responsibility |
 |------|------------------------------|
 | `visual_model.h` | `VisualScene` (main structure, `companions`, `watches`), `VisualNode`, `VisualProperty`, `VisualPointer` — what to draw, without saying how. |
-| `structure_graph.h`, `structure_graph.cpp` | `build_structure_graph()` — the drawable graph of one STRUCTURE variable in its planned layout (cells, a string's characters, linked nodes, a heap's implicit tree, adjacency lists / matrices, map entries); the plan's markers become pointer badges, cursors, range windows and grid focus cells. |
+| `structure_graph.h`, `structure_graph.cpp` | `build_structure_graph()` — the drawable graph of one STRUCTURE variable in its planned layout (cells, a string's characters, linked nodes, a heap's implicit tree, adjacency lists / matrices, map entries); the plan's markers become pointer badges, cursors, range windows and a grid's row and column markers. |
 | `trace_visual_adapter.h`, `trace_visual_adapter.cpp` | `build_visual_scene()` — `StepRecord` + `RenderPlan` → `VisualScene`: primary structure, every other planned structure as a companion (the page decides which are drawn large), WATCH values; HIDE variables are left out. No name lists. |
 
 ### 7. Examples, Tests & Model Scripts (`examples/`, `tests/`, `tools/`, `model/`)

@@ -4,7 +4,6 @@ import type { Cell, Scene } from "./protocol";
 export const CELL_H = 50;
 export const PILL_H = 20;
 const CHAR_W = 10;
-const GAP = 0; // the cells share their borders
 const INDEX_H = 20;
 const ARC_H = 26;
 const PAD = 8;
@@ -31,14 +30,13 @@ interface CellsLayout {
 
 export const shorten = (s: string, max = 16) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
 
-// Pills above one cell, at most; all of these are taken over the whole
-// run, so that nothing jumps from step to step.
 // The values of a table with their places, "row,column".
 export const tableCells = (s: Scene) => (s.rows ?? []).flatMap((row, r) => row.map((label, c) => ({ id: `${r},${c}`, label })));
 
+// Taken over the whole run, so that nothing jumps from step to step.
 export interface Extent {
   chars: number;
-  pills: number;
+  pills: number; // above one cell, at most
   count: number; // cells
 }
 
@@ -59,7 +57,7 @@ export function extentOf(scenes: Scene[]): Extent {
 }
 
 // The room the cells take in one row.
-export const widthOf = (e: Extent) => Math.max(e.count, 2) * (Math.max(50, e.chars * CHAR_W + 16) + GAP) - GAP + 2 * PAD;
+export const widthOf = (e: Extent) => Math.max(e.count, 2) * Math.max(50, e.chars * CHAR_W + 16) + 2 * PAD;
 
 const KINDS: Record<string, string> = {
   ARRAY: "array", GRID: "table", LINKED_LIST: "linked list", BINARY_TREE: "tree", NARY_TREE: "tree", GRAPH: "graph",
@@ -129,15 +127,15 @@ export function markCells(scene: Scene, before: Scene | undefined): Cell[] {
 
 export function layoutCells(scene: Scene, extent: Extent, width: number): CellsLayout {
   const w = Math.max(50, extent.chars * CHAR_W + 16);
-  const perRow = Math.max(1, Math.floor((width - 2 * PAD + GAP) / (w + GAP)));
+  const perRow = Math.max(1, Math.floor((width - 2 * PAD) / w));
   const top = extent.pills * (PILL_H + 2) + 6;
   const rowH = top + CELL_H + INDEX_H + ARC_H;
 
   // Centred by the most cells it ever has, so that adding one moves nothing.
   const columns = Math.min(perRow, Math.max(extent.count, scene.cells?.length ?? 0));
-  const left = Math.max(PAD, (width - columns * (w + GAP) + GAP) / 2);
+  const left = Math.max(PAD, (width - columns * w) / 2);
   const cells = (scene.cells ?? []).map((_, i) => ({
-    x: left + (i % perRow) * (w + GAP),
+    x: left + (i % perRow) * w,
     y: Math.floor(i / perRow) * rowH + top,
     w,
   }));

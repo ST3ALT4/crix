@@ -51,7 +51,7 @@ VisualScene structure_scene(const StepRecord &step, const RenderPlan &plan, int 
   scene.title = name;
   scene.type_name = val.type_name;
   scene.is_empty = false;
-  scene.graph = build_structure_graph(step, plan, index, true);
+  scene.graph = build_structure_graph(step, plan, index);
   const auto &mods = step.delta.modified_vars;
   const bool mutated = std::find(mods.begin(), mods.end(), name) != mods.end();
   if (is_cell_layout(scene.graph.layout)) build_cells(scene, step, name);
@@ -65,14 +65,11 @@ VisualScene build_visual_scene(const StepRecord &step, const RenderPlan &plan) {
   VisualScene scene;
   if (step.variables.empty() && step.call_stack.size() <= 1) return scene;
 
-  std::vector<int> structures = plan.structures();
-  int main = structures.empty() ? -1 : structures[0];
-  if (main >= 0 && static_cast<size_t>(main) < plan.vars.size()) {
-    scene = structure_scene(step, plan, main);
-    for (int s : structures) {
-      if (s == main || scene.companions.size() == MAX_COMPANIONS) continue;
-      scene.companions.push_back(structure_scene(step, plan, s));
-    }
+  const std::vector<int> structures = plan.structures();
+  if (!structures.empty()) {
+    scene = structure_scene(step, plan, structures[0]);
+    for (size_t i = 1; i < structures.size() && i <= MAX_COMPANIONS; ++i)
+      scene.companions.push_back(structure_scene(step, plan, structures[i]));
   } else if (step.call_stack.size() > 1) {   // nothing to draw as a structure: the recursion itself
     scene.is_empty = false;
     scene.title = step.call_stack[0].name;
@@ -85,11 +82,8 @@ VisualScene build_visual_scene(const StepRecord &step, const RenderPlan &plan) {
   const auto &mods = step.delta.modified_vars;
   for (size_t i = 0; i < plan.vars.size() && i < step.variables.size(); ++i) {
     const VarPlan &vp = plan.vars[i];
-    const bool marker_shown = is_marker(vp.display) && vp.target >= 0 &&
-                              (vp.target == main || std::any_of(structures.begin(), structures.end(),
-                                                                [&](int s) { return s == vp.target; }));
-    if (static_cast<int>(i) == main || vp.display == Display::STRUCTURE || vp.display == Display::HIDE || marker_shown)
-      continue;
+    const bool marker_shown = is_marker(vp.display) && std::find(structures.begin(), structures.end(), vp.target) != structures.end();
+    if (vp.display == Display::STRUCTURE || vp.display == Display::HIDE || marker_shown) continue;
     const auto &[name, val] = step.variables[i];
     VisualProperty w;
     w.name = name;
@@ -97,7 +91,7 @@ VisualScene build_visual_scene(const StepRecord &step, const RenderPlan &plan) {
     w.is_mutated = std::find(mods.begin(), mods.end(), name) != mods.end();
     scene.watches.push_back(std::move(w));
   }
-  if (main < 0 && !scene.recursion && !scene.watches.empty()) {   // only watched values: they are the scene
+  if (structures.empty() && !scene.recursion && !scene.watches.empty()) {   // only watched values: they are the scene
     for (const auto &w : scene.watches) {
       VisualNode n;
       n.label = w.name;

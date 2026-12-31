@@ -211,7 +211,6 @@ Json::Value scene_json(const VisualScene &s, const std::string &code, std::map<s
       m["from"] = e.from_id;
       m["to"] = e.to_id;
       m["label"] = e.label;
-      if (e.is_mutated) m["changed"] = true;
       j["edges"].append(m);
     }
   }

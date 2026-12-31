@@ -16,22 +16,19 @@
 struct StructureNode {
   std::string id;            // memory address, index or path
   std::string label;         // display value
-  std::string type;
   bool is_mutated = false;
   std::vector<std::string> pointer_labels;   // markers pointing at this node
-  bool marker_only = false;                  // only a marker leads here (follow_markers)
+  bool marker_only = false;                  // only a marker leads here
 };
 
 struct StructureEdge {
   std::string from_id;
   std::string to_id;
   std::string label;         // "next", "left", "right", "[2]", ...
-  bool is_mutated = false;
 };
 
 struct StructureGraph {
   Layout layout = Layout::SCALAR;
-  std::string description;
   std::vector<StructureNode> nodes;
   std::vector<StructureEdge> edges;
 
@@ -43,15 +40,12 @@ struct StructureGraph {
   int64_t focus_index = -1;  // most recently moved INDEX_MARKER
   int64_t compare_a = -1;    // two cells compared / swapped this step
   int64_t compare_b = -1;
-  int64_t focus_row = -1;    // GRID: cell addressed by two INDEX_MARKERs
-  int64_t focus_col = -1;
   std::vector<std::pair<std::string, int64_t>> grid_markers;   // GRID: all its markers with a number, in the debugger's order
 };
 
 // Graph of step.variables[var_index] drawn as plan.vars[var_index].layout.
-// `follow_markers`: linked structures also have the nodes only their markers
-// reach, such as the rest of a list whose head was cut off.
-StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index,
-                                     bool follow_markers = false);
+// Linked structures also have the nodes only their markers reach, such as the
+// rest of a list whose head was cut off.
+StructureGraph build_structure_graph(const StepRecord &step, const RenderPlan &plan, int var_index);
 
 #endif  // CRIX_STRUCTURE_GRAPH_H
