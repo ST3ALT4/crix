@@ -1,0 +1,10 @@
+CRIX - Code Runtime & Input eXplorer
+Copyright 2026 ST3ALT4
+https://github.com/ST3ALT4/crix
+
+The render-plan model (models/plan) was trained on answers from doocs/leetcode
+(https://github.com/doocs/leetcode, CC-BY-SA-4.0), by way of the Hugging Face
+dataset olegshulyakov/doocs-leetcode-solutions.
+
+The web page contains the font Host Grotesk (SIL Open Font License 1.1, see
+ui/src/fonts/FONT-LICENSE).

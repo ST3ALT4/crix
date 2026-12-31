@@ -242,3 +242,9 @@ cd ui && bun test                                # the page alone
 ```
 
 The suites are `common`, `harness_gen`, `compiler_and_trace`, `visual_scene`, `fact_extractor`, `program_graph`, `plan_model`, `tracing`, `structure_graph`, `server`, `app` (the built `crix`, driven as an editor and as the page do) and `answers` (answers whose result, crash or refusal is known). Cases whose compiler, debugger or language server is not installed are skipped.
+
+---
+
+## License
+
+CRIX is open source under the [Apache License 2.0](LICENSE). You may use, change and share it, also in products you sell. Whoever passes it on, changed or not, keeps the copyright and the [NOTICE](NOTICE) file, which credits ST3ALT4 as its author, and says what they changed.

@@ -4,6 +4,7 @@
   "description": "Why does your LeetCode, CSES or Codeforces answer fail? Finds a small input that breaks it and shows the run step by step: its arrays, lists, trees and graphs.",
   "version": "0.1.0",
   "publisher": "crix",
+  "license": "Apache-2.0",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -258,7 +259,7 @@
     "workspace"
   ],
   "scripts": {
-    "package": "cp ../../install.sh . && bun x @vscode/vsce package --no-dependencies --skip-license -o crix.vsix",
+    "package": "cp ../../install.sh ../../LICENSE ../../NOTICE . && bun x @vscode/vsce package --no-dependencies -o crix.vsix",
     "test": "bun test test/answers.test.js"
   },
   "preview": true,

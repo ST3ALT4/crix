@@ -21,6 +21,7 @@ ldd "$build/crix" | awk '$1 ~ /^lib(onnxruntime|jsoncpp|cppdap)/ {print $1, $3}'
 done
 
 # What their licenses ask for: their text goes with them.
+cp "$root/LICENSE" "$root/NOTICE" "$work/crix/"
 mkdir -p "$work/crix/licenses"
 keep() { [ -f "$1" ] || { echo "Error: no license at $1" >&2; exit 1; }; cp -L "$1" "$work/crix/licenses/$2"; }
 onnx=$(sed -n 's/^ONNXRUNTIME_INCLUDE_DIR:[A-Z]*=//p' "$build/CMakeCache.txt")

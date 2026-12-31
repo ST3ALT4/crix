@@ -23,3 +23,5 @@ external/*/
 
 # copied there for the package
 editors/vscode/install.sh
+editors/vscode/LICENSE
+editors/vscode/NOTICE
