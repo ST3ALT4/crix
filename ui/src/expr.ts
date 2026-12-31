@@ -89,7 +89,7 @@ export function show(v: Value): string {
 class Unknown extends Error {}
 const fail = (): never => { throw new Unknown(); };
 
-const TOKEN = /\s*(->|<=|>=|==|!=|&&|\|\||\/\/|::|[A-Za-z_]\w*|\d+(?:\.\d+)?|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[-+*/%<>()[\].,!&])/y;
+const TOKEN = /\s*(->|<=|>=|==|!=|&&|\|\||\/\/|::|[A-Za-z_]\w*|\d+(?:\.\d+|[lL]{1,2}\b)?|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[-+*/%<>()[\].,!&])/y;
 
 function tokens(code: string): string[] {
   const out: string[] = [];
@@ -304,7 +304,7 @@ export function workOut(code: string, vars: Map<string, Value>, language: string
         need(")");
         return { value: a.value, text: /[ ]/.test(a.text) ? `(${a.text})` : a.text };
       }
-      if (/^\d/.test(s)) return { ...plain(Number(s)), type: s.includes(".") ? "double" : undefined };
+      if (/^\d/.test(s)) return { ...plain(parseFloat(s)), type: s.includes(".") ? "double" : /l$/i.test(s) ? "long long" : undefined };
       if (/^["']/.test(s)) return plain(parseValue(s) ?? fail());
       if (!/^[A-Za-z_]/.test(s)) return fail();
       if (NULLS.test(s)) return plain(null);

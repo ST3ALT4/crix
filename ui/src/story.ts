@@ -62,6 +62,22 @@ export function withMembers(vars: Variable[]): Variable[] {
   return out;
 }
 
+// What the variables hold, as far as it is understood; the fields of this / self by their names.
+export function valuesOf(step: Step): Map<string, Value> {
+  const out = new Map<string, Value>();
+  for (const v of step.vars) {
+    if (out.has(v.name)) continue;
+    const known = parseValue(v.value);
+    if (known !== undefined) out.set(v.name, known);
+  }
+  for (const v of withMembers(step.vars)) {
+    const name = v.name.replace("self.", ""), known = parseValue(v.value);
+    if (v.member && !out.has(name) && known !== undefined) out.set(name, known);
+  }
+  return out;
+}
+export const typesOf = (step: Step) => new Map(step.vars.map((v) => [v.name, v.type ?? ""]));
+
 // The element whose removal turns the longer list into the shorter; -1 if there is
 // no single one. Of equal neighbours, the one at the end the code works on.
 function extra(long: string[], less: string[], atFront: boolean): number {
@@ -104,20 +120,7 @@ export function tell(result: Result): Moment[] {
   const nodeName = new Map<string, string>();
   const nodeText = (id: string) => nodeName.get(id) ?? "another node";
 
-  const values = (step: Step) => {
-    const out = new Map<string, Value>();
-    for (const v of step.vars) {
-      if (out.has(v.name)) continue;
-      const known = parseValue(v.value);
-      if (known !== undefined) out.set(v.name, known);
-    }
-    for (const v of withMembers(step.vars)) {
-      const name = v.name.replace("self.", ""), known = parseValue(v.value);
-      if (v.member && !out.has(name) && known !== undefined) out.set(name, known);
-    }
-    return out;
-  };
-  const types = (step: Step) => new Map(step.vars.map((v) => [v.name, v.type ?? ""]));
+  const values = valuesOf, types = typesOf;
   const own = (step: Step) => withMembers(step.vars).filter((v) => !v.outer);
   const members = new Set<string>(); // that have been set
   const pointsAt = (step: Step, name: string): { node: string; scene: Scene } | null => {
