@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the latest CRIX release for this user, on Linux or in WSL2. Nothing outside
+# Installs the latest CRIX release for this user, on Linux, in WSL2 or on macOS. Nothing outside
 # your home folder changes; the compilers and debuggers it needs are listed at the end.
 #   Program: ~/.local/share/crix     Link: ~/.local/bin/crix
 set -euo pipefail
@@ -11,22 +11,31 @@ links=$HOME/.local/bin
 say() { printf '%s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
-[ "$(uname -s)" = Linux ] || fail "there is no ready-made CRIX for $(uname -s) yet. See \"Build\" in https://github.com/$repo#build"
+case $(uname -s) in
+  Linux) os=linux; sum=sha256sum ;;
+  Darwin) os=macos; sum="shasum -a 256" ;;
+  *) fail "there is no ready-made CRIX for $(uname -s). See \"Build\" in https://github.com/$repo#build" ;;
+esac
 case $(uname -m) in
   x86_64) arch=x64 ;;
   aarch64 | arm64) arch=arm64 ;;
   *) fail "there is no ready-made CRIX for $(uname -m). See \"Build\" in https://github.com/$repo#build" ;;
 esac
-for tool in curl tar sha256sum; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
-
-name=crix-linux-$arch.tar.gz
 from=${CRIX_RELEASE:-https://github.com/$repo/releases/latest/download}
+case $from in file://*) curl= ;; *) curl=curl ;; esac
+for tool in $curl tar ${sum%% *}; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
+
+name=crix-$os-$arch.tar.gz
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-say "Downloading $from/$name"
-curl -fL --progress-bar "$from/$name" -o "$work/$name" || fail "could not download it. Is there a release at https://github.com/$repo/releases?"
-curl -fsSL "$from/$name.sha256" -o "$work/$name.sha256" || fail "could not download its checksum"
-(cd "$work" && sha256sum --check --quiet "$name.sha256") || fail "the download is damaged: its checksum is another one"
+if [ -z "$curl" ]; then   # a file, as the VS Code extension for Windows brings it
+  cp "${from#file://}/$name" "${from#file://}/$name.sha256" "$work/" || fail "$from has no CRIX for $(uname -m)"
+else
+  say "Downloading $from/$name"
+  curl -fL --progress-bar "$from/$name" -o "$work/$name" || fail "could not download it. Is there a release at https://github.com/$repo/releases?"
+  curl -fsSL "$from/$name.sha256" -o "$work/$name.sha256" || fail "could not download its checksum"
+fi
+(cd "$work" && $sum --check "$name.sha256" >/dev/null) || fail "the download is damaged: its checksum is another one"
 
 mkdir "$work/new"
 tar -xzf "$work/$name" -C "$work/new"

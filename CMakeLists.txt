@@ -181,7 +181,11 @@ endif()
 
 # ── Package (scripts/package.sh) ──────────────────────────────────────────────
 
-set_target_properties(crix PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+if(APPLE)
+    set_target_properties(crix PROPERTIES INSTALL_RPATH "@loader_path/../lib")
+else()
+    set_target_properties(crix PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+endif()
 install(TARGETS crix RUNTIME DESTINATION bin COMPONENT crix)
 install(FILES models/plan/plan.json models/plan/function.onnx DESTINATION models/plan COMPONENT crix)
 install(FILES ui/dist/index.html DESTINATION ui/dist COMPONENT crix OPTIONAL)
