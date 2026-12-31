@@ -146,7 +146,7 @@ void AdapterWatchdog::stop() {
 }
 
 std::string AdapterWatchdog::message() const {
-  return "Trace stopped: the debug adapter used more than " + std::to_string(m_limit_mb) +
+  return "Trace stopped: the answer and its debugger used more than " + std::to_string(m_limit_mb) +
          " MB of memory (limit: CRIX_ADAPTER_MAX_MB).";
 }
 

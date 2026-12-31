@@ -508,6 +508,17 @@ int test_stopped() {
   return 0;
 }
 
+// An answer that takes more memory than it may: it ends, crix does not.
+int test_memory() {
+  Crix c({"--stdio"}, "CRIX_ADAPTER_MAX_MB=512");
+  c.send(run_of("c", "#include <stdlib.h>\n#include <string.h>\nint f(int n) {\n    for (;;)\n        memset(malloc(8 << 20), 1, 8 << 20);\n}", "n = 1"));
+  const Json::Value m = c.next({"result", "error"});
+  if (json_line(m).find("more than 512 MB of memory") == std::string::npos) return fails(m);
+  c.send(run_of("c", "int f(int n) {\n    return n + 1;\n}", "n = 1"));
+  CHECK(c.next({"result", "error"})["answer"] == "2");
+  return 0;
+}
+
 // What crix left in this folder.
 std::set<std::string> temp_files(const std::string &folder) {
   std::set<std::string> out;
@@ -548,7 +559,7 @@ int run_app_tests() {
   CHECK(!own.path().empty());
   setenv("TMPDIR", own.path().c_str(), 1);
   std::vector<std::pair<const char *, int (*)()>> parts = {{"options", test_options}};
-  if (native) parts.insert(parts.end(), {{"messages", test_messages}, {"C runs", test_c_runs}, {"C++ runs", test_cpp_run}, {"server", test_server}, {"code from the page", test_page_code}, {"stopped runs", test_stopped}});
+  if (native) parts.insert(parts.end(), {{"messages", test_messages}, {"C runs", test_c_runs}, {"C++ runs", test_cpp_run}, {"server", test_server}, {"code from the page", test_page_code}, {"stopped runs", test_stopped}, {"memory", test_memory}});
   if (python) parts.push_back({"Python runs", test_python_runs});
   std::vector<std::future<int>> running;   // each waits for its own crix
   for (const auto &p : parts) running.push_back(std::async(std::launch::async, p.second));

@@ -41,7 +41,8 @@ std::vector<std::string> rust_init_commands(const std::string &hook_dir);
 // The stream to talk DAP over; takes over the child's pipes. Null with `error` set on failure.
 std::shared_ptr<dap::ReaderWriter> connect_adapter(const std::string &adapter, crix::Subprocess &child, std::string &error);
 
-// Kills the debug adapter when its resident memory passes a limit. One request
+// Kills the debug adapter and the answer it runs when their resident memory passes
+// a limit. An answer may allocate without end, and one request
 // (an adapter expanding a huge or uninitialized container) can take gigabytes
 // before it answers, so this polls from its own thread instead of between steps.
 // Limit: $CRIX_ADAPTER_MAX_MB, default 3072.

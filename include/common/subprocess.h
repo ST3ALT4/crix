@@ -78,10 +78,10 @@ void kill_all_children();
 
 // Running or sleeping; a zombie or a missing process is not.
 bool process_runs(pid_t pid);
-// Memory it uses now; on macOS with all it started.
+// Memory it and all it started use now.
 long memory_mb(pid_t pid);
 
-// Memory a debug adapter may use, in MB: $CRIX_ADAPTER_MAX_MB, or 3072.
+// Memory a debug adapter and the answer it runs may use, in MB: $CRIX_ADAPTER_MAX_MB, or 3072.
 long adapter_max_mb();
 
 // Whether a command's program can be run: a path, or a name found on $PATH.

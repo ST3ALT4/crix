@@ -104,7 +104,7 @@ Global variables that the running function uses are shown too, large arrays only
 | `--serve` | print the page's address instead of opening it |
 | `--doctor[=<language>]` | which tools are installed, and how to get the others |
 
-Environment: `CRIX_MODEL_DIR` (model folder), `CRIX_UI_DIR` (folder of the built page), `CRIX_ADAPTER_MAX_MB` (memory limit of the debugger, default 3072).
+Environment: `CRIX_MODEL_DIR` (model folder), `CRIX_UI_DIR` (folder of the built page), `CRIX_ADAPTER_MAX_MB` (memory limit in MB of an answer and its debugger, default 3072).
 
 ## Why does it fail?
 
@@ -150,7 +150,7 @@ Options: `require("crix").setup({ cmd = "/path/to/crix", args = { "--max-steps=2
 
 ## Your code runs as you
 
-CRIX compiles and runs an answer as your own user, like a terminal does: it can reach your files and the network. So run only code you trust. VS Code asks whether you trust a folder before CRIX runs anything in it; the page and Neovim run what you give them.
+CRIX compiles and runs an answer as your own user, like a terminal does: it can reach your files and the network. So run only code you trust. VS Code asks whether you trust a folder before CRIX runs anything in it; the page and Neovim run what you give them. An answer and its debugger may use 3 GB of memory, then the run is stopped (`CRIX_ADAPTER_MAX_MB`).
 
 ## Limits
 

@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <poll.h>
+#include <filesystem>
 #include <fstream>
 #include <signal.h>
 #include <sstream>
@@ -22,6 +23,7 @@
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace crix {
 
@@ -340,7 +342,7 @@ bool process_runs(pid_t pid) {
 }
 
 long memory_mb(pid_t pid) {
-#ifdef __APPLE__   // and of what it started: there is no other limit on that
+#ifdef __APPLE__
   long long bytes = 0;
   std::vector<pid_t> tree = {pid};
   for (size_t i = 0; i < tree.size() && i < 512; ++i) {
@@ -353,9 +355,22 @@ long memory_mb(pid_t pid) {
   }
   return static_cast<long>(bytes >> 20);
 #else
-  std::ifstream f("/proc/" + std::to_string(pid) + "/statm");
-  long size = 0, resident = 0;
-  return f >> size >> resident ? resident * sysconf(_SC_PAGESIZE) / (1024 * 1024) : 0;
+  std::vector<std::pair<pid_t, pid_t>> all;   // each process and its parent
+  std::error_code ec;
+  for (std::filesystem::directory_iterator at("/proc", ec), end; !ec && at != end; at.increment(ec)) {
+    const std::string name = at->path().filename().string();
+    if (name[0] >= '1' && name[0] <= '9') all.push_back({std::atoi(name.c_str()), parent_of(name.c_str())});
+  }
+  long pages = 0;
+  std::vector<pid_t> tree = {pid};
+  for (size_t i = 0; i < tree.size(); ++i) {
+    std::ifstream f("/proc/" + std::to_string(tree[i]) + "/statm");
+    long size = 0, resident = 0;
+    if (f >> size >> resident) pages += resident;
+    for (const auto &[child, parent] : all)
+      if (parent == tree[i] && std::find(tree.begin(), tree.end(), child) == tree.end()) tree.push_back(child);
+  }
+  return pages * sysconf(_SC_PAGESIZE) / (1024 * 1024);
 #endif
 }
 
