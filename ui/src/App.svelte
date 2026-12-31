@@ -1,6 +1,7 @@
 <script lang="ts">
   import CodeBox from "./CodeBox.svelte";
   import Finding from "./Finding.svelte";
+  import { origin } from "./origin";
   import SceneView from "./SceneView.svelte";
   import TestCase from "./TestCase.svelte";
   import { argsOf, draftOf, EXAMPLE, exampleOf, formOf, onlyNamed, readableInput, runMessage, sameCase, sameCode, type Draft } from "./draft";
@@ -62,6 +63,7 @@
   const otherCase = $derived(!editor && !!received && !otherCode && !sameCase(draft, received));
   const locked = $derived(running || outdated || otherCode || otherCase);
   const story = $derived(result ? tellStory(result) : []);
+  const causes = $derived(result ? origin(result) : []); // of a wrong output
   const now = $derived(story[at]);
   const stops = $derived(stopsOf(story, everyLine));
   const pos = $derived(Math.max(0, stops.findLastIndex((i) => i <= at)));
@@ -406,7 +408,7 @@
     {#if !editor}
       <section class="left" aria-label="Your answer">
         <div class="write">
-          <CodeBox bind:this={writer} code={draft.code} language={draft.language} line={otherCode || running || error ? 0 : now?.line} onchange={writeCode} onrun={() => runDraft()} />
+          <CodeBox bind:this={writer} code={draft.code} language={draft.language} line={otherCode || running || error ? 0 : now?.line} marks={otherCode || running || error ? [] : causes.map((c) => c.line)} onchange={writeCode} onrun={() => runDraft()} />
         </div>
         <p id="code-keys" class="hidden">Ctrl+Enter runs it. To leave the code with the keyboard, press Escape, then Tab.</p>
         <form class="case" onsubmit={(e) => { e.preventDefault(); runDraft(); }}>
@@ -429,7 +431,7 @@
     <section class="right" aria-label="The run, step by step">
       {#if error}<pre class="error" role="alert">{error}</pre>{/if}
       {#if result?.check && !running && !error && !otherCode && !otherCase}
-        <Finding {result} check={result.check} {locked} onshow={() => { playing = false; at = clampStep(result.check?.step ?? 0, steps.length); if (!stops.includes(at)) everyLine = true; tell(); }}
+        <Finding {result} check={result.check} {causes} {at} {locked} onshow={(to = result.check?.step ?? 0) => { playing = false; at = clampStep(to, steps.length); if (!stops.includes(at)) everyLine = true; tell(); }}
                  onagain={checkRun} onback={example && (() => { draft = example!; mine = true; runDraft(); })} />
       {/if}
       {#if step}

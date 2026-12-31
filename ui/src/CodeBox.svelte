@@ -11,10 +11,11 @@
   import { tags as t } from "@lezer/highlight";
   import { onMount } from "svelte";
 
-  let { code, language, line = 0, onchange, onrun }: {
+  let { code, language, line = 0, marks = [], onchange, onrun }: {
     code: string;
     language: string;
     line?: number; // the one that runs now, from 1
+    marks?: number[]; // those a wrong output comes from
     onchange: (code: string, replaced: boolean) => void; // replaced: nothing of the old code is left
     onrun: () => void;
   } = $props();
@@ -28,12 +29,13 @@
   const modeOf = (l: string) => [modes[l] ?? [], indentUnit.of(l === "go" ? "\t" : "    ")];
 
   // The line that runs. It stays on its text while that is edited.
-  const setNow = StateEffect.define<number>();
+  const setNow = StateEffect.define<{ line: number; marks: number[] }>();
   const nowLine = StateField.define<DecorationSet>({
     create: () => Decoration.none,
     update: (marks, tr) => {
       for (const e of tr.effects) if (e.is(setNow))
-        return e.value > 0 && e.value <= tr.state.doc.lines ? Decoration.set(Decoration.line({ class: "cm-now" }).range(tr.state.doc.line(e.value).from)) : Decoration.none;
+        return Decoration.set([...new Set([...e.value.marks, e.value.line])].filter((n) => n > 0 && n <= tr.state.doc.lines).sort((a, b) => a - b).map((n) =>
+          Decoration.line({ class: [e.value.marks.includes(n) && "cm-cause", n === e.value.line && "cm-now"].filter(Boolean).join(" ") }).range(tr.state.doc.line(n).from)));
       return marks.map(tr.changes);
     },
     provide: (f) => EditorView.decorations.from(f),
@@ -53,6 +55,7 @@
     ".cm-lineNumbers .cm-gutterElement": { minWidth: "40px", paddingRight: "12px" },
     ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "transparent" },
     "&.cm-focused .cm-activeLineGutter": { color: "var(--text)" },
+    ".cm-line.cm-cause": { boxShadow: "inset 2px 0 var(--error)" },
     ".cm-line.cm-now": { backgroundColor: "var(--window)", boxShadow: "inset 2px 0 var(--text)" },
     "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": { background: "color-mix(in srgb, var(--accent) 30%, transparent)" },
     "&.cm-focused .cm-matchingBracket": { backgroundColor: "var(--window)", outline: "1px solid var(--accent)" },
@@ -97,7 +100,7 @@
   });
   $effect(() => {
     if (!view) return;
-    view.dispatch({ effects: setNow.of(line) });
+    view.dispatch({ effects: setNow.of({ line, marks }) });
     if (!line || line > view.state.doc.lines) return;
     // Scrolls the box only, not the page around it.
     const at = view.lineBlockAt(view.state.doc.line(line).from), box = view.scrollDOM;

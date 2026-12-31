@@ -24,6 +24,8 @@ For a program, put the example input in `name.in` beside `name.cpp`, or in comme
 
 Click **Why does it fail?** or press `Ctrl+Alt+W` (`Cmd+Alt+W`). CRIX tries hundreds of small inputs like your example and opens the smallest that crashes or hangs. With a slow answer that is surely right, it finds wrong outputs too: call it `name_brute.py` (any of the languages) in the same folder, or choose a file when CRIX asks. If your example's shape is unusual, a `name_gen.py` that reads `seed size` and prints an input helps.
 
+For a wrong output, CRIX also lists where the value comes from: the line that printed it, back to the lines that made it, each with its calculation. A click opens that step in the drawing.
+
 ## More
 
 Compiler errors and crashes are underlined in the code. After a change, click *code changed* in the status bar to run it again, or turn on `crix.runOnSave`. Several `input:` comments each get their own **Run in CRIX**.

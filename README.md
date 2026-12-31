@@ -35,6 +35,7 @@ CRIX makes hundreds of inputs shaped like your example: as many numbers as `n` s
 - It knows the problem's limits only from your example. An input that is less regular than that (unsorted, repeated or larger values) is marked, and **This input is not allowed** searches on without such inputs.
 - Where several outputs are right, tick *The output may come in any order*. A problem that accepts any valid answer in another sense cannot be compared.
 - For an input whose shape CRIX cannot work out, give a generator: a program that reads `seed size` and prints an input.
+- For a wrong output, CRIX follows the value back through the run: the line that printed it, the lines that made the values it is built from, and the constants they began with. Each line of that list is a fact of the run, with its calculation, and a click opens its step in the drawing. No language model is asked. CRIX does not know what you meant, so it cannot say which of these lines is the mistake; where it does not understand a line, it leaves it out.
 - No failing input found is no proof that there is none: time limits and very large inputs are not tried.
 
 ```bash
