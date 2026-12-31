@@ -33,7 +33,7 @@ std::string run(const std::string &cmd, int &status) {
 }
 
 struct Case {
-  HarnessLanguage lang;
+  crix::SourceLanguage lang;
   const char *tool;            // toolchain that must be on PATH
   const char *code;
   const char *inputs;          // LeetCode example input line
@@ -57,7 +57,7 @@ int check_case(const Case &c) {
 
   int status = 0;
   std::string out;
-  if (c.lang == HarnessLanguage::PYTHON) {
+  if (c.lang == crix::SourceLanguage::PYTHON) {
     out = run("timeout 20 python3 " + h.source_path, status);
   } else {
     CompiledTarget t = prepare_target(h.source_path);
@@ -77,7 +77,7 @@ int check_case(const Case &c) {
 
 const Case CASES[] = {
     // ── C: sizes, returnSize, lists, char grids ──
-    {HarnessLanguage::C, "gcc",
+    {crix::SourceLanguage::C, "gcc",
      "int* twoSum(int* nums, int numsSize, int target, int* returnSize) {\n"
      "    int* res = (int*)malloc(2 * sizeof(int));\n"
      "    for (int i = 0; i < numsSize; i++)\n"
@@ -85,14 +85,14 @@ const Case CASES[] = {
      "            if (nums[i] + nums[j] == target) { res[0] = i; res[1] = j; *returnSize = 2; return res; }\n"
      "    *returnSize = 0;\n    return NULL;\n}",
      "nums = [2,7,11,15], target = 9", "twoSum", ""},
-    {HarnessLanguage::C, "gcc",
+    {crix::SourceLanguage::C, "gcc",
      "/**\n * struct ListNode { int val; struct ListNode *next; };\n */\n"
      "struct ListNode* reverseList(struct ListNode* head) {\n"
      "    struct ListNode* prev = NULL;\n"
      "    while (head) { struct ListNode* n = head->next; head->next = prev; prev = head; head = n; }\n"
      "    return prev;\n}",
      "head = [1,2,3,4,5]", "reverseList", ""},
-    {HarnessLanguage::C, "gcc",
+    {crix::SourceLanguage::C, "gcc",
      "void dfs(char** grid, int m, int n, int i, int j) {\n"
      "    if (i < 0 || j < 0 || i >= m || j >= n || grid[i][j] != '1') return;\n"
      "    grid[i][j] = '0';\n"
@@ -105,7 +105,7 @@ const Case CASES[] = {
      "    return c;\n}",
      "grid = [[\"1\",\"1\",\"0\"],[\"0\",\"0\",\"1\"]]", "numIslands", ""},
     // ── C++: class Solution, trees, void methods ──
-    {HarnessLanguage::CPP, "g++",
+    {crix::SourceLanguage::CPP, "g++",
      "class Solution {\npublic:\n"
      "    vector<int> twoSum(vector<int>& nums, int target) {\n"
      "        unordered_map<int, int> d;\n"
@@ -115,14 +115,14 @@ const Case CASES[] = {
      "            d[x] = i;\n"
      "        }\n    }\n};",
      "nums = [2,7,11,15], target = 9", "twoSum", ""},
-    {HarnessLanguage::CPP, "g++",
+    {crix::SourceLanguage::CPP, "g++",
      "/**\n * Definition for a binary tree node.\n * struct TreeNode { ... };\n */\n"
      "class Solution {\npublic:\n"
      "    int maxDepth(TreeNode* root) {\n"
      "        if (!root) return 0;\n"
      "        return 1 + max(maxDepth(root->left), maxDepth(root->right));\n    }\n};",
      "root = [3,9,20,null,null,15,7]", "maxDepth", ""},
-    {HarnessLanguage::CPP, "g++",
+    {crix::SourceLanguage::CPP, "g++",
      "class Solution {\npublic:\n"
      "    void sortColors(vector<int>& nums) {\n"
      "        int i = -1, j = nums.size(), k = 0;\n"
@@ -132,33 +132,33 @@ const Case CASES[] = {
      "            else ++k;\n        }\n    }\n};",
      "nums = [2,0,2,1,1,0]", "sortColors", ""},
     // ── Python: annotated and unannotated ──
-    {HarnessLanguage::PYTHON, "python3",
+    {crix::SourceLanguage::PYTHON, "python3",
      "# class ListNode: ...\nclass Solution:\n"
      "    def reverseList(self, head: Optional[ListNode]) -> Optional[ListNode]:\n"
      "        prev = None\n"
      "        while head:\n            head.next, prev, head = prev, head, head.next\n"
      "        return prev.val\n",
      "head = [1,2,3]", "reverseList", "__CRIX_OUTPUT__:3"},
-    {HarnessLanguage::PYTHON, "python3",
+    {crix::SourceLanguage::PYTHON, "python3",
      "class Solution:\n    def twoSum(self, nums, target):\n"
      "        d = {}\n        for i, x in enumerate(nums):\n"
      "            if target - x in d:\n                return [d[target - x], i]\n"
      "            d[x] = i\n",
      "nums = [3,2,4], target = 6", "twoSum", "__CRIX_OUTPUT__:[1, 2]"},
-    {HarnessLanguage::PYTHON, "python3",
+    {crix::SourceLanguage::PYTHON, "python3",
      "class Solution:\n    def maxDepth(self, root: Optional[TreeNode]) -> int:\n"
      "        if root is None:\n            return 0\n"
      "        return 1 + max(self.maxDepth(root.left), self.maxDepth(root.right))\n",
      "root = [3,9,20,null,null,15,7]", "maxDepth", "__CRIX_OUTPUT__:3"},
     // ── Go: imports, byte grids, trees ──
-    {HarnessLanguage::GO, "go",
+    {crix::SourceLanguage::GO, "go",
      "func twoSum(nums []int, target int) []int {\n"
      "\td := map[int]int{}\n"
      "\tfor i, x := range nums {\n"
      "\t\tif j, ok := d[target-x]; ok {\n\t\t\treturn []int{j, i}\n\t\t}\n"
      "\t\td[x] = i\n\t}\n\treturn nil\n}",
      "nums = [2,7,11,15], target = 9", "twoSum", "__CRIX_OUTPUT__:[0,1]"},
-    {HarnessLanguage::GO, "go",
+    {crix::SourceLanguage::GO, "go",
      "func numIslands(grid [][]byte) int {\n"
      "\tvar dfs func(i, j int)\n"
      "\tdfs = func(i, j int) {\n"
@@ -169,13 +169,13 @@ const Case CASES[] = {
      "\t\t\tif grid[i][j] == '1' {\n\t\t\t\tdfs(i, j)\n\t\t\t\tans++\n\t\t\t}\n\t\t}\n\t}\n"
      "\treturn ans\n}",
      "grid = [[\"1\",\"1\",\"0\"],[\"0\",\"0\",\"1\"]]", "numIslands", "__CRIX_OUTPUT__:2"},
-    {HarnessLanguage::GO, "go",
+    {crix::SourceLanguage::GO, "go",
      "func maxDepth(root *TreeNode) int {\n"
      "\tif root == nil {\n\t\treturn 0\n\t}\n"
      "\treturn 1 + int(math.Max(float64(maxDepth(root.Left)), float64(maxDepth(root.Right))))\n}",
      "root = [3,9,20,null,null,15,7]", "maxDepth", "__CRIX_OUTPUT__:3"},
     // ── Rust: impl Solution, explicit imports, Rc<RefCell<TreeNode>> ──
-    {HarnessLanguage::RUST, "rustc",
+    {crix::SourceLanguage::RUST, "rustc",
      "use std::collections::HashMap;\n\nimpl Solution {\n"
      "    pub fn two_sum(nums: Vec<i32>, target: i32) -> Vec<i32> {\n"
      "        let mut d = HashMap::new();\n"
@@ -183,7 +183,7 @@ const Case CASES[] = {
      "            if let Some(&j) = d.get(&(target - x)) { return vec![j as i32, i as i32]; }\n"
      "            d.insert(x, i);\n        }\n        vec![]\n    }\n}",
      "nums = [2,7,11,15], target = 9", "two_sum", ""},
-    {HarnessLanguage::RUST, "rustc",
+    {crix::SourceLanguage::RUST, "rustc",
      "// Definition for a binary tree node.\nuse std::rc::Rc;\nuse std::cell::RefCell;\nimpl Solution {\n"
      "    pub fn max_depth(root: Option<Rc<RefCell<TreeNode>>>) -> i32 {\n"
      "        match root {\n            None => 0,\n"
@@ -191,7 +191,7 @@ const Case CASES[] = {
      "                1 + Self::max_depth(n.left.clone()).max(Self::max_depth(n.right.clone()))\n"
      "            }\n        }\n    }\n}",
      "root = [3,9,20,null,null,15,7]", "max_depth", ""},
-    {HarnessLanguage::RUST, "rustc",
+    {crix::SourceLanguage::RUST, "rustc",
      "impl Solution {\n    pub fn is_palindrome(s: String) -> bool {\n"
      "        let v: Vec<char> = s.chars().filter(|c| c.is_alphanumeric()).collect();\n"
      "        v.iter().eq(v.iter().rev())\n    }\n}",
@@ -200,62 +200,62 @@ const Case CASES[] = {
 
 // Inputs at the edges. The answers check what they get: exit code 3 = wrong.
 const Case EDGES[] = {
-    {HarnessLanguage::C, "gcc", "int f(int* nums, int numsSize, int k) {\n    if (numsSize != 0 || k != INT_MIN) exit(3);\n    return 0;\n}", "nums = [], k = -2147483648", "f", ""},
-    {HarnessLanguage::C, "gcc",
+    {crix::SourceLanguage::C, "gcc", "int f(int* nums, int numsSize, int k) {\n    if (numsSize != 0 || k != INT_MIN) exit(3);\n    return 0;\n}", "nums = [], k = -2147483648", "f", ""},
+    {crix::SourceLanguage::C, "gcc",
      "int f(int** grid, int gridSize, int* gridColSize) {\n    if (gridSize != 3 || gridColSize[0] != 2 || gridColSize[1] != 0 || grid[2][0] != -5) exit(3);\n    return 0;\n}",
      "grid = [[1,2],[],[-5]]", "f", ""},
-    {HarnessLanguage::C, "gcc", "int f(int** grid, int gridSize, int* gridColSize) {\n    if (gridSize != 0) exit(3);\n    return 0;\n}", "grid = []", "f", ""},
-    {HarnessLanguage::C, "gcc", "bool f(char* s, char c, double x, bool b) {\n    if (strcmp(s, \"a\\\"b\\\\, =\") || c != '\\'' || x != 2 || !b) exit(3);\n    return b;\n}",
+    {crix::SourceLanguage::C, "gcc", "int f(int** grid, int gridSize, int* gridColSize) {\n    if (gridSize != 0) exit(3);\n    return 0;\n}", "grid = []", "f", ""},
+    {crix::SourceLanguage::C, "gcc", "bool f(char* s, char c, double x, bool b) {\n    if (strcmp(s, \"a\\\"b\\\\, =\") || c != '\\'' || x != 2 || !b) exit(3);\n    return b;\n}",
      "s = \"a\\\"b\\\\, =\", c = \"'\", x = 2, b = true", "f", ""},
-    {HarnessLanguage::C, "gcc", "int f(char** strs, int strsSize) {\n    if (strsSize != 2 || strs[0][0] || strcmp(strs[1], \"ab\")) exit(3);\n    return 0;\n}", "strs = [\"\",\"ab\"]", "f", ""},
-    {HarnessLanguage::C, "gcc",
+    {crix::SourceLanguage::C, "gcc", "int f(char** strs, int strsSize) {\n    if (strsSize != 2 || strs[0][0] || strcmp(strs[1], \"ab\")) exit(3);\n    return 0;\n}", "strs = [\"\",\"ab\"]", "f", ""},
+    {crix::SourceLanguage::C, "gcc",
      "struct ListNode* f(struct ListNode** lists, int listsSize) {\n    if (listsSize != 3 || lists[0]->next->val != 4 || lists[1] || lists[2]->next) exit(3);\n    return NULL;\n}",
      "lists = [[1,4],[],[2]]", "f", ""},
-    {HarnessLanguage::C, "gcc", "int f(struct TreeNode* root, struct ListNode* head) {\n    if (root || head) exit(3);\n    return 0;\n}", "root = [], head = []", "f", ""},
-    {HarnessLanguage::CPP, "g++",
+    {crix::SourceLanguage::C, "gcc", "int f(struct TreeNode* root, struct ListNode* head) {\n    if (root || head) exit(3);\n    return 0;\n}", "root = [], head = []", "f", ""},
+    {crix::SourceLanguage::CPP, "g++",
      "class Solution {\npublic:\n    int f(vector<string>& a, vector<vector<string>>& b, vector<vector<int>>& c, string s) {\n"
      "        if (a != vector<string>{\"\", \"x\"} || b.size() != 1 || b[0].size() != 2 || c.size() != 1 || !c[0].empty() || !s.empty()) exit(3);\n        return 0;\n    }\n};",
      "a = [\"\",\"x\"], b = [[\"p\",\"q\"]], c = [[]], s = \"\"", "f", ""},
-    {HarnessLanguage::CPP, "g++",
+    {crix::SourceLanguage::CPP, "g++",
      "class Solution {\npublic:\n    long long f(vector<ListNode*>& lists, TreeNode* root, long long k, double x, vector<double> xs, const vector<bool>& b) {\n"
      "        if (lists.size() != 2 || lists[0] || lists[1]->val != -1 || root->left || root->right->left->val != 0) exit(3);\n"
      "        if (k != -9007199254740993LL || x != -0.5 || xs != vector<double>{1, 2.5} || b.size() != 2 || !b[0]) exit(3);\n        return k;\n    }\n};",
      "lists = [[],[-1]], root = [1,null,2,0], k = -9007199254740993, x = -0.5, xs = [1,2.5], b = [true,false]", "f", ""},
-    {HarnessLanguage::CPP, "g++", "class Solution {\npublic:\n    int f(string s, vector<vector<char>>& board) {\n        if (s != \"tab\\there\\r\\n\" || board[0][1] != '\\\\' || board[0][0] != '.') exit(3);\n        return 0;\n    }\n};",
+    {crix::SourceLanguage::CPP, "g++", "class Solution {\npublic:\n    int f(string s, vector<vector<char>>& board) {\n        if (s != \"tab\\there\\r\\n\" || board[0][1] != '\\\\' || board[0][0] != '.') exit(3);\n        return 0;\n    }\n};",
      "s = \"tab\\there\\r\\n\", board = [[\".\",\"\\\\\"]]", "f", ""},
-    {HarnessLanguage::PYTHON, "python3", "class Solution:\n    def f(self, a, b, c, d, e):\n        return [a, b, c, d, e]\n",
+    {crix::SourceLanguage::PYTHON, "python3", "class Solution:\n    def f(self, a, b, c, d, e):\n        return [a, b, c, d, e]\n",
      "a = [], b = \"it's \\\"q\\\" é\\n\", c = -1.5, d = false, e = [[1],[]]", "f", "__CRIX_OUTPUT__:[[], \"it's \\\"q\\\" \\u00e9\\n\", -1.5, false, [[1], []]]"},
-    {HarnessLanguage::PYTHON, "python3",
+    {crix::SourceLanguage::PYTHON, "python3",
      "class Solution:\n    def f(self, root: Optional[TreeNode], head: Optional[ListNode], n: int) -> bool:\n        return root is None and head is None and n == 10 ** 18\n",
      "root = [], head = [], n = 1000000000000000000", "f", "__CRIX_OUTPUT__:true"},
-    {HarnessLanguage::PYTHON, "python3",   // names in a docstring are no functions
+    {crix::SourceLanguage::PYTHON, "python3",   // names in a docstring are no functions
      "class Solution:\n    \"\"\"\n    Like def nums(nums, k): but \"better\".\n    def g(self, nums, k):\n    \"\"\"\n    def f(self, nums: List[int], k: int) -> int:\n        return k\n",
      "nums = [1], k = 4", "f", "__CRIX_OUTPUT__:4"},
-    {HarnessLanguage::GO, "go",
+    {crix::SourceLanguage::GO, "go",
      "func f(a [][]string, b []byte, x float64, k int64, ok bool, s string) []int {\n\tif len(a) != 2 || len(a[1]) != 0 || string(b) != \"a'\" || x != 2 || k != -5 || !ok || s != \"\" {\n\t\tpanic(\"wrong\")\n\t}\n\treturn []int{}\n}",
      "a = [[\"x\",\"y\"],[]], b = [\"a\",\"'\"], x = 2, k = -5, ok = true, s = \"\"", "f", "__CRIX_OUTPUT__:[]"},
-    {HarnessLanguage::GO, "go", "func f(root *TreeNode, lists []*ListNode) {\n\tif root != nil || len(lists) != 2 || lists[0] != nil || lists[1].Val != -3 {\n\t\tpanic(\"wrong\")\n\t}\n}",
+    {crix::SourceLanguage::GO, "go", "func f(root *TreeNode, lists []*ListNode) {\n\tif root != nil || len(lists) != 2 || lists[0] != nil || lists[1].Val != -3 {\n\t\tpanic(\"wrong\")\n\t}\n}",
      "root = [], lists = [[],[-3]]", "f", ""},
-    {HarnessLanguage::RUST, "rustc",
+    {crix::SourceLanguage::RUST, "rustc",
      "impl Solution {\n    pub fn f(a: Vec<Vec<char>>, b: Vec<String>, x: f64, k: i64, head: Option<Box<ListNode>>, lists: Vec<Option<Box<ListNode>>>) -> bool {\n"
      "        assert!(a == vec![vec!['\\'', '\\\\'], vec![]] && b == [\"\", \"q\\\"\"] && x == 2.0 && k == -5 && head.is_none());\n"
      "        assert!(lists.len() == 2 && lists[0].is_none());\n        true\n    }\n}",
      "a = [[\"'\",\"\\\\\"],[]], b = [\"\",\"q\\\"\"], x = 2, k = -5, head = [], lists = [[],[1]]", "f", ""},
-    {HarnessLanguage::RUST, "rustc", "impl Solution {\n    pub fn f(nums: &mut Vec<i32>, root: Option<Rc<RefCell<TreeNode>>>) {\n        assert!(nums.is_empty() && root.is_none());\n        nums.push(1);\n    }\n}",
+    {crix::SourceLanguage::RUST, "rustc", "impl Solution {\n    pub fn f(nums: &mut Vec<i32>, root: Option<Rc<RefCell<TreeNode>>>) {\n        assert!(nums.is_empty() && root.is_none());\n        nums.push(1);\n    }\n}",
      "nums = [], root = []", "f", ""},
 };
 
 // Whatever is typed as a value of whatever type: source or an error, never a crash.
 int test_odd_values() {
-  const std::vector<std::pair<HarnessLanguage, std::vector<std::string>>> types = {
-      {HarnessLanguage::C, {"int x", "double x", "bool x", "char x", "char* x", "int* x, int xSize", "char** x, int xSize", "int** x, int xSize, int* xColSize",
+  const std::vector<std::pair<crix::SourceLanguage, std::vector<std::string>>> types = {
+      {crix::SourceLanguage::C, {"int x", "double x", "bool x", "char x", "char* x", "int* x, int xSize", "char** x, int xSize", "int** x, int xSize, int* xColSize",
                             "struct ListNode* x", "struct TreeNode* x", "struct ListNode** x, int xSize", "bool* x, int xSize", "double* x, int xSize", "FILE* x"}},
-      {HarnessLanguage::CPP, {"int x", "double x", "bool x", "char x", "string x", "vector<int>& x", "vector<vector<char>>& x", "vector<string> x", "ListNode* x",
+      {crix::SourceLanguage::CPP, {"int x", "double x", "bool x", "char x", "string x", "vector<int>& x", "vector<vector<char>>& x", "vector<string> x", "ListNode* x",
                               "TreeNode* x", "vector<TreeNode*> x", "vector<bool> x", "vector<double> x", "Foo x"}},
-      {HarnessLanguage::PYTHON, {"x", "x: int", "x: float", "x: bool", "x: str", "x: List[int]", "x: List[List[str]]", "x: Optional[ListNode]", "x: Optional[TreeNode]", "x: Foo"}},
-      {HarnessLanguage::RUST, {"x: i32", "x: f64", "x: bool", "x: char", "x: String", "x: Vec<i32>", "x: Vec<Vec<char>>", "x: Option<Box<ListNode>>",
+      {crix::SourceLanguage::PYTHON, {"x", "x: int", "x: float", "x: bool", "x: str", "x: List[int]", "x: List[List[str]]", "x: Optional[ListNode]", "x: Optional[TreeNode]", "x: Foo"}},
+      {crix::SourceLanguage::RUST, {"x: i32", "x: f64", "x: bool", "x: char", "x: String", "x: Vec<i32>", "x: Vec<Vec<char>>", "x: Option<Box<ListNode>>",
                                "x: Option<Rc<RefCell<TreeNode>>>", "x: Vec<f64>", "x: Foo"}},
-      {HarnessLanguage::GO, {"x int", "x float64", "x bool", "x byte", "x string", "x []int", "x [][]byte", "x *ListNode", "x *TreeNode", "x []float64", "x Foo"}}};
+      {crix::SourceLanguage::GO, {"x int", "x float64", "x bool", "x byte", "x string", "x []int", "x [][]byte", "x *ListNode", "x *TreeNode", "x []float64", "x Foo"}}};
   const char *values[] = {"", "null", "[]", "[null]", "[[]]", "[[null]]", "{}", "{\"a\":1}", "[{\"a\":1}]", "1", "-1.5", "1e400", "99999999999999999999999", "[99999999999999999999999]",
                           "true", "\"\"", "\"abc\"", "[\"a\"]", "[1,\"a\",null,true,[2]]", "[[1],2]", "'a'", "[1,2", "]", "\"", "nan", "[1.5]", "\"\xff\"", "[true]"};
   for (const auto &[lang, params] : types)
@@ -263,9 +263,9 @@ int test_odd_values() {
       for (const char *v : values) {
         HarnessSpec spec;
         spec.language = lang;
-        spec.function_body = lang == HarnessLanguage::PYTHON ? "def f(" + p + "):\n    pass\n"
-                             : lang == HarnessLanguage::RUST ? "fn f(" + p + ") {}\n"
-                             : lang == HarnessLanguage::GO   ? "func f(" + p + ") {}\n"
+        spec.function_body = lang == crix::SourceLanguage::PYTHON ? "def f(" + p + "):\n    pass\n"
+                             : lang == crix::SourceLanguage::RUST ? "fn f(" + p + ") {}\n"
+                             : lang == crix::SourceLanguage::GO   ? "func f(" + p + ") {}\n"
                                                              : "void f(" + p + ") {}\n";
         spec.inputs = {{"x", "", v}};
         std::string fn, err;
@@ -287,7 +287,7 @@ int test_example_lines() {
   in = parse_example_inputs("board = [\r\n  [1,\r\n 2],\n  [3]\n]\nk = 3");
   CHECK(in.size() == 2 && in[1].value == "3");
   HarnessSpec spec;
-  spec.language = HarnessLanguage::PYTHON;
+  spec.language = crix::SourceLanguage::PYTHON;
   spec.function_body = "def f(board, k):\n    pass\n";
   spec.inputs = in;
   std::string fn, err;
@@ -306,7 +306,7 @@ int test_example_lines() {
 }
 
 int test_signatures() {
-  auto entry = [](HarnessLanguage l, const std::string &code, const std::string &input, const std::string &name = "") {
+  auto entry = [](crix::SourceLanguage l, const std::string &code, const std::string &input, const std::string &name = "") {
     HarnessSpec s;
     s.language = l;
     s.function_body = code;
@@ -315,7 +315,7 @@ int test_signatures() {
     std::string fn, err;
     return build_harness_source(s, fn, err).empty() ? "error: " + err : fn;
   };
-  using H = HarnessLanguage;
+  using H = crix::SourceLanguage;
   // comments, strings, calls, constructors and lambdas are not the entry
   CHECK(entry(H::CPP, "// int g(int k) { }\n/* int h(int k) { } */\nclass Solution {\npublic:\n    Solution() {}\n    int f(int k) {\n        auto go = [&](int k) { return k; };\n"
                       "        if (k) { return go(k); }\n        return 0;\n    }\n};", "k = 1") == "f");
@@ -335,7 +335,7 @@ int test_signatures() {
 
   for (const auto &[name, ok] : std::vector<std::pair<const char *, bool>>{{"C", true}, {"C++", true}, {"Python", true}, {"RS", true}, {"golang", false}, {"", false}, {"java", false}}) {
     H l;
-    CHECK(harness_language_from_name(name, l) == ok);
+    CHECK(crix::language_from_name(name, l) == ok);
   }
   return 0;
 }
@@ -379,16 +379,16 @@ int run_harness_gen_tests() {
     const bool d = load("a.json", R"({"language":"rust","code":"fn f(k: i32) {}","example":"k = 1"})", json);
     const bool e = load("a.txt", "int f();", bad), g = load("b.c", " \n", bad);
     rmdir(tmp);
-    CHECK(a && py.language == HarnessLanguage::PYTHON && py.inputs.size() == 2 && py.inputs[1].value == "3");
-    CHECK(b && go.language == HarnessLanguage::GO && go.inputs.empty());
-    CHECK(c && cpp.language == HarnessLanguage::CPP && cpp.inputs.size() == 1);
-    CHECK(d && json.language == HarnessLanguage::RUST && json.inputs.size() == 1);
+    CHECK(a && py.language == crix::SourceLanguage::PYTHON && py.inputs.size() == 2 && py.inputs[1].value == "3");
+    CHECK(b && go.language == crix::SourceLanguage::GO && go.inputs.empty());
+    CHECK(c && cpp.language == crix::SourceLanguage::CPP && cpp.inputs.size() == 1);
+    CHECK(d && json.language == crix::SourceLanguage::RUST && json.inputs.size() == 1);
     CHECK(!e && !g);   // not an answer; no code
   }
   // The entry function is matched to the input names, not taken first.
   {
     HarnessSpec spec;
-    spec.language = HarnessLanguage::PYTHON;
+    spec.language = crix::SourceLanguage::PYTHON;
     spec.function_body = "class Solution:\n    def helper(self, a):\n        return a\n"
                          "    def search(self, nums: List[int], target: int) -> int:\n        return self.helper(0)\n";
     spec.inputs = parse_example_inputs("nums = [1,2], target = 2");
@@ -398,7 +398,7 @@ int run_harness_gen_tests() {
     spec.inputs = parse_example_inputs("nums = [1,2]");   // a missing parameter is an error
     CHECK(build_harness_source(spec, fn, err).empty() && !err.empty());
     // In C too, though sizes and returnSize are filled in.
-    spec.language = HarnessLanguage::C;
+    spec.language = crix::SourceLanguage::C;
     spec.function_body = "int* twoSum(int* nums, int numsSize, int target, int* returnSize) { return 0; }";
     err.clear();
     CHECK(build_harness_source(spec, fn, err).empty() && err.find("'target'") != std::string::npos);
@@ -410,9 +410,9 @@ int run_harness_gen_tests() {
     HarnessSpec spec;
     std::string fn, err;
     spec.inputs = parse_example_inputs("n = 1");
-    for (const auto &[lang, code, why] : {std::tuple{HarnessLanguage::GO, "package main\n\nfunc f(n int) int {\n\treturn n\n}\n", "package"},
-                                          std::tuple{HarnessLanguage::GO, "func f(n int) int {\n\treturn n\n}\nfunc main() {\n}\n", "own main"},
-                                          std::tuple{HarnessLanguage::RUST, "fn f(n: i32) -> i32 { n }\nfn main() {}\n", "own main"}}) {
+    for (const auto &[lang, code, why] : {std::tuple{crix::SourceLanguage::GO, "package main\n\nfunc f(n int) int {\n\treturn n\n}\n", "package"},
+                                          std::tuple{crix::SourceLanguage::GO, "func f(n int) int {\n\treturn n\n}\nfunc main() {\n}\n", "own main"},
+                                          std::tuple{crix::SourceLanguage::RUST, "fn f(n: i32) -> i32 { n }\nfn main() {}\n", "own main"}}) {
       spec.language = lang;
       spec.function_body = code;
       CHECK(build_harness_source(spec, fn, err).empty() && err.find(why) != std::string::npos);

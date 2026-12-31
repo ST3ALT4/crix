@@ -17,7 +17,7 @@ bool is_ident_char(char c);
 
 // Comments and string/char literal contents replaced by spaces (same length), so
 // scanning for declarations never matches inside them. `literals` = false keeps those.
-std::string blank_comments(const std::string& s, HarnessLanguage lang, bool literals = true);
+std::string blank_comments(const std::string& s, crix::SourceLanguage lang, bool literals = true);
 
 // Whether `w` occurs in `s` as a whole word.
 bool contains_word(const std::string& s, const std::string& w);
@@ -50,14 +50,14 @@ struct FuncSig {
   size_t pos = 0, body = 0, end = 0;   // body: after the parameters; end: past its last character
 };
 
-std::vector<FuncSig> find_functions(const std::string& code, HarnessLanguage lang);
+std::vector<FuncSig> find_functions(const std::string& code, crix::SourceLanguage lang);
 
 // Variables outside all functions that each function uses, itself or through the
 // functions it calls. "" stands for a function that is not in the code by name (a lambda).
 class GlobalNames {
 public:
   GlobalNames() = default;
-  GlobalNames(const std::string& code, HarnessLanguage lang);
+  GlobalNames(const std::string& code, crix::SourceLanguage lang);
   bool used_by(const std::string& function, const std::string& global) const;
   // Python only: names that statements outside functions and classes set.
   const std::vector<std::string>& set_at_top() const { return m_top; }
@@ -81,7 +81,7 @@ struct VType {
 Base scalar_base(const std::string& t);
 
 // Canonical type of a declared parameter type (not C: see emit_c).
-VType canonical(const std::string& declared, HarnessLanguage lang);
+VType canonical(const std::string& declared, crix::SourceLanguage lang);
 
 // Type from a TestInput.type ("int[]", "int[][]", "string", "ListNode", ...).
 VType canonical_spec(const std::string& t);

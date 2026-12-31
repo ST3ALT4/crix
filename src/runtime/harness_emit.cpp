@@ -12,7 +12,7 @@ namespace crix::harness {
 
 namespace {
 
-using L = HarnessLanguage;
+using L = crix::SourceLanguage;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Values
@@ -460,6 +460,7 @@ const char* cycle_builder(L lang) {
 
 )";
     case L::RUST: break;   // refused: a Box has one owner
+    case L::UNKNOWN: break;
   }
   return "";
 }
@@ -502,6 +503,7 @@ const char* node_finder(L lang) {
     if left.is_some() { left } else { crix_h_find(&node.borrow().right, val) }
 }
 )";
+    case L::UNKNOWN: break;
   }
   return "";
 }
@@ -1096,7 +1098,7 @@ Program emit(const HarnessSpec& spec, const std::string& blank, const Call& call
 
 }  // namespace
 
-std::set<std::string> tree_parameters(const std::string& code, HarnessLanguage lang) {
+std::set<std::string> tree_parameters(const std::string& code, crix::SourceLanguage lang) {
   std::set<std::string> out;
   for (const FuncSig& f : find_functions(code, lang))
     for (const Param& p : f.params)

@@ -160,8 +160,8 @@ int test_comments() {
   std::ifstream(std::string(CRIX_TEST_FIXTURE_DIR) + "/example_comments.json") >> cases;
   CHECK(cases.size() > 5);
   for (const Json::Value &c : cases) {
-    HarnessLanguage lang{};
-    CHECK(harness_language_from_name(c["language"].asString(), lang));
+    crix::SourceLanguage lang{};
+    CHECK(crix::language_from_name(c["language"].asString(), lang));
     const bool right = is_program(c["code"].asString(), lang) == c["is_program"].asBool() && stdin_in_comment(c["code"].asString()) == c["stdin"].asString();
     if (!right) std::cerr << "  " << c["name"].asString() << "\n";
     CHECK(right);
@@ -169,7 +169,7 @@ int test_comments() {
   CHECK(stdin_in_comment("// CSES\n// stdin: 3\n// 1 2 3\nint main() {}\n") == "3\n1 2 3\n");
   CHECK(stdin_in_comment("# stdin:\n# 2 2\n# #.\n# ..\n\n# more\n") == "2 2\n#.\n..\n" && stdin_in_comment("int main() {}").empty());
   CHECK(expected_in_comment("// input: n = 1\n// output: [0, 1]\n") == "[0, 1]" && expected_in_comment("int output;").empty());
-  using L = HarnessLanguage;
+  using L = crix::SourceLanguage;
   CHECK(is_program("#include <cstdio>\nint main() {\n}\n", L::CPP) && !is_program("int f(int n) { return n; }", L::CPP) && !is_program("// int main() {}\nint f() { return 1; }", L::C));
   CHECK(is_program("n = int(input())\nprint(n)\n", L::PYTHON) && is_program("def main():\n    pass\nmain()\n", L::PYTHON));
   CHECK(!is_program("import sys\nclass Solution:\n    def f(self, n):\n        print(n)\n", L::PYTHON) && !is_program("def f(n):\n    return n\n", L::PYTHON));
@@ -291,7 +291,7 @@ int check_case(const Case &c) {
 int check_shown(const Shown &s) {
   if (!can_run(s.language)) return 0;
   Task t;
-  harness_language_from_name(s.language, t.answer.language);
+  crix::language_from_name(s.language, t.answer.language);
   t.answer.function_body = s.code;
   t.answer.inputs = parse_example_inputs(s.input);
   t.expected = "\"something else\"";

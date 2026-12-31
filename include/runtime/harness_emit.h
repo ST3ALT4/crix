@@ -32,7 +32,7 @@ struct Call {
 };
 
 // Names of parameters that take a tree: by their type or, in Python without types, by the docstring and use.
-std::set<std::string> tree_parameters(const std::string& code, HarnessLanguage lang);
+std::set<std::string> tree_parameters(const std::string& code, crix::SourceLanguage lang);
 
 // The harness's source text, "" with `error` set when a parameter's type is not
 // supported. `blank` is the answer after blank_comments(). Throws Misfit when a

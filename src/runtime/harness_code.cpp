@@ -8,7 +8,7 @@
 
 namespace crix::harness {
 
-using L = HarnessLanguage;
+using L = crix::SourceLanguage;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Text helpers
@@ -63,7 +63,7 @@ std::string blank_comments(const std::string& s, L lang, bool literals) {
   return out;
 }
 
-// Index just past the bracket matching s[open] ('(' / '[' / '{' / '<'), or npos.
+// Index just past the bracket matching s[open] ('(' / '[' / '{'), or npos.
 static size_t match_close(const std::string& s, size_t open) {
   int depth = 0;
   for (size_t i = open; i < s.size(); ++i) {
@@ -378,7 +378,7 @@ Base scalar_base(const std::string& t) {
   if (contains_word(t, "TreeNode")) return Base::TREE;
   for (const char* w : {"string", "String", "str"}) if (contains_word(t, w)) return Base::STRING;
   for (const char* w : {"double", "float", "f64", "f32", "float64", "float32"}) if (contains_word(t, w)) return Base::DOUBLE;
-  for (const char* w : {"bool"}) if (contains_word(t, w)) return Base::BOOL;
+  if (contains_word(t, "bool")) return Base::BOOL;
   for (const char* w : {"char", "byte", "rune", "u8"}) if (contains_word(t, w)) return Base::CHAR;
   for (const char* w : {"long", "i64", "int64", "u64", "uint64", "int64_t", "uint64_t"}) if (contains_word(t, w)) return Base::LONG;
   for (const char* w : {"int", "i32", "usize", "u32", "isize", "int32", "uint", "uint32", "size_t", "unsigned", "short", "int32_t", "uint32_t"})
@@ -458,7 +458,7 @@ void add_targets(const std::string& line, std::vector<std::string>& out) {
 
 }  // namespace
 
-GlobalNames::GlobalNames(const std::string& code, HarnessLanguage lang) {
+GlobalNames::GlobalNames(const std::string& code, crix::SourceLanguage lang) {
   const std::string s = blank_comments(code, lang);
   for (const FuncSig& f : find_functions(code, lang)) m_words[f.name].merge(words_in(s.substr(f.body, f.end - f.body)));
   for (bool grew = true; grew;) {   // what a called function uses, its caller does too

@@ -63,12 +63,9 @@ std::vector<int> DebugTarget::stops() const {
 }
 
 std::map<std::string, std::string> DebugTarget::return_types() const {
-  HarnessLanguage hl;
   std::string text;
-  if (python() || go() || !harness_language_from_path(source, hl) ||
-      !crix::read_text_file(source, text))
-    return {};
-  return function_return_types(text, hl);
+  if (python() || go() || lang == crix::SourceLanguage::UNKNOWN || !crix::read_text_file(source, text)) return {};
+  return function_return_types(text, lang);
 }
 
 DebugSession::DebugSession(DebugTarget target) : m_target(std::move(target)), m_entry(m_target.entry()) {

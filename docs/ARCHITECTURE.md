@@ -53,7 +53,7 @@ The page's server runs as the user started it. Everything that touches the answe
 | `temp_files.h`, `temp_files.cpp` | `TempFile`, `TempDir` — deleted with their owner, and by `remove_all_temp_files()` when CRIX is interrupted. |
 | `unique_fd.h`, `scoped_signals.h` | `UniqueFd` closes its descriptor; `ScopedSignals` puts the old signal handlers back. |
 | `doctor.h`, `doctor.cpp` | `extend_path()` — the usual homes of compilers (`~/.cargo/bin`, `/usr/lib/llvm-*/bin`, ...) at the end of `$PATH`; `print_doctor()` — which tools are missing and what installs them. |
-| `language.h`, `language.cpp` | `SourceLanguage`, `language_from_path()`, `lsp_language_id()`, `default_lsp_server()`, `default_dap_adapter()` — single source of per-language defaults. |
+| `language.h`, `language.cpp` | `SourceLanguage`, `language_from_path()`, `language_from_name()`, `language_id()`, `default_lsp_server()`, `default_dap_adapter()` — single source of per-language defaults. |
 | `sandbox.h`, `sandbox.cpp` | `run_in_sandbox()` — crix once more, with `--no-sandbox`, inside a box: `bwrap` and `systemd-run` on Linux, `sandbox-exec` with a `profile()` on macOS. `Visible` picks what is shown: system folders, the tools found on `$PATH`, crix, its model and its `.venv`. `sandbox_problem()` says why there can be none. |
 | `subprocess.h`, `subprocess.cpp` | `Subprocess` — a child process with stdin/stdout pipes, killed and reaped with its owner (debug adapters, language servers, the engine); `spawn_shell()` does so for a compiler and all it starts; `program_exists()`. |
 

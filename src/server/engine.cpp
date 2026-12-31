@@ -28,17 +28,6 @@ void on_terminate(int) {
   _exit(0);
 }
 
-const char *language_name(HarnessLanguage l) {
-  switch (l) {
-    case HarnessLanguage::C:      return "c";
-    case HarnessLanguage::CPP:    return "cpp";
-    case HarnessLanguage::PYTHON: return "python";
-    case HarnessLanguage::RUST:   return "rust";
-    case HarnessLanguage::GO:     return "go";
-  }
-  return "";
-}
-
 const char *stage_name(TracePipelineStage s) {
   switch (s) {
     case TracePipelineStage::HARNESS: return "harness";
@@ -270,7 +259,7 @@ std::vector<MidRunOverride> edits_from_message(const Json::Value &msg) {
 Json::Value run_message(const HarnessSpec &answer) {
   Json::Value m;
   m["type"] = "run";
-  m["language"] = language_name(answer.language);
+  m["language"] = crix::language_id(answer.language);
   m["code"] = answer.function_body;
   if (!answer.function_name.empty()) m["function"] = answer.function_name;
   put_example(m, answer);
@@ -285,7 +274,7 @@ bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::strin
     error = "there is no code";
     return false;
   }
-  if (const std::string language = text_in(msg, "language"); !harness_language_from_name(language, answer.language)) {
+  if (const std::string language = text_in(msg, "language"); !crix::language_from_name(language, answer.language)) {
     error = "unknown language '" + language + "' (c, cpp, python, rust or go)";
     return false;
   }
@@ -296,7 +285,7 @@ bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::strin
     choose_example(answer, text_in(msg, "input"));
   }
   if (!answer.program && answer.inputs.empty()) {
-    const char *mark = answer.language == HarnessLanguage::PYTHON ? "#" : "//";
+    const char *mark = answer.language == crix::SourceLanguage::PYTHON ? "#" : "//";
     error = std::string("no example input. Add a comment line like\n") + mark + " input: nums = [2,7,11,15], target = 9";
     return false;
   }
@@ -310,7 +299,7 @@ static bool helper_from_message(const Json::Value &msg, const char *key, const H
   HarnessSpec helper = answer;   // for the same example
   helper.function_name.clear();
   helper.function_body = text_in(m, "code");
-  if (m["language"].isString() && !harness_language_from_name(m["language"].asString(), helper.language)) {
+  if (m["language"].isString() && !crix::language_from_name(m["language"].asString(), helper.language)) {
     error = std::string("the ") + key + "'s language is unknown";
     return false;
   }
@@ -400,7 +389,7 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   Json::Value m;
   m["type"] = "result";
   m["function"] = res.entry_function;
-  m["language"] = language_name(answer.language);
+  m["language"] = crix::language_id(answer.language);
   m["code"] = answer.function_body;
   put_example(m, answer);
   m["first"] = Json::UInt64(res.first_step);

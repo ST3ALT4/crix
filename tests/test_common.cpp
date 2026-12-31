@@ -93,8 +93,8 @@ int test_languages() {
            {"a.go", S::GO}, {"a.py", S::PYTHON}, {"/x.py/a.c", S::C}, {"a.b.rs", S::RUST},
            {"", S::UNKNOWN}, {"Makefile", S::UNKNOWN}, {"a.", S::UNKNOWN}, {"a.PY", S::UNKNOWN}, {"/x.py/a", S::UNKNOWN}, {"a.txt", S::UNKNOWN}})
     CHECK(language_from_path(path) == lang);
-  CHECK(std::string(lsp_language_id(S::CPP)) == "cpp" && std::string(lsp_language_id(S::C)) == "c");
-  CHECK(std::string(lsp_language_id(S::RUST)) == "rust" && std::string(lsp_language_id(S::UNKNOWN)) == "plaintext");
+  CHECK(std::string(language_id(S::CPP)) == "cpp" && std::string(language_id(S::C)) == "c");
+  CHECK(std::string(language_id(S::RUST)) == "rust" && std::string(language_id(S::UNKNOWN)) == "plaintext");
   CHECK(std::string(default_lsp_server(S::GO)).empty() && std::string(default_lsp_server(S::UNKNOWN)) == "clangd");
   CHECK(default_dap_adapter(S::PYTHON) == "debugpy" && default_dap_adapter(S::UNKNOWN) == "lldb-dap");
   return 0;

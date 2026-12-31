@@ -148,7 +148,7 @@ public:
 
 private:
   std::string command(size_t which) const {
-    const bool python = m_spec.language == HarnessLanguage::PYTHON;
+    const bool python = m_spec.language == crix::SourceLanguage::PYTHON;
     return "ulimit -c 0; ulimit -f 20000 2>/dev/null; " +
            // The sanitizers reserve far more memory than they use, and have a limit of their own.
            (m_target->sanitized ? sanitizer_options() + "; " : "ulimit -d 3000000 2>/dev/null; ") + "cd \"" + m_dir.path() + "\"; exec " +
@@ -224,7 +224,7 @@ struct Pace {
 
 Pace pace_of(const Task &t) {
   if (t.answer.program) return {40, 31, 4, false, false};
-  if (t.answer.language == HarnessLanguage::PYTHON) return {60, 31, 1, true, false};
+  if (t.answer.language == crix::SourceLanguage::PYTHON) return {60, 31, 1, true, false};
   return {60, t.reference ? 3 : 2, 1, true, true};
 }
 
@@ -241,7 +241,7 @@ public:
     if (!prepare()) return m_out;
     search();
     if (m_out.found) m_out.passes = most_similar(m_failing);
-    else if (const HarnessLanguage l = m_task.answer.language; (l == HarnessLanguage::C || l == HarnessLanguage::CPP) && !m_answer.sanitized() && m_out.note.empty())
+    else if (const crix::SourceLanguage l = m_task.answer.language; (l == crix::SourceLanguage::C || l == crix::SourceLanguage::CPP) && !m_answer.sanitized() && m_out.note.empty())
       m_out.note = "Reads past the end of a list may have been missed: clang's sanitizers are not installed.";
     return m_out;
   }

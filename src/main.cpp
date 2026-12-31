@@ -212,7 +212,7 @@ bool first_message(const CliOptions& opts, Json::Value& m) {
   for (const auto& [key, path] : helpers) {
     if (path.empty()) continue;
     std::string code;
-    HarnessLanguage language;
+    crix::SourceLanguage language;
     if (!harness_language_from_path(path, language) || !crix::read_text_file(path, code)) {
       std::cerr << "Error: could not read " << path << " as a .c, .cpp, .py, .rs or .go file\n";
       return false;

@@ -1,4 +1,5 @@
 #pragma once
+#include "common/language.h"
 #include "common/temp_files.h"
 
 #include <map>
@@ -16,8 +17,6 @@
 // lists with null ("[3,9,20,null,null,15,7]"). Helpers the harness adds to
 // build lists and trees are named crix_h_*; the tracer steps over them.
 
-enum class HarnessLanguage { C, CPP, PYTHON, RUST, GO };
-
 struct TestInput {
   std::string name;    // e.g. "nums"
   std::string type;    // optional: used only when the signature has no type (unannotated Python)
@@ -25,7 +24,7 @@ struct TestInput {
 };
 
 struct HarnessSpec {
-  HarnessLanguage        language      = HarnessLanguage::C;
+  crix::SourceLanguage        language      = crix::SourceLanguage::C;
   std::string            function_body; // the pasted answer
   std::string            function_name; // optional: entry function; empty = match by input names
   std::vector<TestInput> inputs;
@@ -48,7 +47,7 @@ struct GeneratedHarness {
   std::string error;
   std::string source_path;   // a temporary file, or the requested path
   std::string function_name; // the entry function that was called
-  crix::TempFile temp;       // the /tmp file, deleted with this; none at a requested path
+  crix::TempFile temp;       // the temporary file, deleted with this; none at a requested path
 };
 
 // Harness source text; `function_name` receives the entry function. Empty
@@ -65,14 +64,13 @@ std::string build_batch_source(const HarnessSpec& spec, const std::vector<std::v
 // Writes the harness to `out_path`, or to a new temporary file when empty.
 GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& out_path = "");
 
-// File extension (".c", ".cpp", ".py", ".rs", ".go") for a language.
-const char* harness_extension(HarnessLanguage lang);
+// File extension (".c", ".cpp", ".py", ".rs", ".go") for a language: by it the
+// compiler and the debugger know the harness's.
+const char* harness_extension(crix::SourceLanguage lang);
 
-// Language from a testcase's name for it ("c", "cpp"/"c++", "python"/"py",
-// "rust"/"rs", "go"; case-insensitive). False if unknown.
-bool harness_language_from_name(const std::string& name, HarnessLanguage& out);
-// The same from a file's extension (.c, .cpp, .cc, .cxx, .py, .rs, .go).
-bool harness_language_from_path(const std::string& path, HarnessLanguage& out);
+// Language of an answer from its file's extension (.c, .cpp, .cc, .cxx, .py, .rs,
+// .go; no headers). False if it is not one.
+bool harness_language_from_path(const std::string& path, crix::SourceLanguage& out);
 
 // Reads a testcase file:
 //   {"language", "function_name"?, "code", "inputs": [{"name", "value", "type"?}]}
@@ -86,7 +84,7 @@ bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& 
 bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error);
 
 // Return type of each function defined in `code`, by name ("" where none is written).
-std::map<std::string, std::string> function_return_types(const std::string& code, HarnessLanguage lang);
+std::map<std::string, std::string> function_return_types(const std::string& code, crix::SourceLanguage lang);
 
 // "nums = [2,7,11,15], target = 9" -> inputs (LeetCode example input syntax).
 std::vector<TestInput> parse_example_inputs(const std::string& text);
@@ -104,4 +102,4 @@ std::string stdin_in_comment(const std::string& code);
 
 // Whether the code runs by itself: it has a main or, in Python, statements outside
 // functions and classes that do more than define a constant.
-bool is_program(const std::string& code, HarnessLanguage lang);
+bool is_program(const std::string& code, crix::SourceLanguage lang);

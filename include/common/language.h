@@ -17,8 +17,12 @@ enum class SourceLanguage {
 // Classifies a source file by its extension (case-sensitive, like compilers).
 SourceLanguage language_from_path(const std::string &path);
 
-// LSP `languageId` for a language ("plaintext" when unknown).
-const char *lsp_language_id(SourceLanguage lang);
+// Language from a name for it ("c", "cpp"/"c++", "python"/"py", "rust"/"rs", "go";
+// case-insensitive). False if unknown.
+bool language_from_name(const std::string &name, SourceLanguage &out);
+
+// Its name in messages, also LSP's `languageId` ("plaintext" when unknown).
+const char *language_id(SourceLanguage lang);
 
 // Default LSP server command for a language (clangd when unknown).
 const char *default_lsp_server(SourceLanguage lang);

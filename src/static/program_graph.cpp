@@ -250,7 +250,7 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
 
   Json::Value open;
   open["textDocument"]["uri"] = uri;
-  open["textDocument"]["languageId"] = crix::lsp_language_id(lang);
+  open["textDocument"]["languageId"] = crix::language_id(lang);
   open["textDocument"]["version"] = 1;
   open["textDocument"]["text"] = g.source;
   lsp.notify("textDocument/didOpen", open);

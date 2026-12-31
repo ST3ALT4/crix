@@ -1,5 +1,6 @@
 #include "common/language.h"
 #include "common/subprocess.h"
+#include "common/value_utils.h"
 
 namespace crix {
 
@@ -16,7 +17,18 @@ SourceLanguage language_from_path(const std::string &path) {
   return SourceLanguage::UNKNOWN;
 }
 
-const char *lsp_language_id(SourceLanguage lang) {
+bool language_from_name(const std::string &name, SourceLanguage &out) {
+  const std::string l = to_lower(name);
+  if (l == "c")                          out = SourceLanguage::C;
+  else if (l == "cpp" || l == "c++")     out = SourceLanguage::CPP;
+  else if (l == "python" || l == "py")   out = SourceLanguage::PYTHON;
+  else if (l == "rust" || l == "rs")     out = SourceLanguage::RUST;
+  else if (l == "go")                    out = SourceLanguage::GO;
+  else return false;
+  return true;
+}
+
+const char *language_id(SourceLanguage lang) {
   switch (lang) {
     case SourceLanguage::C:          return "c";
     case SourceLanguage::CPP:        return "cpp";

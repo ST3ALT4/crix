@@ -17,19 +17,25 @@
 
 using namespace crix::harness;
 
-const char* harness_extension(HarnessLanguage lang) {
+const char* harness_extension(crix::SourceLanguage lang) {
   switch (lang) {
-    case HarnessLanguage::CPP:    return ".cpp";
-    case HarnessLanguage::PYTHON: return ".py";
-    case HarnessLanguage::RUST:   return ".rs";
-    case HarnessLanguage::GO:     return ".go";
-    default:                      return ".c";
+    case crix::SourceLanguage::CPP:    return ".cpp";
+    case crix::SourceLanguage::PYTHON: return ".py";
+    case crix::SourceLanguage::RUST:   return ".rs";
+    case crix::SourceLanguage::GO:     return ".go";
+    default:                           return ".c";
   }
+}
+
+bool harness_language_from_path(const std::string& path, crix::SourceLanguage& out) {
+  const size_t dot = path.rfind('.');
+  const std::string ext = dot == std::string::npos ? "" : path.substr(dot + 1);
+  return crix::language_from_name(ext == "cc" || ext == "cxx" ? "cpp" : ext, out);
 }
 
 namespace {
 
-using L = HarnessLanguage;
+using L = crix::SourceLanguage;
 
 bool parse_value(const std::string& text, Json::Value& out) {
   Json::CharReaderBuilder b;
@@ -187,7 +193,7 @@ std::string no_entry(const HarnessSpec& spec, const std::vector<FuncSig>& fns, c
 // Entry points
 // ─────────────────────────────────────────────────────────────────────────────
 
-std::map<std::string, std::string> function_return_types(const std::string& code, HarnessLanguage lang) {
+std::map<std::string, std::string> function_return_types(const std::string& code, crix::SourceLanguage lang) {
   std::map<std::string, std::string> out;
   for (const FuncSig& f : find_functions(code, lang)) out[f.name] = strip_type(f.ret);
   return out;
@@ -263,7 +269,7 @@ GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& ou
     result.temp = crix::TempFile::create("crix_arena_", harness_extension(spec.language));
     path = result.temp.path();
     if (path.empty()) {
-      result.error = "cannot create a file in /tmp";
+      result.error = "cannot create a temporary file";
       return result;
     }
   }
@@ -316,23 +322,6 @@ std::vector<TestInput> parse_example_inputs(const std::string& pasted) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Answer files
 // ─────────────────────────────────────────────────────────────────────────────
-bool harness_language_from_name(const std::string& name, HarnessLanguage& out) {
-  const std::string l = crix::to_lower(name);
-  if (l == "c") out = HarnessLanguage::C;
-  else if (l == "cpp" || l == "c++") out = HarnessLanguage::CPP;
-  else if (l == "python" || l == "py") out = HarnessLanguage::PYTHON;
-  else if (l == "rust" || l == "rs") out = HarnessLanguage::RUST;
-  else if (l == "go") out = HarnessLanguage::GO;
-  else return false;
-  return true;
-}
-
-bool harness_language_from_path(const std::string& path, HarnessLanguage& out) {
-  const size_t dot = path.rfind('.');
-  const std::string ext = dot == std::string::npos ? "" : path.substr(dot + 1);
-  return harness_language_from_name(ext == "cc" || ext == "cxx" ? "cpp" : ext, out);
-}
-
 bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& error) {
   std::ifstream f(path);
   if (!f.is_open()) {
@@ -346,7 +335,7 @@ bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& 
     error = "JSON parse error: " + errs;
     return false;
   }
-  if (root["language"].isString() && !harness_language_from_name(root["language"].asString(), spec.language)) {
+  if (root["language"].isString() && !crix::language_from_name(root["language"].asString(), spec.language)) {
     error = "unknown language " + root["language"].asString();
     return false;
   }
@@ -413,7 +402,7 @@ std::string stdin_in_comment(const std::string& code) {
   return out;
 }
 
-bool is_program(const std::string& code, HarnessLanguage lang) {
+bool is_program(const std::string& code, crix::SourceLanguage lang) {
   const std::string blank = blank_comments(code, lang);
   if (lang != L::PYTHON) {
     const std::vector<FuncSig> fns = find_functions(code, lang);

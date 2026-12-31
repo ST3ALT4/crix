@@ -8,7 +8,7 @@
 int run_server_tests() {
   {   // an answer survives the trip through a run message
     HarnessSpec a, b;
-    a.language = HarnessLanguage::PYTHON;
+    a.language = crix::SourceLanguage::PYTHON;
     a.function_body = "def f(s):\n\treturn \"é\\n\"\n";
     a.inputs = parse_example_inputs("s = \"a, b = c\", n = [1,2]");
     const std::string line = json_line(run_message(a));
@@ -100,7 +100,7 @@ int run_server_tests() {
     CHECK(m["answer"] == "[0, 1]" && m["steps"][0]["returned"] == "7");
     const Json::Value cells = m["steps"][0]["scenes"][0]["cells"];
     CHECK(cells.size() == 2 && cells[0]["value"] == "2: 0" && cells[1]["value"] == "'a, b': 1");
-    auto types = function_return_types("bool even(int n) {\n  return n % 2 == 0;\n}\n", HarnessLanguage::CPP);
+    auto types = function_return_types("bool even(int n) {\n  return n % 2 == 0;\n}\n", crix::SourceLanguage::CPP);
     CHECK(types["even"] == "bool");
   }
   {   // edits: only names and plain values reach the debugger

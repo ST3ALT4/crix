@@ -40,10 +40,10 @@ struct Globals {
 Globals globals_of(const std::string &source) {
   Globals g;
   std::string text;
-  HarnessLanguage lang{};
+  crix::SourceLanguage lang{};
   if (harness_language_from_path(source, lang) && crix::read_text_file(source, text))
     g.names = {text, lang};
-  g.python = lang == HarnessLanguage::PYTHON;
+  g.python = lang == crix::SourceLanguage::PYTHON;
   return g;
 }
 
