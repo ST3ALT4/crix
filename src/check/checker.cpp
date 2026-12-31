@@ -157,7 +157,8 @@ public:
 private:
   std::string command(size_t which) const {
     const bool python = m_spec.language == crix::SourceLanguage::PYTHON;
-    return "ulimit -c 0; ulimit -f 20000 2>/dev/null; " +
+    // Without the unset, naming the lines of a crash asks a debuginfod server on the network (Arch sets one).
+    return "unset DEBUGINFOD_URLS; ulimit -c 0; ulimit -f 20000 2>/dev/null; " +
            // The sanitizers reserve far more memory than they use, and have a limit of their own.
            (m_target->sanitized ? sanitizer_options() + "; " : "ulimit -d 3000000 2>/dev/null; ") + "cd \"" + m_dir.path() + "\"; exec " +
            (python ? python_program() + " -I \"" + m_source + "\"" : "\"" + m_target->binary_path + "\"") + " " + std::to_string(which) + " < in > out 2> err";
