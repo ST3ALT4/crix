@@ -66,7 +66,6 @@ TracePipelineResult run_trace_pipeline(
   if (!detect_lsp_server(cfg.source_path).empty()) {
     stage(TracePipelineStage::LSP);
     ProgramGraphConfig gcfg;
-    gcfg.server_cmd = cfg.lsp_server_cmd;
     gcfg.verbose = cfg.verbose;
     graph = build_program_graph(cfg.source_path, gcfg);
   }

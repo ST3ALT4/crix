@@ -33,7 +33,6 @@ struct ProgramGraph {
 };
 
 struct ProgramGraphConfig {
-  std::string server_cmd;         // empty = detect_lsp_server(path)
   int timeout_ms = 5000;          // per response
   int ready_timeout_ms = 30000;   // rust-analyzer: wait for the workspace to load
   bool verbose = false;

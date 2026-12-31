@@ -43,7 +43,6 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "                        with --serve, the editor drives the page\n"
      << "  --max-steps=<N>       Maximum DAP steps to record (default: 1000)\n"
      << "  --adapter=<path>      Override DAP adapter binary (default: auto)\n"
-     << "  --lsp-server=<cmd>    Override LSP server command (default: auto)\n"
      << "  --model=<dir>         Render-plan model directory (default: $CRIX_MODEL_DIR,\n"
      << "                        <exe>/../models/plan). Runs are refused without one.\n"
      << "  --allow-read=<path>   Show the sandbox another file or folder, read-only; may be repeated\n"
@@ -114,8 +113,7 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     } else if (arg == "--stdio") {
       opts.stdio = true;
     } else if (value_of("--input", opts.input) || value_of("--function", opts.function) || value_of("--stdin", opts.stdin_file) ||
-               value_of("--model", opts.model_dir) || value_of("--adapter", opts.trace.adapter_path) ||
-               value_of("--lsp-server", opts.trace.lsp_server_cmd)) {
+               value_of("--model", opts.model_dir) || value_of("--adapter", opts.trace.adapter_path)) {
       continue;
     } else if (arg == "--check") {
       opts.check = true;
@@ -221,7 +219,6 @@ std::vector<std::string> trace_args(const CliOptions& opts) {
   std::vector<std::string> args = {"--max-steps=" + std::to_string(cfg.max_steps)};
   if (!opts.model_dir.empty()) args.push_back("--model=" + opts.model_dir);
   if (!cfg.adapter_path.empty()) args.push_back("--adapter=" + cfg.adapter_path);
-  if (!cfg.lsp_server_cmd.empty()) args.push_back("--lsp-server=" + cfg.lsp_server_cmd);
   if (cfg.verbose) args.push_back("--verbose");
   return args;
 }
@@ -245,7 +242,6 @@ int run_boxed(const CliOptions& opts) {
   box.reads = opts.reads;
   box.reads.push_back(model);
   if (!opts.trace.adapter_path.empty()) box.tools.push_back(opts.trace.adapter_path);
-  if (const std::string& lsp = opts.trace.lsp_server_cmd; !lsp.empty()) box.tools.push_back(lsp.substr(0, lsp.find(' ')));
   return crix::run_in_sandbox(box);
 }
 

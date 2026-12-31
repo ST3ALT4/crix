@@ -18,7 +18,6 @@ struct TracePipelineConfig {
   std::string source_path;    // the program to trace; run_answer() sets it to the harness
   std::string stdin_path;     // what a program without a harness reads; run_answer() sets it
   std::string adapter_path;   // empty = auto-detect from source extension
-  std::string lsp_server_cmd; // empty = auto-detect from source extension
   size_t max_steps = 1000;
   // Keep only the steps from this function's first call to its return (and the
   // step after, which shows the result); run_answer() sets it. The model still

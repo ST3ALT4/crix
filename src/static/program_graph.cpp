@@ -233,10 +233,10 @@ ProgramGraph build_program_graph(const std::string &path, const ProgramGraphConf
   if (!ws.ok()) return fail("cannot create a workspace");
   const std::string uri = crix::path_to_uri(ws.doc());
 
-  std::string cmd = cfg.server_cmd.empty() ? detect_lsp_server(path) : cfg.server_cmd;
+  std::string cmd = detect_lsp_server(path);
   // clangd writes a ~15 MB preamble to /tmp per file and leaves it behind when its session is
   // killed; one session per traced program fills /tmp. Keep preambles in memory instead.
-  if (cmd.rfind("clangd", 0) == 0 && cmd.find("--pch-storage") == std::string::npos) cmd += " --pch-storage=memory";
+  if (cmd.rfind("clangd", 0) == 0) cmd += " --pch-storage=memory";
   crix::LspClient lsp;
   if (!crix::program_exists(cmd)) return fail("language server not found on PATH: " + cmd);
   if (!lsp.start(cmd, ws.root())) return fail("cannot start " + cmd);
