@@ -112,6 +112,7 @@ public:
       Json::Value m;
       m["type"] = "ready";
       m["url"] = url;
+      m["version"] = CRIX_VERSION;
       to_editor(json_line(m));
     } else {
       std::cout << "CRIX is at " << url << "\nPress Ctrl+C to stop.\n" << std::flush;

@@ -288,6 +288,7 @@ struct Http {
 int test_server() {
   Crix c({"--serve", "--stdio"});
   const Json::Value ready = c.next({"ready"}, 20);
+  CHECK(ready["version"] == CRIX_VERSION);
   const std::string url = ready["url"].asString();
   if (url.empty() && !std::filesystem::exists(crix::exe_dir() + "/../ui/dist/index.html")) {
     std::cout << "  skipped the server: the page is not built\n";

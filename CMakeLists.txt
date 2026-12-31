@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(crix LANGUAGES CXX)
+project(crix VERSION 0.1.0 LANGUAGES CXX)   # editors/vscode/package.json has the same
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
@@ -93,6 +93,7 @@ add_library(crix_core STATIC
     src/server/engine.cpp
     src/server/server.cpp
 )
+target_compile_definitions(crix_core PUBLIC CRIX_VERSION="${PROJECT_VERSION}")
 target_include_directories(crix_core PUBLIC ${CMAKE_SOURCE_DIR}/include)
 
 # ONNX Runtime runs the render-plan model (model/plan/). Required: CRIX has no

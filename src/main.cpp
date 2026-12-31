@@ -17,8 +17,6 @@
 
 namespace {
 
-constexpr const char* CRIX_VERSION = "0.1.0";
-
 void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
   std::string p = crix::path_basename(argv0 ? argv0 : "crix");
   std::ostream& os = (exit_code == EXIT_SUCCESS) ? std::cout : std::cerr;

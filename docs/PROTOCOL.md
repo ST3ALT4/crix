@@ -37,7 +37,7 @@ With `--serve`, a `run` replaces one that is under way. With `--stdio` alone it 
 
 | `type` | Fields |
 |---|---|
-| `ready` | `url` of the page (editor, `--serve`) |
+| `ready` | `url` of the page, and `version` of crix (editor, `--serve`) |
 | `hello` | `editor`: whether one is connected; `answer`: the `language`, `code`, `input` and `function` of the last `run`, with the input of its last rerun, absent when there was none (page). `input` and `function` are left out when empty |
 | `stage` | `stage`: `check`, `found` (with `--stdio` alone; has the failing `input` or `stdin`), `harness`, `lsp`, `compile`, `trace`, `plan` |
 | `result` | the whole run, below. With `--serve` an editor gets it only if its `run` asked |
