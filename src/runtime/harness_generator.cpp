@@ -128,7 +128,7 @@ bool bind_node(Bound& b, const std::vector<Bound>& out, std::string& error, L la
 
 // Binds inputs to parameters by name, else in order when as many are left of both.
 // Nothing is left out or made up: an answer that runs on other data teaches something wrong.
-bool bind(const FuncSig& f, const std::vector<TestInput>& inputs, std::vector<Bound>& out, std::string& error, L lang) {
+bool bind_input(const FuncSig& f, const std::vector<TestInput>& inputs, std::vector<Bound>& out, std::string& error, L lang) {
   std::vector<const TestInput*> left;
   for (const TestInput& i : inputs) left.push_back(&i);
   auto fill = [&](Bound& b, size_t i) {
@@ -233,7 +233,7 @@ static std::string with_calls(const HarnessSpec& spec, const std::vector<std::ve
   try {   // jsoncpp throws when a value is not what the type asks for
     for (const std::vector<TestInput>& one : inputs) {
       calls.push_back({entry, {}});
-      if (!bind(entry, one, calls.back().args, error, spec.language)) return "";
+      if (!bind_input(entry, one, calls.back().args, error, spec.language)) return "";
     }
     return emit(blank, calls);
   } catch (const Misfit& e) {
