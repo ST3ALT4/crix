@@ -177,3 +177,10 @@ if(BUN_EXECUTABLE)
     add_test(NAME vscode-extension COMMAND "${BUN_EXECUTABLE}" test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/editors/vscode")
     add_test(NAME ui-test COMMAND "${BUN_EXECUTABLE}" test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/ui")
 endif()
+
+# ── Package (scripts/package.sh) ──────────────────────────────────────────────
+
+set_target_properties(crix PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+install(TARGETS crix RUNTIME DESTINATION bin COMPONENT crix)
+install(FILES models/plan/plan.json models/plan/function.onnx DESTINATION models/plan COMPONENT crix)
+install(FILES ui/dist/index.html DESTINATION ui/dist COMPONENT crix OPTIONAL)

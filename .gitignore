@@ -20,3 +20,6 @@ ui/dist/
 
 # libraries cloned to build with
 external/*/
+
+# copied there for the package
+editors/vscode/install.sh
