@@ -1,7 +1,6 @@
 #ifndef CRIX_TESTS_CRIX_PROCESS_H
 #define CRIX_TESTS_CRIX_PROCESS_H
 
-#include "common/sandbox.h"
 #include "common/subprocess.h"
 #include "common/value_utils.h"
 #include "server/engine.h"
@@ -22,8 +21,6 @@ class Crix {
 public:
   // `variable`: NAME=VALUE to add to its environment.
   explicit Crix(std::vector<std::string> args, const std::string &variable = "") {
-    static const bool boxed = crix::sandbox_problem().empty();
-    if (!boxed) args.push_back("--no-sandbox");
     args.insert(args.begin(), crix::exe_dir() + "/crix");
     if (!variable.empty()) args.insert(args.begin(), {"env", variable});
     m_child = crix::Subprocess::spawn(args, true);

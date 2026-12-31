@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "common/doctor.h"
-#include "common/sandbox.h"
 #include "common/scoped_signals.h"
 #include "common/subprocess.h"
 #include "common/temp_files.h"
@@ -45,9 +44,6 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "  --adapter=<path>      Override DAP adapter binary (default: auto)\n"
      << "  --model=<dir>         Render-plan model directory (default: $CRIX_MODEL_DIR,\n"
      << "                        <exe>/../models/plan). Runs are refused without one.\n"
-     << "  --allow-read=<path>   Show the sandbox another file or folder, read-only; may be repeated\n"
-     << "  --no-sandbox          Run answers with access to all your files and the network.\n"
-     << "                        Only for code you trust.\n"
      << "  -v, --verbose         Show LSP/DAP/model diagnostic logs on stderr\n"
      << "  -V, --version         Print version and exit\n"
      << "  -h, --help            Show this help message and exit\n\n"
@@ -77,8 +73,6 @@ struct CliOptions {
   bool serve = false;     // the web page, unless --stdio alone
   bool open = false;      // no --serve: open the page too
   bool stdio = false;     // --stdio: messages on stdin/stdout
-  bool sandbox = true;    // no --no-sandbox
-  std::vector<std::string> reads;   // --allow-read: what the sandbox shows besides the tools
 };
 
 // Parses argv into `opts`. Returns -1 to continue, otherwise the exit code.
@@ -124,14 +118,6 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     } else if (arg == "--doctor" || arg.rfind("--doctor=", 0) == 0) {
       const std::vector<crix::Part> parts = {{"Model", PlanModel::default_dir() + "/plan.json"}, {"Page", page_path()}};
       return crix::print_doctor(std::cout, parts, arg == "--doctor" ? "" : arg.substr(9)) ? EXIT_SUCCESS : EXIT_FAILURE;
-    } else if (arg == "--no-sandbox") {
-      opts.sandbox = false;
-    } else if (value_of("--allow-read", raw)) {
-      if (access(raw.c_str(), R_OK) != 0) {
-        std::cerr << "Error: --allow-read: cannot read '" << raw << "'.\n";
-        return EXIT_FAILURE;
-      }
-      opts.reads.push_back(raw);
     } else if (arg == "--verbose" || arg == "-v") {
       opts.trace.verbose = true;
     } else if (value_of("--max-steps", raw)) {
@@ -213,36 +199,14 @@ bool first_message(const CliOptions& opts, Json::Value& m) {
   return true;
 }
 
-// The options another crix needs to trace as this process would.
-std::vector<std::string> trace_args(const CliOptions& opts) {
+// The options of the --stdio child of the server, which traces as this process would.
+std::vector<std::string> engine_args(const CliOptions& opts) {
   const TracePipelineConfig& cfg = opts.trace;
-  std::vector<std::string> args = {"--max-steps=" + std::to_string(cfg.max_steps)};
+  std::vector<std::string> args = {"--stdio", "--max-steps=" + std::to_string(cfg.max_steps)};
   if (!opts.model_dir.empty()) args.push_back("--model=" + opts.model_dir);
   if (!cfg.adapter_path.empty()) args.push_back("--adapter=" + cfg.adapter_path);
   if (cfg.verbose) args.push_back("--verbose");
   return args;
-}
-
-// The --stdio child of the server makes its own sandbox.
-std::vector<std::string> engine_args(const CliOptions& opts) {
-  std::vector<std::string> args = trace_args(opts);
-  args.push_back("--stdio");
-  if (!opts.sandbox) args.push_back("--no-sandbox");
-  for (const std::string& path : opts.reads) args.push_back("--allow-read=" + path);
-  return args;
-}
-
-// The engine, in a crix inside the sandbox.
-int run_boxed(const CliOptions& opts) {
-  crix::SandboxConfig box;
-  const std::string model = opts.model_dir.empty() ? PlanModel::default_dir() : opts.model_dir;
-  box.args = trace_args(opts);
-  box.args.push_back("--stdio");
-  if (opts.model_dir.empty()) box.args.push_back("--model=" + model);   // inside, $CRIX_MODEL_DIR is not set
-  box.reads = opts.reads;
-  box.reads.push_back(model);
-  if (!opts.trace.adapter_path.empty()) box.tools.push_back(opts.trace.adapter_path);
-  return crix::run_in_sandbox(box);
 }
 
 } // namespace
@@ -255,12 +219,6 @@ int main(int argc, char** argv) {
   CliOptions opts;
   if (int rc = parse_args(argc, argv, opts); rc >= 0) return rc;
 
-  if (opts.sandbox) {
-    if (const std::string problem = crix::sandbox_problem(); !problem.empty()) {
-      std::cerr << "Error: " << problem << "\n";
-      return EXIT_FAILURE;
-    }
-  }
   if (opts.serve) {
     ServerConfig scfg;
     scfg.editor = opts.stdio;
@@ -269,5 +227,5 @@ int main(int argc, char** argv) {
     if (!opts.file.empty() && !first_message(opts, scfg.first_run)) return EXIT_FAILURE;
     return run_server(scfg);
   }
-  return opts.sandbox ? run_boxed(opts) : run_engine(opts.trace, opts.model_dir);
+  return run_engine(opts.trace, opts.model_dir);
 }

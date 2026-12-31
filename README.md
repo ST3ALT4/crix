@@ -6,7 +6,7 @@ Give CRIX an answer with its example input and press **Why does it fail?** It lo
 
 ![CRIX stepping through a recursive maximum-depth answer: the tree, the running line and a sentence for each step](docs/demo.gif)
 
-[Install](#install) · [Use](#use) · [Why does it fail?](#why-does-it-fail) · [Editors](#editors) · [Sandbox](#sandbox) · [Develop](#develop)
+[Install](#install) · [Use](#use) · [Why does it fail?](#why-does-it-fail) · [Editors](#editors) · [Develop](#develop)
 
 ## Install
 
@@ -35,9 +35,9 @@ Install what the build needs, and [Bun](https://bun.sh), which builds the page:
 
 | System | Command |
 |---|---|
-| Arch | `sudo pacman -S --needed clang lldb cmake pkgconf bubblewrap` |
-| Ubuntu, Debian, WSL2 | `sudo apt-get install clang clangd lldb cmake pkg-config bubblewrap` (on Ubuntu 24.04 `lldb-20` instead of `lldb`) |
-| Fedora | `sudo dnf install clang clang-tools-extra lldb cmake pkgconf bubblewrap` |
+| Arch | `sudo pacman -S --needed clang lldb cmake pkgconf` |
+| Ubuntu, Debian, WSL2 | `sudo apt-get install clang clangd lldb cmake pkg-config` (on Ubuntu 24.04 `lldb-20` instead of `lldb`) |
+| Fedora | `sudo dnf install clang clang-tools-extra lldb cmake pkgconf` |
 | macOS (experimental) | `xcode-select --install` and `brew install cmake pkgconf` |
 
 Then:
@@ -54,7 +54,7 @@ The libraries CRIX links (cppdap, jsoncpp, ONNX Runtime) are taken from your sys
 
 The release and the source build both go into `~/.local/share/crix`, with a link in `~/.local/bin`. To remove CRIX, delete the folder and the link.
 
-CRIX uses the compilers and debuggers of your system. `crix --doctor` shows which are missing and the command that installs them. C and C++ need clang; GCC can stay beside it, but the debugger misreads values in what GCC builds. Rust answers need lldb 20 or newer. The sandbox needs bubblewrap 0.8 or newer, which Ubuntu 22.04 does not have.
+CRIX uses the compilers and debuggers of your system. `crix --doctor` shows which are missing and the command that installs them. C and C++ need clang; GCC can stay beside it, but the debugger misreads values in what GCC builds. Rust answers need lldb 20 or newer.
 
 ## Use
 
@@ -148,19 +148,9 @@ vim.opt.rtp:append("/path/to/crix/editors/nvim")
 
 Options: `require("crix").setup({ cmd = "/path/to/crix", args = { "--max-steps=2000" }, open = function(url) ... end })`.
 
-## Sandbox
+## Your code runs as you
 
-An answer is code, and running it, or only compiling it, could do anything you can. So CRIX compiles, reads and runs answers in a sandbox: [bubblewrap](https://github.com/containers/bubblewrap) on Linux and in WSL2, `sandbox-exec` on macOS.
-
-- **Your files:** out of sight, except the system folders, the compilers and the language servers, all read-only. An answer can only write to temporary folders that are thrown away.
-- **Your environment variables:** not passed on.
-- **Network:** none. On macOS, programs on your own computer (`localhost`) stay reachable, because the debuggers need that.
-- **Other processes:** out of sight on Linux; on macOS visible, but it cannot stop or debug them.
-- **Memory and number of processes:** limited on Linux where `systemd-run --user` works (else CRIX warns). On macOS only the memory of the debugger and its program is, and a program that detaches itself may go on after CRIX.
-
-Where there can be no sandbox, CRIX refuses to run and says why. `--no-sandbox` runs answers with full access to your files and the network: only for code you trust. A tool in an unusual place, or a file the answer includes, can be shown with `--allow-read=<path>`.
-
-The sandbox shares your system's kernel, so it does not protect against a bug in that.
+CRIX compiles and runs an answer as your own user, like a terminal does: it can reach your files and the network. So run only code you trust. VS Code asks whether you trust a folder before CRIX runs anything in it; the page and Neovim run what you give them.
 
 ## Limits
 

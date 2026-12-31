@@ -1,6 +1,6 @@
 # CRIX
 
-Why does your answer fail? CRIX finds a small input that breaks it, and shows the run step by step: its arrays, lists, trees and graphs, with a plain sentence for each step. For C, C++, Python and Rust; Go is experimental. Everything runs on your computer, in a sandbox.
+Why does your answer fail? CRIX finds a small input that breaks it, and shows the run step by step: its arrays, lists, trees and graphs, with a plain sentence for each step. For C, C++, Python and Rust; Go is experimental. Everything runs on your computer.
 
 It works with LeetCode functions and with programs that read stdin (CSES, Codeforces, Project Euler).
 

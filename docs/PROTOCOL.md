@@ -8,8 +8,6 @@ One set of JSON messages connects the engine, the web page and editors.
 | `crix --serve [answer]` | the page and the engine | localhost, address printed on stdout; without an answer the page sends the code |
 | `crix --serve --stdio` | an editor, the page and the engine | both; crix exits when stdin closes |
 
-The engine runs in the sandbox (README) unless crix got `--no-sandbox`. If there can be no sandbox, crix says why on stderr and exits with 1 before any message.
-
 `--serve` listens on 127.0.0.1 only, on a free port. Every request needs the random token from the address. The page gets messages from `GET /events` (server-sent events) and sends them to `POST /message` with the token in an `X-Crix-Token` header. A page that opens late gets the last state. The token is what keeps other sites from running code here: whoever has the address can. A message over 1 MB is refused (HTTP 400).
 
 ## To crix

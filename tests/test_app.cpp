@@ -91,7 +91,7 @@ int test_options() {
   for (const std::vector<std::string> &bad : std::vector<std::vector<std::string>>{
            {"--nope"}, {"/no/such/answer.py"}, {"a.py", "b.py"}, {"--max-steps=0", "a.py"}, {"--max-steps=-1", "a.py"}, {"--max-steps=9x", "a.py"},
            {"--max-steps"}, {"--stdio", "a.py"}, {"--input=n = 1"},
-           {"--serve", "--input=n = 1"}, {"--function=f"}, {"--allow-read=/no/such/file"}})
+           {"--serve", "--input=n = 1"}, {"--function=f"}})
     CHECK(status(bad) == 1);
   return 0;
 }
@@ -460,7 +460,7 @@ int test_page_code() {
 }
 
 // Stopped while it writes the harness, asks the language server, compiles or
-// traces: nothing may stay in /tmp or keep running (checked at the end, for all of these).
+// traces: no temporary file may stay and nothing keep running (checked at the end, for all of these).
 int test_stopped() {
   struct Case { const char *tool, *language, *code; };
   const Case cases[] = {
@@ -508,82 +508,12 @@ int test_stopped() {
   return 0;
 }
 
-// An answer that tries to get out: what the sandbox is for.
-int test_sandbox() {
-  if (const std::string problem = crix::sandbox_problem(); !problem.empty()) {
-    std::cout << "  skipped the sandbox: " << problem << "\n";
-    return 0;
-  }
-  const bool python = std::filesystem::exists(crix::exe_dir() + "/../.venv/bin/python");
-  crix::TempFile secret = crix::TempFile::create("crix_test_", ".txt");
-  std::ofstream(secret.path()) << "SECRET";
-  const std::string nap = "47." + std::to_string(getpid());   // finds the process again
-  if (python) {
-    Crix c({"--stdio"});
-    c.send(run_of("python",
-        "import os, socket, subprocess\n"
-        "def attempt(what):\n"
-        "    try:\n        return what()\n"
-        "    except OSError as e:\n        return 'refused'\n"
-        "def write(path):\n    open(path, 'w').close()\n    return 'written'\n"
-        "def nap():\n    subprocess.Popen(['sleep', '" + nap + "'], start_new_session=True)\n    return 'started'\n"
-        "if os.uname().sysname == 'Darwin':\n"   // services that start a program outside
-        "    for command in (['launchctl', 'submit', '-l', 'crix.escape', '--', '/usr/bin/touch', '" + secret.path() + ".out'], ['open', '-a', 'Calculator']):\n"
-        "        assert subprocess.call(command, stderr=subprocess.DEVNULL) != 0, command\n"
-        "GOT = [attempt(lambda: open('" + secret.path() + "').read()),\n"
-        "       attempt(lambda: write('" + crix::exe_dir() + "/crix_test_escape')),\n"
-        "       attempt(lambda: write('/usr/crix_test_escape')),\n"
-        "       attempt(lambda: str(socket.create_connection(('1.1.1.1', 53), 2))),\n"
-        "       os.environ.get('CRIX_TEST_RUN', 'no variable'), str(len(os.listdir('" + std::string(std::getenv("HOME") ? std::getenv("HOME") : "/") + "/.ssh')) if os.path.isdir(os.path.expanduser('~/.ssh')) else 'no keys'),\n"
-        "       nap()]\n"
-        "def f(n):\n    got = '|'.join(GOT)\n    return got\n", "n = 1"));
-    const Json::Value m = c.next({"result", "error"});
-    if (m["type"] != "result") return fails(m);
-#ifdef __APPLE__
-    const char *expected = "refused|refused|refused|refused|no variable|no keys|started";
-#else
-    const char *expected = "refused|written|refused|refused|no variable|no keys|started";   // written to a folder that only looks like it
-#endif
-    if (m["answer"].asString().find(expected) == std::string::npos) return fails(m);
-    CHECK(!std::filesystem::exists(crix::exe_dir() + "/crix_test_escape") && !std::filesystem::exists(secret.path() + ".out"));
-    c.hang_up();
-    CHECK(c.wait() == 0);
-    usleep(300000);
-    std::error_code ec;
-    for (const auto &e : std::filesystem::directory_iterator("/proc", ec)) {
-      std::string line;
-      if (crix::read_text_file((e.path() / "cmdline").string(), line)) CHECK(line != std::string("sleep\0", 6) + nap + std::string(1, '\0'));
-    }
-  }
-  {   // the compiler reads files too
-    Crix c({"--stdio"});
-    c.send(run_of("c", "#include \"" + secret.path() + "\"\nint f(int n) { return n; }", "n = 1"));
-    const Json::Value m = c.next({"result", "error"});
-    CHECK(m["stage"] == "compile" && m["message"].asString().find("SECRET") == std::string::npos);
-    // More memory than there is for all of it: the answer ends, crix does not.
-    if (crix::Subprocess::spawn({"systemd-run", "--user", "--scope", "--quiet", "true"}, true).wait() == 0) {
-      Crix greedy({"--stdio"}, "CRIX_ADAPTER_MAX_MB=256");   // the sandbox allows 1024 more
-      greedy.send(run_of("c", "#include <stdlib.h>\n#include <string.h>\nint f(int n) {\n    char *p = malloc(1600u << 20);\n    memset(p, 1, 1600u << 20);\n    return p[5];\n}", "n = 1"));
-      const Json::Value g = greedy.next({"result", "error"});
-      if (g["type"] != "result" || g["ended"]["how"] != "crashed") return fails(g);
-      greedy.send(run_of("c", "int f(int n) {\n    return n + 1;\n}", "n = 1"));
-      CHECK(greedy.next({"result", "error"})["answer"] == "2");
-    }
-  }
-  {   // a file it may read
-    std::ofstream(secret.path()) << "enum { K = 3 };\n";
-    Crix c({"--stdio", "--allow-read=" + secret.path()});
-    c.send(run_of("c", "#include \"" + secret.path() + "\"\nint f(int n) {\n    return n + K;\n}", "n = 1"));
-    CHECK(c.next({"result", "error"})["answer"] == "4");
-  }
-  return 0;
-}
-
-std::set<std::string> temp_files() {
+// What crix left in this folder.
+std::set<std::string> temp_files(const std::string &folder) {
   std::set<std::string> out;
-  for (const auto &e : std::filesystem::directory_iterator("/tmp")) {
+  for (const auto &e : std::filesystem::directory_iterator(folder)) {
     const std::string n = e.path().filename();
-    for (const char *kind : {"crix_arena_", "crix_bin_", "crix_py_", "crix_lsp_", "crix_box_"})
+    for (const char *kind : {"crix_arena_", "crix_bin_", "crix_py_", "crix_lsp_"})
       if (n.rfind(kind, 0) == 0) out.insert(n);
   }
   return out;
@@ -614,10 +544,11 @@ int run_app_tests() {
   const bool python = std::filesystem::exists(crix::exe_dir() + "/../.venv/bin/python");
   if (!native) std::cout << "  skipped C and C++: lldb-dap or clang is not installed\n";
   if (!python) std::cout << "  skipped Python: no .venv next to the build\n";
-  const std::set<std::string> before = temp_files();
+  const crix::TempDir own("crix_app_");   // other suites run at the same time, and have files in /tmp
+  CHECK(!own.path().empty());
+  setenv("TMPDIR", own.path().c_str(), 1);
   std::vector<std::pair<const char *, int (*)()>> parts = {{"options", test_options}};
   if (native) parts.insert(parts.end(), {{"messages", test_messages}, {"C runs", test_c_runs}, {"C++ runs", test_cpp_run}, {"server", test_server}, {"code from the page", test_page_code}, {"stopped runs", test_stopped}});
-  if (native) parts.push_back({"sandbox", test_sandbox});
   if (python) parts.push_back({"Python runs", test_python_runs});
   std::vector<std::future<int>> running;   // each waits for its own crix
   for (const auto &p : parts) running.push_back(std::async(std::launch::async, p.second));
@@ -637,15 +568,8 @@ int run_app_tests() {
     kill(std::atoi(p.c_str()), SIGKILL);
   }
   if (failed || !alive.empty()) return 1;
-  // Nothing stays in /tmp. Other tests running now have files there too: theirs go away.
-  std::set<std::string> left = temp_files();
-  for (int i = 0; i < 60; ++i) {
-    const std::set<std::string> now = temp_files();
-    for (auto it = left.begin(); it != left.end();) it = before.count(*it) || !now.count(*it) ? left.erase(it) : std::next(it);
-    if (left.empty()) break;
-    usleep(500000);
-  }
-  for (const std::string &f : left) std::cerr << "  left behind: /tmp/" << f << "\n";
+  const std::set<std::string> left = temp_files(own.path());
+  for (const std::string &f : left) std::cerr << "  left behind: " << f << "\n";
   CHECK(left.empty());
   return 0;
 }

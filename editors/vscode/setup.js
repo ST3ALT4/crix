@@ -107,9 +107,9 @@ async function isReady(language) {
   if (found.ready) return true;
   output.appendLine(found.text);
   const commands = installCommands(found.text), tools = missingTools(found.text);
-  if (!commands.length) return undefined; // crix says what is wrong when it runs
+  if (!commands.length || !tools.length) return undefined; // crix says what is wrong when it runs
   return offer({
-    note: tools.length ? `To run ${NAMES[language]}, CRIX needs ${tools.join(", ")}, not found on your computer.` : "Your system does not let CRIX make its sandbox yet. One setting allows it.",
+    note: `To run ${NAMES[language]}, CRIX needs ${tools.join(", ")}, not found on your computer.`,
     guide: setupGuide({ system: windows ? "windows" : process.platform === "darwin" ? "mac" : "linux", wsl: true, language: NAMES[language], tools, commands }),
     doIt: () => inTerminal("CRIX tools", commands), anyway: true,
     there: async () => {

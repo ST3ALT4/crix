@@ -29,10 +29,9 @@ jobs:
         run: |
           cmake -B build -DCMAKE_PREFIX_PATH="$(brew --prefix)"
           cmake --build build -j3 -- -k
-      - name: One answer without the sandbox, then with it
+      - name: One answer in C, one in Python
         run: |
           run() { python3 -c 'import json, sys; print(json.dumps({"type": "run", "language": sys.argv[1], "code": open(sys.argv[2]).read()}))' "$1" "$2" | ./build/crix --stdio --verbose "${@:3}" | tee out.txt | cut -c1-300; grep -q '"answer"' out.txt; }
-          run c examples/binary_search.c --no-sandbox
           run c examples/binary_search.c
           run python examples/max_depth.py
       - name: Tests
@@ -47,8 +46,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Tools
         run: |
-          sudo apt-get update && sudo apt-get install -y clang clangd lldb-20 bubblewrap pkg-config
-          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0   # instead of the AppArmor profile
+          sudo apt-get update && sudo apt-get install -y clang clangd lldb-20 pkg-config
           python3 -m venv .venv && .venv/bin/pip install debugpy
           rustup component add rust-analyzer
       - name: Build

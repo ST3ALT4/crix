@@ -27,7 +27,6 @@ add_library(crix_core STATIC
     src/common/compiler_helper.cpp
     src/common/doctor.cpp
     src/common/language.cpp
-    src/common/sandbox.cpp
     src/common/subprocess.cpp
     src/common/temp_files.cpp
     src/common/display_text.cpp

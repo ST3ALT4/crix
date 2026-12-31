@@ -2,7 +2,6 @@
 
 #include "common/compiler_helper.h"
 #include "common/language.h"
-#include "common/sandbox.h"
 #include "common/subprocess.h"
 #include "common/value_utils.h"
 
@@ -53,7 +52,6 @@ struct Tool {
 constexpr const char *XCODE = "xcode-select --install";
 
 constexpr Tool TOOLS[] = {
-    {"bwrap", "bubblewrap", "bubblewrap", "bubblewrap", ""},
     {"clang", "clang", "clang", "clang", "", XCODE},
     {"clangd", "clangd", "clang-tools-extra", "clang", "", XCODE},
     {"lldb-dap", "lldb", "lldb", "lldb", "", XCODE},
@@ -122,17 +120,7 @@ const Language LANGUAGES[] = {{"cpp", "C and C++", {"clang", "lldb-dap", "clangd
                               {"rust", "Rust", {"rustc", "lldb-dap"}, {"rust-analyzer"}},
                               {"go", "Go", {"go", "dlv"}, {}}};
 
-// Ubuntu lets bwrap make a sandbox only with this profile of its own, which it does not install.
-constexpr const char *PROFILE = "bwrap-userns-restrict";
-
-bool needs_profile() {
-  std::string value;
-  std::error_code ec;
-  return system_kind() == System::APT && read_text_file("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", value) && value.rfind("1", 0) == 0 &&
-         !fs::exists(std::string("/etc/apparmor.d/") + PROFILE, ec);
-}
-
-void print_commands(std::ostream &out, const std::set<std::string> &missing, bool profile) {
+void print_commands(std::ostream &out, const std::set<std::string> &missing) {
   const System system = system_kind();
   std::set<std::string> packages, commands;
   for (const std::string &name : missing) {
@@ -140,7 +128,6 @@ void print_commands(std::ostream &out, const std::set<std::string> &missing, boo
     if (const std::string package = package_of(t, system); !package.empty()) packages.insert(package);
     else if (*t.command && (name != "rust-analyzer" || program_exists("rustup"))) commands.insert(t.command);
   }
-  if (profile) packages.insert("apparmor-profiles");
   if (packages.empty() && commands.empty()) return;
   const std::string root = geteuid() == 0 ? "" : "sudo ";
   std::string list;
@@ -155,9 +142,6 @@ void print_commands(std::ostream &out, const std::set<std::string> &missing, boo
       case System::OTHER:  out << "  these packages, or what your system calls them:" << list << "\n"; break;
     }
   }
-  if (profile)
-    out << "  $ " << root << "cp /usr/share/apparmor/extra-profiles/" << PROFILE << " /etc/apparmor.d/\n"
-        << "  $ " << root << "apparmor_parser -r /etc/apparmor.d/" << PROFILE << "\n";
   for (const std::string &c : commands) out << "  $ " << c << "\n";
 }
 
@@ -165,12 +149,7 @@ void print_commands(std::ostream &out, const std::set<std::string> &missing, boo
 
 bool print_doctor(std::ostream &out, const std::vector<Part> &parts, const std::string &language) {
   std::set<std::string> missing;
-  const std::string problem = sandbox_problem();
-  out << "Sandbox: " << (problem.empty() ? "ready" : problem) << "\n";
-#ifndef __APPLE__
-  if (!problem.empty() && !program_exists("bwrap")) missing.insert("bwrap");
-#endif
-  bool ready = problem.empty(), any = false;
+  bool ready = true, any = false;
   std::error_code ec;
   for (const Part &p : parts) {
     const bool found = fs::exists(p.path, ec);
@@ -193,8 +172,7 @@ bool print_doctor(std::ostream &out, const std::vector<Part> &parts, const std::
     out << l.name << ": " << (needed.empty() ? "ready" : "missing " + needed) << (wished.empty() ? "" : " (better with " + wished + ")") << "\n";
     any |= needed.empty();
   }
-  const bool profile = !problem.empty() && needs_profile();
-  if (!missing.empty() || profile) print_commands(out, missing, profile);
+  if (!missing.empty()) print_commands(out, missing);
   return ready && any;
 }
 

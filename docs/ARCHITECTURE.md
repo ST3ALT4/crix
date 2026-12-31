@@ -28,7 +28,7 @@ flowchart LR
     Json --> Editor["editors/nvim, editors/vscode"]
 ```
 
-The page's server runs as the user started it. Everything that touches the answer, from the harness to the JSON result, runs in a child `crix --stdio` inside the sandbox (`sandbox.cpp`).
+Everything that touches the answer, from the harness to the JSON result, runs in a child `crix --stdio` of the page's server, so that a new run can stop the old one. It has the user's own rights: there is no sandbox.
 
 ---
 
@@ -44,7 +44,7 @@ Each header says what its module does. This is the order to read them in.
 | `src/model/` | The render-plan model: its inputs and its decisions | `plan_model.h` |
 | `src/visualizer/` | What to draw at a step, without saying how | `visual_model.h` |
 | `src/check/` | "Why does it fail?": makes inputs like the example, runs them, keeps the best failure | `checker.h`, `input_maker.h` |
-| `src/common/` | Languages, compilers, child processes, the sandbox, `--doctor` | `sandbox.h`, `subprocess.h` |
+| `src/common/` | Languages, compilers, child processes, `--doctor` | `subprocess.h` |
 | `ui/src/` | The page (Svelte), built by Bun into one file: `story.ts` tells the steps, `origin.ts` follows a wrong output back, `linked.ts` and `layout.ts` place the drawings | `App.svelte` |
 | `editors/` | The Neovim plugin and the VS Code extension; both drive `crix --serve --stdio` | `init.lua`, `extension.js` |
 | `tests/`, `ui/tests/`, `editors/*/test/` | `crix-test` has a `test_<suite>.cpp` for each suite. `test_app`, `test_answers` and `test_check` drive the built `crix` | `fixtures/answers.json` |
@@ -83,7 +83,7 @@ For every variable the model decides, **once per function**, what CRIX draws (`m
 
 **Data:** LeetCode answers in C, C++, Python, Rust and Go (`fetch_leetcode.py`), each wrapped with its problem's first example input by the harness and traced exactly as a user's run (`build_arena.py`), then labelled by the deterministic labeller (`autolabel.py`: SCIP occurrences + trace values, no LLM). Labels it marks uncertain weigh 0.3 in the loss and are left out of validation. Validation holds out 10% of the problems, all their answers together.
 
-The answers come from [doocs/leetcode](https://github.com/doocs/leetcode) by way of the Hugging Face dataset `olegshulyakov/doocs-leetcode-solutions`, licensed **CC-BY-SA-4.0**. Neither they nor traces of them are committed (`model/data/leetcode/data/` is git-ignored). Downloaded files are untrusted: parquet is read by `python3 -I _read_parquet.py`, which lives outside `data/raw/`, but `crix-features` traces the answers without the sandbox.
+The answers come from [doocs/leetcode](https://github.com/doocs/leetcode) by way of the Hugging Face dataset `olegshulyakov/doocs-leetcode-solutions`, licensed **CC-BY-SA-4.0**. Neither they nor traces of them are committed (`model/data/leetcode/data/` is git-ignored). Downloaded files are untrusted: parquet is read by `python3 -I _read_parquet.py`, which lives outside `data/raw/`, but `crix-features` compiles and runs the answers with your own rights.
 
 **Test sets**, never used for training or selection: `reviewed_labels/` (60 LeetCode test programs, pre-filled by the labeller and corrected by Claude; to be checked by a person with `review.py`, and unscored until then), `real_labels/` (27 hand-labelled plain programs in `real_programs/`; the labeller's rules were tuned while looking at them) and the whole LeetCode test split (labeller's labels, so it measures agreement with the labeller).
 

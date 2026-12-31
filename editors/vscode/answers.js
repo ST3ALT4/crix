@@ -61,11 +61,10 @@ function helpers(name, files) {
 const installCommands = (text) => text.split("\n").filter((l) => l.startsWith("  $ ")).map((l) => l.slice(4));
 
 // The tools it says are missing: ["clangd", "lldb"].
-const missingTools = (text) => [...new Set([...(/^Sandbox: bwrap is not installed/m.test(text) ? ["bubblewrap"] : []),
-  ...[...text.matchAll(/^[\w +]+: missing ([\w, -]+?)(?: \(|$)/gm)].flatMap((m) => m[1].split(", ").map((t) => ({ "lldb-dap": "lldb", dlv: "delve", rustc: "rust" })[t] ?? t))])];
+const missingTools = (text) => [...new Set([...text.matchAll(/^[\w +]+: missing ([\w, -]+?)(?: \(|$)/gm)].flatMap((m) => m[1].split(", ").map((t) => ({ "lldb-dap": "lldb", dlv: "delve", rustc: "rust" })[t] ?? t)))];
 
 const WHAT_FOR = {
-  bubblewrap: "a safe box: your code cannot touch your files or the network while it runs", clang: "the compiler. If you have GCC, it stays as it is; CRIX needs this one, because its debugger reads what clang builds without mistakes",
+  clang: "the compiler. If you have GCC, it stays as it is; CRIX needs this one, because its debugger reads what clang builds without mistakes",
   clangd: "reads your code, so CRIX knows its functions and variables", lldb: "the debugger: it goes through your code step by step",
   python3: "runs Python", debugpy: "the debugger for Python", rust: "the compiler", go: "the compiler", delve: "the debugger for Go",
 };
@@ -95,12 +94,11 @@ CRIX needs **WSL**, a part of Windows that runs Linux programs. Microsoft makes 
   const xcode = commands.some((c) => c.startsWith("xcode-select")), brew = commands.some((c) => c.startsWith("brew "));
   return `# Set up ${language} for CRIX
 
-${tools.length ? `CRIX looked for what it needs to run ${language}. This is not there yet:
+CRIX looked for what it needs to run ${language}. This is not there yet:
 
 ${tools.map((t) => `- **${t}**${WHAT_FOR[t] ? `: ${WHAT_FOR[t]}` : ""}`).join("\n")}
 
-What you have already is used as it is, and nothing is replaced.${system === "windows" ? " Compilers that you have on Windows, such as MinGW or Visual Studio, do not count here: CRIX uses those inside Ubuntu (WSL)." : ""}`
-    : "Everything is installed, but your system does not let programs make a sandbox. These commands allow it for `bwrap`, the program CRIX uses, with the rules that Ubuntu itself wrote for it."}
+What you have already is used as it is, and nothing is replaced.${system === "windows" ? " Compilers that you have on Windows, such as MinGW or Visual Studio, do not count here: CRIX uses those inside Ubuntu (WSL)." : ""}
 
 1. ${open}
 2. Copy these lines, paste them there${system === "windows" ? " with a right-click" : ""}, and press **Enter**:
