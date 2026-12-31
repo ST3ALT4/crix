@@ -1,4 +1,5 @@
-// Runs inside VS Code: see "VS Code" in README.md.
+// Runs inside VS Code, from the root of the repository:
+//   code --extensionDevelopmentPath=$PWD/editors/vscode --extensionTestsPath=$PWD/editors/vscode/test/index.js
 const vscode = require("vscode");
 const assert = require("assert");
 const path = require("path");
