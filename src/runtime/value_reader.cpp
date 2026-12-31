@@ -156,6 +156,7 @@ struct Expansion {
   bool rust;
   std::unordered_set<int64_t> visited_refs;
   int nodes_budget = 128;
+  int max_children = 256;
 };
 
 RuntimeValue expand(Expansion &ex, const dap::Variable &wrapped, int depth, const std::string &parent_type) {
@@ -187,7 +188,7 @@ RuntimeValue expand(Expansion &ex, const dap::Variable &wrapped, int depth, cons
 
     // An uninitialized container reports garbage sizes ("size=4294967295"):
     // never fetch more than MAX_CHILDREN children, and none of an absurd one.
-    constexpr int MAX_CHILDREN = 256;
+    const int MAX_CHILDREN = ex.max_children;
     const size_t sz = rv.raw_value.find("size=");
     if (sz != std::string::npos && std::strtoull(rv.raw_value.c_str() + sz + 5, nullptr, 10) > 1000000ull) {
       rv.kind = ValueKind::ARRAY;
@@ -213,7 +214,7 @@ RuntimeValue expand(Expansion &ex, const dap::Variable &wrapped, int depth, cons
     }
     size_t total = kids.size();
     if (sz != std::string::npos) total = std::max<size_t>(total, std::strtoull(rv.raw_value.c_str() + sz + 5, nullptr, 10));
-    if (kids.size() > MAX_CHILDREN) kids.resize(MAX_CHILDREN);
+    if (kids.size() > static_cast<size_t>(MAX_CHILDREN)) kids.resize(MAX_CHILDREN);
     if (!kids.empty()) {
       bool is_array = false;
       if (rv.type_name.find('[') != std::string::npos ||
@@ -267,6 +268,8 @@ std::vector<int> array_dims(const std::string &type) {
   return i == type.size() ? dims : std::vector<int>{};
 }
 
+std::string memory_read(size_t bytes) { return "memory read --force --format x --size 1 --num-per-line 64 --count " + std::to_string(bytes); }
+
 // The bytes in what lldb's `memory read` prints: "0x7ffc10: 0x01 0x00 ..." per line.
 std::vector<unsigned char> dumped_bytes(const std::string &text) {
   std::vector<unsigned char> out;
@@ -319,6 +322,14 @@ const ElementReader *element_reader(const std::string &type) {
   return it == readers.end() ? nullptr : &it->second;
 }
 
+RuntimeValue number_in(const std::string &type, const ElementReader &reader, const unsigned char *bytes) {
+  RuntimeValue e;
+  e.kind = ValueKind::PRIMITIVE;
+  e.type_name = type;
+  e.raw_value = reader.read(bytes);
+  return e;
+}
+
 // ── Return values ────────────────────────────────────────────────────────────
 
 // Name without scope and parameters: "Solution::f(int)", "Solution.f", "m::Solution::f" -> "f".
@@ -366,6 +377,100 @@ RuntimeValue read_variable(dap::Session *session, const dap::Variable &v, bool r
   return expand(ex, v, 0, "");
 }
 
+namespace {
+
+// "int[5][3]" and Go's "[5][3]int" -> 5, 3
+std::vector<int> global_dims(const std::string &type) {
+  if (type.empty() || type[0] != '[') return array_dims(type);
+  return array_dims(type.substr(0, type.rfind(']') + 1));
+}
+
+// Elements up to the last one that differs from those at the end.
+size_t in_use(const std::vector<RuntimeValue> &elements) {
+  size_t n = elements.size();
+  const std::string rest = elements.back().to_string();
+  while (n > 0 && elements[n - 1].to_string() == rest) --n;
+  return n;
+}
+
+void measure(const RuntimeValue &v, size_t level, std::vector<size_t> &used) {
+  if (v.kind != ValueKind::ARRAY || v.elements.empty()) return;
+  if (used.size() <= level) used.resize(level + 1, 0);
+  used[level] = std::max(used[level], in_use(v.elements));
+  for (const RuntimeValue &e : v.elements) measure(e, level + 1, used);
+}
+
+void cut(RuntimeValue &v, size_t level, const std::vector<int> &dims, const std::vector<size_t> &used) {
+  constexpr int SMALL = 16;         // shown whole
+  constexpr size_t AT_LEAST = 8;    // shown even if unused
+  if (v.kind != ValueKind::ARRAY || level >= dims.size()) return;
+  if (dims[level] > SMALL) {
+    v.elements.resize(std::min(v.elements.size(), std::max(AT_LEAST, used[level] + 1)));
+    v.total = static_cast<size_t>(dims[level]);
+  }
+  for (RuntimeValue &e : v.elements) cut(e, level + 1, dims, used);
+}
+
+// An array of plain numbers, straight from memory: asking lldb for its elements takes
+// milliseconds for each row. False if it is of another kind.
+bool read_plain_array(dap::Session *session, int64_t frame_id, const dap::Variable &v, const std::vector<int> &dims,
+                      size_t limit, RuntimeValue &out) {
+  const std::string type = v.type.value(""), value = v.value;   // "int[5] @ 0x555555558040"
+  const std::string elem = type.substr(0, type.find('['));
+  const ElementReader *reader = element_reader(elem);
+  const size_t at = value.find("@ 0x");
+  if (!reader || at == std::string::npos || dims.empty() || dims.size() > 2) return false;
+  const uint64_t base = std::strtoull(value.c_str() + at + 2, nullptr, 16);
+  const auto shown = [&](int n) { return std::min(static_cast<size_t>(n), limit); };
+  const size_t rows = dims.size() == 2 ? shown(dims[0]) : 1, cols = shown(dims.back());
+  std::vector<RuntimeValue> lines(rows);
+  for (size_t r = 0; r < rows; ++r) {
+    std::ostringstream command;
+    command << "`" << memory_read(cols * reader->size) << " 0x" << std::hex
+            << base + r * static_cast<size_t>(dims.back()) * reader->size;
+    dap::EvaluateRequest er;
+    er.expression = command.str();
+    er.frameId = frame_id;
+    er.context = "repl";
+    const auto res = await_response(session->send(er));
+    const std::vector<unsigned char> bytes = res.error ? std::vector<unsigned char>{} : dumped_bytes(res.response.result);
+    if (bytes.size() < cols * reader->size) return false;
+    RuntimeValue &line = lines[r];
+    line.kind = ValueKind::ARRAY;
+    line.type_name = line.raw_value = elem + "[" + std::to_string(dims.back()) + "]";
+    for (size_t c = 0; c < cols; ++c) line.elements.push_back(number_in(elem, *reader, bytes.data() + c * reader->size));
+  }
+  if (dims.size() == 1) {
+    out = std::move(lines[0]);
+  } else {
+    out.kind = ValueKind::ARRAY;
+    out.elements = std::move(lines);
+  }
+  out.type_name = type;
+  out.raw_value = value;
+  return true;
+}
+
+}  // namespace
+
+RuntimeValue read_global(dap::Session *session, int64_t frame_id, const dap::Variable &v, bool rust, std::vector<size_t> &used) {
+  // The type; dlv has it in front of the value: "[100005]int [0,2,4,...+99941 more]".
+  const std::string type = v.type.value("").empty() ? std::string(v.value).substr(0, v.value.find(' ')) : v.type.value("");
+  const std::vector<int> dims = global_dims(type);
+  const size_t limit = dims.size() > 1 && dims[0] > 32 ? 32 : 256;   // each row is a request of its own
+  RuntimeValue out;
+  if (!read_plain_array(session, frame_id, v, dims, limit, out)) {
+    Expansion ex{session, rust, {}};
+    ex.max_children = static_cast<int>(limit);
+    out = expand(ex, v, 0, "");
+  }
+  if (dims.empty()) return out;   // a vector is as long as it should be
+  measure(out, 0, used);
+  used.resize(std::max(used.size(), dims.size()), 0);
+  cut(out, 0, dims, used);
+  return out;
+}
+
 bool is_vla_grid(const std::string &type) {
   return array_dims(type).size() >= 2 && type.find("[]") != std::string::npos;
 }
@@ -386,7 +491,7 @@ void read_vla_grid(const std::string &type, const std::function<long long(int)> 
   }
   const size_t bytes = static_cast<size_t>(count) * reader->size;
   const std::vector<unsigned char> mem =
-      dumped_bytes(memory("memory read --force --format x --size 1 --num-per-line 64 --count " + std::to_string(bytes)));
+      dumped_bytes(memory(memory_read(bytes)));
   if (mem.size() < bytes) return;
 
   size_t at = 0;
@@ -396,16 +501,12 @@ void read_vla_grid(const std::string &type, const std::function<long long(int)> 
     for (size_t d = dim; d < dims.size(); ++d) out.type_name += "[" + std::to_string(dims[d]) + "]";
     out.raw_value = out.type_name;
     for (int i = 0; i < dims[dim]; ++i) {
-      RuntimeValue e;
       if (dim + 1 < dims.size()) {
-        fill(e, dim + 1);
+        fill(out.elements.emplace_back(), dim + 1);
       } else {
-        e.kind = ValueKind::PRIMITIVE;
-        e.type_name = elem;
-        e.raw_value = reader->read(mem.data() + at);
+        out.elements.push_back(number_in(elem, *reader, mem.data() + at));
         at += reader->size;
       }
-      out.elements.push_back(std::move(e));
     }
   };
   fill(rv, 0);

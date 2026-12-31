@@ -1,6 +1,7 @@
 #include "runtime/harness_code.h"
 
 #include <algorithm>
+#include <sstream>
 #include <cctype>
 #include <cstring>
 #include <set>
@@ -427,6 +428,68 @@ VType infer_type(const Json::Value& v) {
   }
   t.base = x->isBool() ? Base::BOOL : x->isString() ? Base::STRING : x->isDouble() && !x->isIntegral() ? Base::DOUBLE : Base::INT;
   return t;
+}
+
+namespace {
+
+std::set<std::string> words_in(const std::string& s) {
+  std::set<std::string> out;
+  for (size_t i = 0; i < s.size();) {
+    if (!is_ident_char(s[i])) { ++i; continue; }
+    size_t e = i;
+    while (e < s.size() && is_ident_char(s[e])) ++e;
+    out.insert(s.substr(i, e - i));
+    i = e;
+  }
+  return out;
+}
+
+// "dist, seen = ..." / "dist: list = ..." at the start of `line` -> dist, seen
+void add_targets(const std::string& line, std::vector<std::string>& out) {
+  size_t eq = line.find('=');
+  while (eq != std::string::npos && eq > 0 && std::strchr("=!<>+-*/%&|^:", line[eq - 1])) eq = line.find('=', eq + 2);
+  if (eq == std::string::npos || (eq + 1 < line.size() && line[eq + 1] == '=')) return;
+  for (std::string name : split_top(line.substr(0, eq), ',')) {
+    name = trim(name.substr(0, name.find(':')));
+    if (name.empty() || std::isdigit(static_cast<unsigned char>(name[0])) || !std::all_of(name.begin(), name.end(), is_ident_char)) continue;
+    if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
+  }
+}
+
+}  // namespace
+
+GlobalNames::GlobalNames(const std::string& code, HarnessLanguage lang) {
+  const std::string s = blank_comments(code, lang);
+  for (const FuncSig& f : find_functions(code, lang)) m_words[f.name].merge(words_in(s.substr(f.body, f.end - f.body)));
+  for (bool grew = true; grew;) {   // what a called function uses, its caller does too
+    grew = false;
+    for (auto& [name, words] : m_words) {
+      const size_t before = words.size();
+      std::set<std::string> more;
+      for (const std::string& w : words)
+        if (const auto called = m_words.find(w); called != m_words.end() && w != name) more.insert(called->second.begin(), called->second.end());
+      words.merge(more);
+      grew |= words.size() > before;
+    }
+  }
+  m_words[""] = words_in(s);
+  if (lang != L::PYTHON) return;
+  std::istringstream lines(s);
+  size_t block = std::string::npos;   // indentation of the function or class we are in
+  for (std::string line; std::getline(lines, line);) {
+    const size_t at = line.find_first_not_of(" \t\r");
+    if (at == std::string::npos || (block != std::string::npos && at > block)) continue;
+    block = std::string::npos;
+    const std::string text = line.substr(at);
+    if (text.rfind("def ", 0) == 0 || text.rfind("class ", 0) == 0 || text.rfind("async def ", 0) == 0) block = at;
+    else add_targets(text, m_top);
+  }
+}
+
+bool GlobalNames::used_by(const std::string& function, const std::string& global) const {
+  auto f = m_words.find(function);
+  if (f == m_words.end()) f = m_words.find("");
+  return f != m_words.end() && f->second.count(global) > 0;
 }
 
 }  // namespace crix::harness

@@ -3,6 +3,8 @@
 
 #include <json/json.h>
 
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -49,6 +51,21 @@ struct FuncSig {
 };
 
 std::vector<FuncSig> find_functions(const std::string& code, HarnessLanguage lang);
+
+// Variables outside all functions that each function uses, itself or through the
+// functions it calls. "" stands for a function that is not in the code by name (a lambda).
+class GlobalNames {
+public:
+  GlobalNames() = default;
+  GlobalNames(const std::string& code, HarnessLanguage lang);
+  bool used_by(const std::string& function, const std::string& global) const;
+  // Python only: names that statements outside functions and classes set.
+  const std::vector<std::string>& set_at_top() const { return m_top; }
+
+private:
+  std::map<std::string, std::set<std::string>> m_words;
+  std::vector<std::string> m_top;
+};
 
 // The first line inside each C++ lambda that is in a function and whose body has
 // lines of its own, from 1.

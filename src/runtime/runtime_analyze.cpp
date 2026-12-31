@@ -4,14 +4,17 @@
 #include "common/value_utils.h"
 #include "runtime/dap_request.h"
 #include "runtime/debug_session.h"
+#include "runtime/harness_code.h"
 #include "runtime/live_locals.h"
 #include "runtime/mid_run_edit.h"
 #include "runtime/value_reader.h"
+#include "static/fact_extractor.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 
@@ -27,6 +30,23 @@ bool is_user_source(const std::string &frame_file, const std::string &frame_path
   return !frame_file.empty() && frame_path.find("/usr/") == std::string::npos;
 }
 
+// The program's global variables, for the functions that use them.
+struct Globals {
+  crix::harness::GlobalNames names;
+  bool python = false;
+  std::map<std::string, std::vector<size_t>> used;   // see read_global()
+};
+
+Globals globals_of(const std::string &source) {
+  Globals g;
+  std::string text;
+  HarnessLanguage lang{};
+  if (harness_language_from_path(source, lang) && crix::read_text_file(source, text))
+    g.names = {text, lang};
+  g.python = lang == HarnessLanguage::PYTHON;
+  return g;
+}
+
 // Fills record.call_stack and record.variables from the stopped thread's frames.
 // Variables are only fetched for the two innermost user frames.
 void capture_frames(dap::Session *session,
@@ -34,6 +54,7 @@ void capture_frames(dap::Session *session,
                     const std::string &src_basename,
                     const LiveLocals &live,
                     bool rust,
+                    Globals &globals,
                     StepRecord &record) {
   std::unordered_set<std::string> seen_vars;
 
@@ -49,8 +70,9 @@ void capture_frames(dap::Session *session,
       sfi.file = crix::path_basename(sf_path); // debugpy sends only `path`
     }
 
-    // Only query variables for user frames within direct call chain
-    bool is_user_frame = sf.source.has_value() && !sfi.file.empty() &&
+    // Only query variables for user frames within direct call chain; what starts main is none
+    const bool starts_main = sf.name.rfind("__libc_start", 0) == 0 || sf.name == "_start" || sf.name == "start";
+    bool is_user_frame = !starts_main && sf.source.has_value() && !sfi.file.empty() &&
                          (sfi.file == src_basename || sf_path.find("/usr/") == std::string::npos);
 
     auto evaluate = [&](const std::string &expr, const char *context = "variables") {
@@ -59,6 +81,22 @@ void capture_frames(dap::Session *session,
       er.frameId = sf.id;
       er.context = context;
       return await_response(session->send(er));
+    };
+    auto variable_named = [&](const std::string &name) -> std::optional<dap::Variable> {
+      const auto res = evaluate(name);
+      if (res.error) return std::nullopt;
+      dap::Variable v;
+      v.name = name;
+      v.value = res.response.result;
+      v.type = res.response.type;
+      v.variablesReference = res.response.variablesReference;
+      return v;
+    };
+    auto variables_of = [&](const dap::Scope &scope) {
+      dap::VariablesRequest vr;
+      vr.variablesReference = scope.variablesReference;
+      const auto res = await_response(session->send(vr));
+      return res.error ? std::vector<dap::Variable>{} : real_variables(res.response.variables);
     };
     auto keep = [&](const dap::Variable &v) {
       RuntimeValue rv;
@@ -91,31 +129,40 @@ void capture_frames(dap::Session *session,
       }
     };
     std::vector<std::string> by_name;
+    // Globals count as variables of the running function: each function that uses one plans it.
+    auto keep_global = [&](dap::Variable v) {
+      const size_t scope_end = v.name.find_last_of(":.");   // "::dist", "main.dist"
+      if (scope_end != std::string::npos) v.name = v.name.substr(scope_end + 1);
+      if (v.name.rfind("crix_h_", 0) == 0 || seen_vars.count(v.name) || !live.is_live(frame_idx, v.name) ||
+          !globals.names.used_by(facts::base_function_name(sf.name), v.name)) return;
+      RuntimeValue rv = read_global(session, sf.id, v, rust, globals.used[v.name]);
+      sfi.variables.push_back({v.name, rv});
+      record.variables.push_back({v.name, std::move(rv)});
+      seen_vars.insert(v.name);
+    };
     if (is_user_frame && frame_idx < 2 && live.must_read_by_name(frame_idx, by_name)) {
       for (const std::string &name : by_name) {
-        auto res = evaluate(name);
-        if (res.error) continue;
-        dap::Variable v;
-        v.name = name;
-        v.value = res.response.result;
-        v.type = res.response.type;
-        v.variablesReference = res.response.variablesReference;
-        keep(v);
+        if (const auto v = variable_named(name)) keep(*v);
       }
     } else if (is_user_frame && frame_idx < 2) {
       dap::ScopesRequest sc_req;
       sc_req.frameId = sf.id;
       auto sc_res = await_response(session->send(sc_req));
       if (!sc_res.error) {
+        const bool top = frame_idx == 0 && sf.name != "<module>";
+        // By name: a Python module holds hundreds after "from x import *".
+        std::vector<dap::Variable> outside;
+        if (top)
+          for (const std::string &name : globals.names.set_at_top())
+            if (globals.names.used_by(facts::base_function_name(sf.name), name))
+              if (const auto v = variable_named(name)) outside.push_back(*v);
         for (const auto &scope : sc_res.response.scopes) {
+          if (top && !rust && !globals.python && scope.name.rfind("Globals", 0) == 0) outside = variables_of(scope);
           if (scope.name != "Locals" && scope.name != "Arguments") continue;
-          dap::VariablesRequest vr;
-          vr.variablesReference = scope.variablesReference;
-          auto vr_res = await_response(session->send(vr));
-          if (vr_res.error) continue;
-          for (const auto &v : real_variables(vr_res.response.variables))
+          for (const auto &v : variables_of(scope))
             if (live.is_live(frame_idx, v.name)) keep(v);
         }
+        for (const dap::Variable &v : real_variables(outside)) keep_global(v);
       }
     }
     record.call_stack.push_back(sfi);
@@ -129,6 +176,7 @@ public:
       : m_debug(session), m_session(session.dap()), m_config(config), m_result(result),
         m_python(session.target().python()), m_rust(session.target().rust()),
         m_source(crix::path_basename(session.target().source)), m_return_types(session.target().return_types()),
+        m_globals(globals_of(session.target().source)),
         m_live(session.target().shows_uninitialized() ? config.graph : nullptr, m_rust) {}
 
   // Until the program ends, crashes or hangs, or max_steps.
@@ -222,7 +270,7 @@ private:
     }
 
     m_live.enter(frames);
-    capture_frames(m_session, frames, m_source, m_live, m_rust, rec);
+    capture_frames(m_session, frames, m_source, m_live, m_rust, m_globals, rec);
     apply_edits(frames, rec);
 
     if (!steps.empty()) {
@@ -248,7 +296,7 @@ private:
     if (!wrote) return;
     rec.variables.clear();
     rec.call_stack.clear();
-    capture_frames(m_session, frames, m_source, m_live, m_rust, rec);
+    capture_frames(m_session, frames, m_source, m_live, m_rust, m_globals, rec);
     for (MidRunEdit &edit : m_result.edits)
       if (edit.request.step_index == step) edit.after = recorded_value(rec, edit.request.var_name);
   }
@@ -260,6 +308,7 @@ private:
   const bool m_python, m_rust;
   const std::string m_source;   // base name of the traced file
   const std::map<std::string, std::string> m_return_types;
+  Globals m_globals;
   LiveLocals m_live;
   std::string m_output;         // printed since the last recorded step
   bool m_direct = false;        // the last recorded step is the one just before this stop

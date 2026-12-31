@@ -20,6 +20,11 @@ std::vector<dap::Variable> real_variables(const std::vector<dap::Variable> &vars
 // `rust`: unwrap Option / Box / Rc / RefCell to the node they hold.
 RuntimeValue read_variable(dap::Session *session, const dap::Variable &v, bool rust);
 
+// A global. Its arrays are as large as the largest input allowed ("int dist[200005]"),
+// and mostly unused: only the part that is in use is kept, and `total` says how many
+// there are. `used`: the most elements this global ever used, per nesting level.
+RuntimeValue read_global(dap::Session *session, int64_t frame_id, const dap::Variable &v, bool rust, std::vector<size_t> &used);
+
 // A multi-dimensional variable-length array ("int[3][]"), to read with read_vla_grid().
 bool is_vla_grid(const std::string &type);
 

@@ -34,6 +34,11 @@ int test_comments() {
   CHECK(is_program("n = int(input())\nprint(n)\n", L::PYTHON) && is_program("def main():\n    pass\nmain()\n", L::PYTHON));
   CHECK(!is_program("import sys\nclass Solution:\n    def f(self, n):\n        print(n)\n", L::PYTHON) && !is_program("def f(n):\n    return n\n", L::PYTHON));
   CHECK(is_program("package main\nfunc main() {\n}\n", L::GO) && is_program("fn main() {\n}\n", L::RUST) && !is_program("fn f(n: i32) -> i32 { n }", L::RUST));
+
+  const crix::harness::GlobalNames names("int dist[9], other;\nvoid relax(int u) { dist[u] = 1; }\nint main() { relax(1); }\n", L::CPP);
+  CHECK(names.used_by("relax", "dist") && names.used_by("main", "dist") && !names.used_by("main", "other") && names.used_by("lambda", "other"));
+  const crix::harness::GlobalNames script("import sys\nn, m = 1, 2\ng: list = []\nif n == 3:\n    m = 4\ndef f():\n    k = 1\n    return n\nx.y = 2\n", L::PYTHON);
+  CHECK((script.set_at_top() == std::vector<std::string>{"n", "m", "g"}));
   return 0;
 }
 
@@ -87,7 +92,7 @@ int check_program(const Program &p) {
     for (const Json::Value &v : s["vars"])
       if (v["name"] == p.global) value = v["value"].asString();
   }
-  if (r["type"] == "result" && r["stdin"] == p.input && output == p.output && !r.isMember("ended")) return 0;
+  if (r["type"] == "result" && r["stdin"] == p.input && output == p.output && value == p.value && !r.isMember("ended")) return 0;
   std::cerr << "a program in " << p.language << ": " << r["message"] << r["ended"] << " printed " << output << ", " << p.global << " = " << value << "\n";
   return 1;
 }
