@@ -76,11 +76,7 @@ void capture_frames(dap::Session *session,
                          (sfi.file == src_basename || sf_path.find("/usr/") == std::string::npos);
 
     auto evaluate = [&](const std::string &expr, const char *context = "variables") {
-      dap::EvaluateRequest er;
-      er.expression = expr;
-      er.frameId = sf.id;
-      er.context = context;
-      return await_response(session->send(er));
+      return ::evaluate(session, sf.id, expr, context);
     };
     auto variable_named = [&](const std::string &name) -> std::optional<dap::Variable> {
       const auto res = evaluate(name);
@@ -93,10 +89,7 @@ void capture_frames(dap::Session *session,
       return v;
     };
     auto variables_of = [&](const dap::Scope &scope) {
-      dap::VariablesRequest vr;
-      vr.variablesReference = scope.variablesReference;
-      const auto res = await_response(session->send(vr));
-      return res.error ? std::vector<dap::Variable>{} : real_variables(res.response.variables);
+      return real_variables(fetch_variables(session, scope.variablesReference));
     };
     auto keep = [&](const dap::Variable &v) {
       RuntimeValue rv;
@@ -123,10 +116,7 @@ void capture_frames(dap::Session *session,
       sfi.variables.push_back({v.name, rv});
 
       // Include in record.variables (top frame takes precedence)
-      if (frame_idx == 0 || seen_vars.find(v.name) == seen_vars.end()) {
-        record.variables.push_back({v.name, rv});
-        seen_vars.insert(v.name);
-      }
+      if (seen_vars.insert(v.name).second || frame_idx == 0) record.variables.push_back({v.name, rv});
     };
     std::vector<std::string> by_name;
     // Globals count as variables of the running function: each function that uses one plans it.

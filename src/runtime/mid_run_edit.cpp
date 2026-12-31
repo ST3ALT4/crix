@@ -43,23 +43,11 @@ std::string recorded_value(const StepRecord &record, const std::string &path) {
 bool write_value(dap::Session *session, int64_t frame_id, const MidRunOverride &ov) {
   std::vector<std::string> indexes;
   const std::string name = split_path(ov.var_name, indexes);
-  auto children = [&](dap::integer ref) {
-    dap::VariablesRequest vr;
-    vr.variablesReference = ref;
-    auto res = await_response(session->send(vr));
-    return res.error ? std::vector<dap::Variable>{} : std::vector<dap::Variable>(res.response.variables);
-  };
-  dap::ScopesRequest sc_req;
-  sc_req.frameId = frame_id;
-  auto scopes = await_response(session->send(sc_req));
-  if (scopes.error) return false;
-  for (const auto &scope : scopes.response.scopes) {
-    if (scope.name != "Locals" && scope.name != "Arguments") continue;
-    dap::integer holder = scope.variablesReference;
+  for (dap::integer holder : local_scopes(session, frame_id)) {
     std::string leaf = name;
     bool found = false;
     for (size_t depth = 0;; ++depth) {
-      const auto vars = children(holder);
+      const auto vars = fetch_variables(session, holder);
       const auto it = std::find_if(vars.begin(), vars.end(), [&](const dap::Variable &v) {
         return v.name == leaf || (depth > 0 && v.name == "[" + leaf + "]");
       });
@@ -80,11 +68,7 @@ bool write_value(dap::Session *session, int64_t frame_id, const MidRunOverride &
     set.value = ov.new_value;
     if (!await_response(session->send(set)).error) return true;
   }
-  dap::EvaluateRequest eval;
-  eval.expression = ov.var_name + " = " + ov.new_value;
-  eval.frameId = frame_id;
-  eval.context = "watch";
-  return !await_response(session->send(eval)).error;
+  return !evaluate(session, frame_id, ov.var_name + " = " + ov.new_value, "watch").error;
 }
 
 bool valid_mid_run_edit(const MidRunOverride &edit) {

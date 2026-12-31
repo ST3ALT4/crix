@@ -83,14 +83,9 @@ std::string rust_pointee(std::string t) {
 dap::Variable unwrap_rust(dap::Session *session, dap::Variable var) {
   const std::string name = var.name;
   auto child = [&](const char *wanted) {
-    dap::VariablesRequest req;
-    req.variablesReference = var.variablesReference;
-    auto res = await_response(session->send(req));
-    if (res.error) return false;
-    for (const auto &c : res.response.variables)
+    for (const auto &c : fetch_variables(session, var.variablesReference))
       if (!wanted || c.name == wanted) {
-        const dap::Variable found = c;   // `c` lives in res
-        var = found;
+        var = c;
         return true;
       }
     return false;
@@ -204,30 +199,19 @@ RuntimeValue expand(Expansion &ex, const dap::Variable &wrapped, int depth, cons
         child_res.error ? std::vector<dap::Variable>{} : real_variables(child_res.response.variables);
     // debugpy puts the items after the 100th into an entry "more".
     while (kids.size() > 100 && kids.back().name == "more") {
-      dap::VariablesRequest rest;
-      rest.variablesReference = kids.back().variablesReference;
+      const dap::integer rest = kids.back().variablesReference;
       kids.pop_back();
-      const auto res = await_response(ex.session->send(rest));
-      if (res.error) break;
-      const std::vector<dap::Variable> more = real_variables(res.response.variables);
+      const std::vector<dap::Variable> more = real_variables(fetch_variables(ex.session, rest));
       kids.insert(kids.end(), more.begin(), more.end());
     }
     size_t total = kids.size();
     if (sz != std::string::npos) total = std::max<size_t>(total, std::strtoull(rv.raw_value.c_str() + sz + 5, nullptr, 10));
     if (kids.size() > static_cast<size_t>(MAX_CHILDREN)) kids.resize(MAX_CHILDREN);
     if (!kids.empty()) {
-      bool is_array = false;
-      if (rv.type_name.find('[') != std::string::npos ||
-          kids[0].name.rfind("[", 0) == 0 ||
-          all_index_names(kids)) {  // Python lists/tuples: "0", "1", ...
-        is_array = true;
-      }
-
-      std::string current_base_type = rv.type_name;
-      size_t star = current_base_type.find('*');
-      if (star != std::string::npos) current_base_type = current_base_type.substr(0, star);
-      while (!current_base_type.empty() && (current_base_type.back() == ' ' || current_base_type.back() == '*'))
-        current_base_type.pop_back();
+      const bool is_array = rv.type_name.find('[') != std::string::npos || kids[0].name.rfind("[", 0) == 0 ||
+                            all_index_names(kids);   // Python lists/tuples: "0", "1", ...
+      std::string current_base_type = rv.type_name.substr(0, rv.type_name.find('*'));
+      while (!current_base_type.empty() && current_base_type.back() == ' ') current_base_type.pop_back();
 
       if (is_array) {
         rv.kind = ValueKind::ARRAY;
@@ -245,11 +229,7 @@ RuntimeValue expand(Expansion &ex, const dap::Variable &wrapped, int depth, cons
     }
   }
 
-  if (rv.type_name.find('*') != std::string::npos) {
-    rv.kind = ValueKind::POINTER;
-  } else {
-    rv.kind = ValueKind::PRIMITIVE;
-  }
+  rv.kind = rv.type_name.find('*') != std::string::npos ? ValueKind::POINTER : ValueKind::PRIMITIVE;
   return rv;
 }
 
@@ -516,28 +496,14 @@ std::string read_return_value(dap::Session *session, int64_t frame_id, const std
                                      bool is_python, const std::map<std::string, std::string> &types) {
   const std::string name = bare_function(callee);
   if (is_python) {
-    dap::ScopesRequest sc_req;
-    sc_req.frameId = frame_id;
-    auto sc_res = await_response(session->send(sc_req));
-    if (sc_res.error) return "";
-    for (const auto &scope : sc_res.response.scopes) {
-      if (scope.name != "Locals") continue;
-      dap::VariablesRequest vr;
-      vr.variablesReference = scope.variablesReference;
-      auto vars = await_response(session->send(vr));
-      if (vars.error) return "";
-      for (const auto &v : vars.response.variables)
+    for (const dap::integer scope : local_scopes(session, frame_id))
+      for (const auto &v : fetch_variables(session, scope))
         if (v.name.rfind("(return) ", 0) == 0 && bare_function(v.name.substr(9)) == name) return v.value;
-    }
     return "";
   }
   const auto type = types.find(name);
   const std::string expr = type == types.end() ? "" : return_register(type->second);
   if (expr.empty()) return "";
-  dap::EvaluateRequest er;
-  er.expression = expr;
-  er.frameId = frame_id;
-  er.context = "watch";
-  auto res = await_response(session->send(er));
+  auto res = evaluate(session, frame_id, expr, "watch");
   return res.error ? "" : std::string(res.response.result);
 }

@@ -8,6 +8,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <string>
+#include <vector>
 
 // Set while runtime_analyze_dap runs on this thread: true once the debug adapter
 // is dead (exited, crashed, or killed by the memory watchdog). cppdap never
@@ -35,6 +37,35 @@ dap::ResponseOrError<T> await_response(dap::future<dap::ResponseOrError<T>> f) {
     }
   }
   return f.get();
+}
+
+// The variables behind a reference; none if the adapter cannot tell.
+inline std::vector<dap::Variable> fetch_variables(dap::Session *session, dap::integer reference) {
+  dap::VariablesRequest req;
+  req.variablesReference = reference;
+  auto res = await_response(session->send(req));
+  return res.error ? std::vector<dap::Variable>{} : std::vector<dap::Variable>(res.response.variables);
+}
+
+// References to a frame's locals and arguments, for fetch_variables().
+inline std::vector<dap::integer> local_scopes(dap::Session *session, dap::integer frame_id) {
+  dap::ScopesRequest req;
+  req.frameId = frame_id;
+  auto res = await_response(session->send(req));
+  std::vector<dap::integer> out;
+  if (res.error) return out;
+  for (const auto &scope : res.response.scopes)
+    if (scope.name == "Locals" || scope.name == "Arguments") out.push_back(scope.variablesReference);
+  return out;
+}
+
+inline dap::ResponseOrError<dap::EvaluateResponse> evaluate(dap::Session *session, dap::integer frame_id,
+                                                            const std::string &expression, const char *context) {
+  dap::EvaluateRequest req;
+  req.expression = expression;
+  req.frameId = frame_id;
+  req.context = context;
+  return await_response(session->send(req));
 }
 
 // Points this thread's waits at one adapter's state for as long as it lives.
