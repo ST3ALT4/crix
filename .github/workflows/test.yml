@@ -1,4 +1,6 @@
 name: Tests
+# On main, a version that is not released yet is released once the Linux tests pass (release.yml).
+# macOS cannot stop a release until it is supported.
 on:
   push:
     branches: [main]
@@ -8,9 +10,28 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # on main it could stop a release halfway
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: One version for the program and the extension, and notes if it is new
+        id: version
+        run: |
+          program=$(sed -n 's/^project(crix VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          extension=$(jq -r .version editors/vscode/package.json)
+          echo "program $program, extension $extension"
+          [ -n "$program" ]
+          [ "$program" = "$extension" ]
+          tag=$(git ls-remote --tags origin "refs/tags/v$program")
+          if [ -z "$tag" ]; then new=true; scripts/release_notes.sh "$program"; else new=false; fi
+          printf 'version=%s\nnew=%s\n' "$program" "$new" >> "$GITHUB_OUTPUT"
+
   macos:
     runs-on: macos-15
     timeout-minutes: 40
@@ -55,3 +76,12 @@ jobs:
           cmake --build build -j4
       - name: Tests
         run: ctest --test-dir build --output-on-failure -j3
+
+  release:
+    needs: [version, linux]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.version.outputs.version }}

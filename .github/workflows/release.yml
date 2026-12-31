@@ -1,28 +1,18 @@
 name: Release
-# A tag like v0.2.0 builds CRIX for Linux x64 and the VS Code extension with it, for Linux and for
-# Windows, where it runs in WSL, and publishes them. macOS waits for its tests to pass (test.yml).
+# Builds CRIX for Linux x64 and the VS Code extension with it, for Linux and for Windows, where it
+# runs in WSL, and tries them. test.yml calls it for a new version on main, and then they are published.
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      version:   # to publish it as
+        type: string
+        required: true
   workflow_dispatch:   # builds them to try, publishes nothing
 permissions:
   contents: read
 
 jobs:
-  version:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: The program, the extension and the tag have one version
-        run: |
-          program=$(sed -n 's/^project(crix VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          extension=$(jq -r .version editors/vscode/package.json)
-          echo "program $program, extension $extension, $GITHUB_REF_NAME"
-          [ "$program" = "$extension" ]
-          case $GITHUB_REF in refs/tags/*) [ "$GITHUB_REF_NAME" = "v$program" ] ;; esac
-
   linux:
-    needs: version
     runs-on: ubuntu-22.04   # the oldest: what is built here runs on newer ones too
     timeout-minutes: 30
     steps:
@@ -57,17 +47,41 @@ jobs:
           name: extension
           path: package/*.vsix
 
+  try:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: package
+          name: crix-linux-x64
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y clang clangd lldb-20
+      - name: Install it, and run an answer in C and one in Python
+        run: |
+          CRIX_RELEASE="file://$PWD/package" ./install.sh
+          run() { python3 -c 'import json, sys; print(json.dumps({"type": "run", "language": sys.argv[1], "code": open(sys.argv[2]).read()}))' "$1" "$2" | ~/.local/bin/crix --stdio --verbose | tee out.txt | cut -c1-300; grep -q '"answer"' out.txt; }
+          run c examples/binary_search.c
+          run python examples/max_depth.py
+
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, extension]
+    if: inputs.version != ''
+    needs: [linux, extension, try]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: files
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --generate-notes
+      - name: Publish, which makes the tag too
+        run: |
+          scripts/release_notes.sh "$VERSION" > notes.md
+          gh release create "v$VERSION" files/* --target "$GITHUB_SHA" --title "CRIX $VERSION" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}

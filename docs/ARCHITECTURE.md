@@ -103,7 +103,9 @@ python3 evaluate.py runs/CHOSEN/best.pt
 
 ## Releases
 
-The version stands in `CMakeLists.txt` and in `editors/vscode/package.json`. Set both, then push the tag `v<version>`: `release.yml` builds CRIX for Linux x64 and the extension for Linux and Windows x64 (the same program, in WSL), and publishes them on GitHub. macOS, ARM and the extension shops can follow once macOS passes `test.yml`; `scripts/` can pack for them already. Started by hand, it builds them and publishes nothing.
+To release, set the new version in `CMakeLists.txt` and `editors/vscode/package.json`, write what changed under `## <version>` in `editors/vscode/CHANGELOG.md`, and push to `main`. Nothing else: when the version has no tag yet and the Linux tests pass, `test.yml` calls `release.yml`. That builds CRIX for Linux x64 and the extension for Linux and Windows x64 (the same program, in WSL), installs the package and runs two answers with it, then makes the tag `v<version>` and publishes on GitHub. Without a new version, a push only runs the tests.
+
+macOS is tested but cannot stop a release. It, ARM and the extension shops can follow once macOS passes; `scripts/` can pack for them already. `release.yml` started by hand builds and tries everything, and publishes nothing.
 
 The same here, for one system:
 
