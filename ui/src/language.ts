@@ -1,6 +1,6 @@
 // Which of CRIX's languages a piece of code is in, from how it looks.
 
-export const LANGUAGES: Record<string, string> = { python: "Python", cpp: "C++", c: "C", rust: "Rust", go: "Go" };
+export const LANGUAGES: Record<string, string> = { python: "Python", cpp: "C++", c: "C", rust: "Rust", go: "Go (experimental)" };
 
 const count = (code: string, signs: RegExp[]) => signs.filter((s) => s.test(code)).length;
 
