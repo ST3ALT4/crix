@@ -1,4 +1,5 @@
 #include "common/sandbox.h"
+#include "common/compiler_helper.h"
 #include "common/language.h"
 #include "common/scoped_signals.h"
 #include "common/subprocess.h"
@@ -136,9 +137,11 @@ Inside inside_of(const SandboxConfig &cfg) {
   std::error_code ec;
   v.show(exe_path());
   for (const fs::path &dir : library_folders()) v.show_found(dir);
-  const std::string venv = exe_dir() + "/../.venv";
-  v.show(venv);
-  v.show_program(venv + "/bin/python");
+  for (const std::string &venv : python_venvs()) {
+    v.show(venv);
+    v.show_program(venv + "/bin/python");
+  }
+  if (const std::string python = bundled_python(); !python.empty()) v.show(python);
   for (const char *tool : {"clang", "clang++", "clangd", "rustc", "cargo", "rust-analyzer", "go", "dlv", "python3"})
     v.show_program(tool);
   v.show_program(lldb_dap());

@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "common/doctor.h"
 #include "common/sandbox.h"
 #include "common/scoped_signals.h"
 #include "common/subprocess.h"
@@ -30,6 +31,7 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
      << "Options:\n"
      << "  --input=<text>        Example input, as on LeetCode: \"nums = [2,7,11,15], target = 9\"\n"
      << "                        (default: the answer's \"// input: ...\" comment line)\n"
+     << "  --doctor              Show which tools are installed, and how to get the others\n"
      << "  --function=<name>     Function to call (default: the one whose parameters match the input)\n"
      << "  --serve               Print the page's localhost address instead of opening it\n"
      << "  --stdio               For editors: JSON messages on stdin/stdout (docs/PROTOCOL.md);\n"
@@ -103,6 +105,9 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       opts.input = take_value(i, arg, "--input");
     } else if (arg == "--function" || arg.rfind("--function=", 0) == 0) {
       opts.function = take_value(i, arg, "--function");
+    } else if (arg == "--doctor" || arg.rfind("--doctor=", 0) == 0) {
+      const std::vector<crix::Part> parts = {{"Model", PlanModel::default_dir() + "/plan.json"}, {"Page", page_path()}};
+      return crix::print_doctor(std::cout, parts, arg == "--doctor" ? "" : arg.substr(9)) ? EXIT_SUCCESS : EXIT_FAILURE;
     } else if (arg == "--model" || arg.rfind("--model=", 0) == 0) {
       opts.model_dir = take_value(i, arg, "--model");
     } else if (arg == "--no-sandbox") {
@@ -208,6 +213,7 @@ int main(int argc, char** argv) {
   // Started without stdin, stdout or stderr: pipes to the debugger must not get their numbers.
   for (int fd = 0; fd <= 2; ++fd)
     if (fcntl(fd, F_GETFD) < 0) open("/dev/null", O_RDWR);
+  crix::extend_path();
   CliOptions opts;
   if (int rc = parse_args(argc, argv, opts); rc >= 0) return rc;
 

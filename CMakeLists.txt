@@ -57,6 +57,7 @@ enable_testing()
 
 add_library(crix_core STATIC
     src/common/compiler_helper.cpp
+    src/common/doctor.cpp
     src/common/language.cpp
     src/common/sandbox.cpp
     src/common/subprocess.cpp
@@ -145,6 +146,7 @@ add_executable(crix-test
     tests/test_structure_graph.cpp
     tests/test_app.cpp
     tests/test_answers.cpp
+    tests/test_check.cpp
 )
 target_compile_definitions(crix-test PRIVATE CRIX_TEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_compile_options(crix-test PRIVATE -Wall -Wextra -UNDEBUG)   # the tests use assert()
@@ -157,7 +159,7 @@ target_compile_options(crix-features PRIVATE -Wall -Wextra)
 target_link_libraries(crix-features PRIVATE crix_core)
 # One test per suite, for "ctest -j".
 foreach(suite common harness_gen compiler_and_trace visual_scene fact_extractor program_graph plan_model tracing
-              structure_graph server app answers)
+              structure_graph server app answers check)
     add_test(NAME ${suite} COMMAND crix-test --filter=${suite} WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endforeach()
 find_program(NVIM_EXECUTABLE nvim)

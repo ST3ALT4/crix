@@ -1,3 +1,5 @@
+#include "common/doctor.h"
+
 #include <iostream>
 #include <string>
 #include <vector>
@@ -14,6 +16,7 @@ int run_structure_graph_tests();
 int run_server_tests();
 int run_app_tests();
 int run_answers_tests();
+int run_check_tests();
 
 struct Suite {
   const char *name;
@@ -21,6 +24,7 @@ struct Suite {
 };
 
 int main(int argc, char **argv) {
+  crix::extend_path();
   std::string filter;
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
@@ -43,6 +47,7 @@ int main(int argc, char **argv) {
       {"server", run_server_tests},
       {"app", run_app_tests},
       {"answers", run_answers_tests},
+      {"check", run_check_tests},
   };
 
   int passed = 0;

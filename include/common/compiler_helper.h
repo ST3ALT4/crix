@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 // A program ready to run. A compiled binary is deleted with it.
 // The crate of every Rust answer: debuggers put it into type names, which must
@@ -23,6 +24,10 @@ CompiledTarget prepare_target(const std::string &input_path);
 
 // The Python that has debugpy, else "python3".
 std::string python_program();
+// The folders where it may be: crix's own .venv, and the one the doctor tells to make.
+std::vector<std::string> python_venvs();
+// The folder with the debugpy that a packaged crix brings along; "" if it does not.
+std::string bundled_python();
 
 std::string detect_dap_adapter(const std::string &source_path);
 

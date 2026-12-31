@@ -45,9 +45,8 @@ int prepared(int fd) {
 
 // Built by ui/build.ts: one file, script and styles included.
 std::string load_page() {
-  const char *dir = std::getenv("CRIX_UI_DIR");
   std::string page;
-  crix::read_text_file((dir && *dir ? dir : crix::exe_dir() + "/../ui/dist") + "/index.html", page);
+  crix::read_text_file(page_path(), page);
   return page;
 }
 
@@ -432,6 +431,11 @@ private:
 };
 
 }  // namespace
+
+std::string page_path() {
+  const char *dir = std::getenv("CRIX_UI_DIR");
+  return (dir && *dir ? dir : crix::exe_dir() + "/../ui/dist") + "/index.html";
+}
 
 int parse_http_request(std::string &buf, HttpRequest &out) {
   const size_t end = buf.find("\r\n\r\n");

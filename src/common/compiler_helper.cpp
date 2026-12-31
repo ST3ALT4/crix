@@ -13,11 +13,23 @@ constexpr std::chrono::seconds COMPILE_LIMIT{60};
 // The Python that has debugpy: crix's own .venv, or the one on $PATH. Not a .venv
 // where crix was started: that folder may be somebody else's.
 std::string python_program() {
-  const std::string venv = crix::exe_dir() + "/../.venv";
+  if (!bundled_python().empty()) return "python3";
   std::error_code ec;
-  for (const auto &lib : std::filesystem::directory_iterator(venv + "/lib", ec))
-    if (std::filesystem::exists(lib.path() / "site-packages" / "debugpy", ec)) return venv + "/bin/python";
+  for (const std::string &venv : python_venvs())
+    for (const auto &lib : std::filesystem::directory_iterator(venv + "/lib", ec))
+      if (std::filesystem::exists(lib.path() / "site-packages" / "debugpy", ec)) return venv + "/bin/python";
   return "python3";
+}
+
+std::vector<std::string> python_venvs() {
+  const char *home = std::getenv("HOME");
+  return {crix::exe_dir() + "/../.venv", std::string(home ? home : "") + "/.crix-python"};
+}
+
+std::string bundled_python() {
+  std::error_code ec;
+  const std::string dir = crix::exe_dir() + "/../python";
+  return std::filesystem::exists(dir + "/debugpy", ec) ? dir : "";
 }
 
 // "" if Python can read the file, else where and why not, as compilers say it.

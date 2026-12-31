@@ -16,6 +16,9 @@ struct ServerConfig {
 
 int run_server(const ServerConfig &cfg);
 
+// The web page, one file: in $CRIX_UI_DIR, else beside crix.
+std::string page_path();
+
 // Parts of an HTTP request the server uses.
 struct HttpRequest {
   std::string method, path, token, host, body;

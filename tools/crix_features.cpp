@@ -21,6 +21,7 @@
 //               "program" is then the harness, written to --harness-out=PATH
 //               when given (else a /tmp/crix_arena_* file).
 
+#include "common/doctor.h"
 #include "common/value_utils.h"
 #include "model/plan_features.h"
 #include "model/plan_model.h"
@@ -101,6 +102,7 @@ int usage() {
 } // namespace
 
 int main(int argc, char **argv) {
+  crix::extend_path();
   TracePipelineConfig cfg;
   cfg.skip_plan = true;
   cfg.settle = false;

@@ -96,10 +96,11 @@ void make_python_hook(const std::string &adapter, bool rust, std::optional<Pytho
 std::vector<std::string> adapter_command(const std::string &adapter, const std::string &py_hook) {
   if (adapter == "debugpy") {
     std::vector<std::string> cmd = {"env", "PYTHONSAFEPATH=1", python_program(), "-m", "debugpy.adapter"};
-    if (!py_hook.empty()) {
-      const char *old = std::getenv("PYTHONPATH");
-      cmd.insert(cmd.begin() + 1, {"PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=" + py_hook + (old && *old ? std::string(":") + old : "")});
-    }
+    std::string path = py_hook;
+    const char *old = std::getenv("PYTHONPATH");
+    for (const std::string &dir : {bundled_python(), std::string(old ? old : "")})
+      if (!dir.empty()) path += (path.empty() ? "" : ":") + dir;
+    if (!path.empty()) cmd.insert(cmd.begin() + 1, {"PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=" + path});
     return cmd;
   }
   if (adapter == "dlv-dap") return {"dlv", "dap", "--listen=127.0.0.1:0"};
