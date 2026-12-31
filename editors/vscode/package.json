@@ -254,7 +254,7 @@
     "workspace"
   ],
   "scripts": {
-    "package": "cp ../../install.sh ../../LICENSE ../../NOTICE . && bun x @vscode/vsce package --no-dependencies -o crix.vsix",
+    "package": "cp ../../install.sh ../../LICENSE ../../NOTICE . && bun x @vscode/vsce@4.1.1 package --no-dependencies -o crix.vsix",
     "test": "bun test test/answers.test.js"
   },
   "preview": true,

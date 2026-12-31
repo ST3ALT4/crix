@@ -22,4 +22,4 @@ case $target in
   *) echo "Error: no program for $target" >&2; exit 1 ;;
 esac
 cd "$work"
-bun x @vscode/vsce package --no-dependencies --target "$target" -o "$from/crix-$target.vsix"
+bun x @vscode/vsce@4.1.1 package --no-dependencies --target "$target" -o "$from/crix-$target.vsix"
