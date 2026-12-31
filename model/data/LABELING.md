@@ -96,5 +96,4 @@ be primary. Omit a function to leave it unscored.
   Labels it cannot settle are marked `uncertain`.
 
 The labeller's rules were tuned on the first two sets, so its agreement with
-them is not an independent measure of it. `sonnet_label.py` labels programs with
-Claude Sonnet, to compare the labeller with.
+them is not an independent measure of it.
