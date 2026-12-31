@@ -35,9 +35,12 @@ int run_server_tests() {
     CHECK(!parse_message("[1]", m) && !parse_message("{", m) && !parse_message(std::string(500, '['), m));
   }
   {   // answer lines inside the harness, indented or not
-    CHECK(answer_line_offset("#include <x>\n\nint f() {\n  return 1;\n}\nint main() {}\n", "int f() {\n  return 1;\n}\n") == 2);
-    CHECK(answer_line_offset("class Solution:\n    def f(self):\n        pass\n", "def f(self):\n    pass\n") == 1);
-    CHECK(answer_line_offset("int main() {}\n", "int f();\n") == -1);
+    const AnswerLines plain("#include <x>\n\nint f() {\n  return 1;\n}\nint main() {}\n", "int f() {\n  return 1;\n}\n");
+    CHECK(plain.found() && plain.line(2) == 0 && plain.line(3) == 1 && plain.line(5) == 3 && plain.line(6) == 0);
+    CHECK(AnswerLines("class Solution:\n    def f(self):\n        pass\n", "def f(self):\n    pass\n").line(3) == 2);
+    CHECK(!AnswerLines("int main() {}\n", "int f();\n").found() && AnswerLines("int main() {}\n", "int f();\n").line(1) == 0);
+    CHECK(plain.text("at /t/a.c:4 and /t/a.c:9", "/t/a.c") == "at line 2 and harness:9");
+    CHECK(plain.compiler_text("/t/a.c:4:3: error\n    4 |   return 1;\n", "/t/a.c") == "line 2:3: error\n    2 |   return 1;\n");
   }
   {   // a grid's row and column come from the code, not from the debugger's order; Rust chars are cleaned
     HarnessSpec a;
@@ -64,7 +67,7 @@ int run_server_tests() {
               {"r", Layout::SCALAR, Display::INDEX_MARKER, 1}};
     p.primary = 1;
     res.plans = {p};
-    const Json::Value scene = result_message(res, a, 0)["steps"][0]["scenes"][0];
+    const Json::Value scene = result_message(res, a, AnswerLines(a.function_body, a.function_body))["steps"][0]["scenes"][0];
     CHECK(scene["focusRow"].asInt() == 1 && scene["focusCol"].asInt() == 2 && scene["focusNames"][0] == "r");
     CHECK(scene["rows"].size() == 2 && scene["rows"][0].size() == 3 && scene["rows"][0][1] == "')'");
     CHECK(!scene.isMember("cells") && !scene.isMember("nodes") && !scene.isMember("edges"));
@@ -93,7 +96,7 @@ int run_server_tests() {
     p.vars = {{"seen", Layout::MAP_SET, Display::STRUCTURE}};
     p.primary = 0;
     res.plans = {p};
-    const Json::Value m = result_message(res, a, 0);
+    const Json::Value m = result_message(res, a, AnswerLines(a.function_body, a.function_body));
     CHECK(m["answer"] == "[0, 1]" && m["steps"][0]["returned"] == "7");
     const Json::Value cells = m["steps"][0]["scenes"][0]["cells"];
     CHECK(cells.size() == 2 && cells[0]["value"] == "2: 0" && cells[1]["value"] == "'a, b': 1");

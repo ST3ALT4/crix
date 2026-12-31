@@ -81,6 +81,7 @@ add_library(crix_core STATIC
     src/runtime/value_reader.cpp
     src/runtime/harness_code.cpp
     src/runtime/harness_emit.cpp
+    src/runtime/answer_lines.cpp
     src/runtime/harness_generator.cpp
     src/runtime/trace_pipeline.cpp
     src/visualizer/structure_graph.cpp

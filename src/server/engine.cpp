@@ -60,63 +60,6 @@ const char *failure_stage(TracePipelineResult::Failure f) {
   return "";
 }
 
-std::vector<std::string> trimmed_lines(const std::string &text) {
-  std::vector<std::string> out;
-  std::istringstream in(text);
-  std::string line;
-  while (std::getline(in, line)) {
-    const size_t a = line.find_first_not_of(" \t\r");
-    out.push_back(a == std::string::npos ? "" : line.substr(a, line.find_last_not_of(" \t\r") - a + 1));
-  }
-  return out;
-}
-
-int answer_line(int harness_line, int offset, int answer_lines) {
-  const int l = harness_line - offset;
-  return offset >= 0 && l >= 1 && l <= answer_lines ? l : 0;
-}
-
-// Compiler messages name the harness file; the user knows only their answer.
-std::string in_answer_terms(std::string text, const std::string &path, int offset, int answer_lines) {
-  size_t at = 0;
-  while (!path.empty() && (at = text.find(path, at)) != std::string::npos) {
-    size_t end = at + path.size();
-    std::string with = "harness";
-    if (end < text.size() && text[end] == ':') {
-      size_t d = end + 1;
-      while (d < text.size() && isdigit(static_cast<unsigned char>(text[d]))) ++d;
-      if (d > end + 1 && d - end < 9) {
-        const int l = answer_line(std::atoi(text.c_str() + end + 1), offset, answer_lines);
-        if (l > 0) {
-          with = "line " + std::to_string(l);
-          end = d;
-        }
-      }
-    }
-    text.replace(at, end - at, with);
-    at += with.size();
-  }
-  return text;
-}
-
-// The line numbers clang and rustc print beside the code: "   54 |     return best".
-std::string gutter_in_answer_terms(const std::string &text, int offset, int answer_lines) {
-  std::string out;
-  std::istringstream in(text);
-  for (std::string line; std::getline(in, line);) {
-    const size_t d = line.find_first_not_of(' ');
-    const size_t end = d == std::string::npos ? d : line.find_first_not_of("0123456789", d);
-    if (end != std::string::npos && end > d && end - d < 9 && line.compare(end, 2, " |") == 0) {
-      const int l = answer_line(std::atoi(line.c_str() + d), offset, answer_lines);
-      const std::string number = l > 0 ? std::to_string(l) : "";   // the harness's own lines get none
-      if (number.size() <= end) line.replace(0, end, std::string(end - number.size(), ' ') + number);
-    }
-    out += line + "\n";
-  }
-  if (!out.empty() && (text.empty() || text.back() != '\n')) out.pop_back();
-  return out;
-}
-
 // "Solution::climb(int)" -> "climb".
 std::string short_function(const std::string &name) {
   if (name.find("operator()") != std::string::npos) return "operator()";   // the page finds the lambda's name
@@ -356,12 +299,6 @@ bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::strin
   return true;
 }
 
-int answer_line_offset(const std::string &harness, const std::string &answer) {
-  const std::vector<std::string> h = trimmed_lines(harness), a = trimmed_lines(answer);
-  const auto it = std::search(h.begin(), h.end(), a.begin(), a.end());
-  return a.empty() || it == h.end() ? -1 : static_cast<int>(it - h.begin());
-}
-
 namespace {
 
 // The answer in words a person would use: a list's values, not its structs.
@@ -406,8 +343,7 @@ Json::Value edit_json(const MidRunEdit &e) {
 
 }  // namespace
 
-Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &answer, int line_offset) {
-  const int lines = static_cast<int>(trimmed_lines(answer.function_body).size());
+Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &answer, const AnswerLines &lines) {
   Json::Value m;
   m["type"] = "result";
   m["function"] = res.entry_function;
@@ -421,7 +357,7 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   const std::string harness_file = crix::path_basename(res.source_path);
   if (const RunEnding &end = res.trace.ending; end.how != RunEnding::FINISHED) {
     m["ended"]["how"] = ending_name(end.how);
-    m["ended"]["line"] = res.trace.steps.empty() ? 0 : answer_line(res.trace.steps.back().line, line_offset, lines);
+    m["ended"]["line"] = res.trace.steps.empty() ? 0 : lines.line(res.trace.steps.back().line);
     if (!end.reason.empty()) m["ended"]["reason"] = end.reason;
   }
   std::map<std::string, std::string> lows;
@@ -432,9 +368,9 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
     size_t depth = s.call_stack.size();   // the answer's own calls, not the harness's below them
     while (depth > 0 && facts::base_function_name(s.call_stack[depth - 1].name) != res.entry_function) --depth;
     Json::Value j;
-    j["line"] = answer_line(s.line, line_offset, lines);
+    j["line"] = lines.line(s.line);
     if (!s.return_value.empty()) j["returned"] = readable(s.return_value);
-    if (!s.stdout_chunk.empty()) j["stdout"] = in_answer_terms(s.stdout_chunk, res.source_path, line_offset, lines);
+    if (!s.stdout_chunk.empty()) j["stdout"] = lines.text(s.stdout_chunk, res.source_path);
     j["scenes"] = Json::arrayValue;   // the main structure first
     if (scene.recursion) {
       if (depth > 1) j["scenes"].append(calls_json(s, depth));
@@ -559,14 +495,11 @@ private:
     cfg.model = &m_model;
     cfg.mid_run_overrides = edits_from_message(msg);
     const TracePipelineResult res = run_answer(answer, cfg, on_stage);
-    const int offset = answer_line_offset(res.harness, answer.function_body);
-    if (!res.success()) {
-      const int lines = static_cast<int>(trimmed_lines(answer.function_body).size());
-      std::string message = in_answer_terms(res.error_message, res.source_path, offset, lines);
-      if (res.failure == TracePipelineResult::Failure::COMPILE) message = gutter_in_answer_terms(message, offset, lines);
-      return fail(failure_stage(res.failure), message);
-    }
-    Json::Value m = result_message(res, answer, offset);
+    const AnswerLines lines(res.harness, answer.function_body);
+    if (!res.success())
+      return fail(failure_stage(res.failure), res.failure == TracePipelineResult::Failure::COMPILE ? lines.compiler_text(res.error_message, res.source_path)
+                                                                                                   : lines.text(res.error_message, res.source_path));
+    Json::Value m = result_message(res, answer, lines);
     // Edits whose step was never reached are reported too.
     for (const MidRunOverride &ov : cfg.mid_run_overrides)
       if (std::none_of(res.edits.begin(), res.edits.end(), [&](const MidRunEdit &e) {

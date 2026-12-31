@@ -4,6 +4,7 @@
 // `crix --stdio`: traces answers for an editor or for the web page's server.
 // One JSON message per line on stdin and stdout; docs/PROTOCOL.md lists them.
 
+#include "runtime/answer_lines.h"
 #include "runtime/harness_generator.h"
 #include "runtime/trace_pipeline.h"
 
@@ -27,11 +28,7 @@ bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::strin
 // The `edits` of a `run` message; malformed ones are left out.
 std::vector<MidRunOverride> edits_from_message(const Json::Value &msg);
 
-// How many lines the harness puts before the answer's first line; -1 if the
-// answer is not in it as whole lines.
-int answer_line_offset(const std::string &harness, const std::string &answer);
-
 // The `result` message. Lines are the answer's (1-based), 0 = in the harness.
-Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &answer, int line_offset);
+Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &answer, const AnswerLines &lines);
 
 #endif // CRIX_ENGINE_H
