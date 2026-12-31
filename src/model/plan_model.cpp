@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <set>
 
 // ── RenderPlan ───────────────────────────────────────────────────────────────
 
@@ -217,6 +218,47 @@ std::vector<FunctionPlan> decode_functions(const std::vector<plan::FunctionInput
     }
   }
   return out;
+}
+
+namespace {
+
+// The layout a library type has whatever the code does with it, else SCALAR.
+Layout layout_of_type(std::string t) {
+  for (const char *prefix : {"const ", "std::", "__1::", "&", "alloc::collections::", "std::collections::"})
+    if (t.rfind(prefix, 0) == 0) t.erase(0, std::string(prefix).size());
+  const std::string head = t.substr(0, t.find_first_of("<[ "));
+  const std::string name = head.substr(head.rfind(':') == std::string::npos ? 0 : head.rfind(':') + 1);
+  if (name == "priority_queue" || name == "BinaryHeap") return Layout::HEAP;
+  if (name == "stack" && t.find('<') != std::string::npos) return Layout::STACK;
+  if (name == "queue" && t.find('<') != std::string::npos) return Layout::QUEUE;
+  for (const char *m : {"map", "set", "unordered_map", "unordered_set", "multimap", "multiset", "HashMap", "HashSet", "BTreeMap",
+                        "BTreeSet", "dict", "defaultdict", "Counter"})
+    if (name == m) return Layout::MAP_SET;
+  return Layout::SCALAR;
+}
+
+}  // namespace
+
+void settle_layouts(const ExecutionTrace &trace, std::vector<FunctionPlan> &functions) {
+  std::map<std::string, std::string> types;   // of a variable, by "function name"
+  std::set<std::string> child_list;           // node types with a list of nodes of their own type
+  for (const StepRecord &step : trace.steps) {
+    for (const auto &[name, v] : step.variables) {
+      if (v.type_name.empty() || v.type_name == "NoneType") continue;
+      types.emplace(facts::base_function_name(step.function_name) + " " + name, v.type_name);
+      for (const auto &[field, f] : v.fields)
+        if (f.kind == ValueKind::ARRAY && !f.elements.empty() && f.elements[0].type_name == v.type_name) child_list.insert(v.type_name);
+    }
+  }
+  for (FunctionPlan &fp : functions)
+    for (VarPlan &v : fp.vars) {
+      const auto t = types.find(fp.function + " " + v.name);
+      if (t == types.end() || v.layout == Layout::SCALAR) continue;
+      if (v.layout == Layout::BINARY_TREE && child_list.count(t->second)) v.layout = Layout::NARY_TREE;
+      const Layout exact = layout_of_type(t->second);
+      // A map from a vertex to its neighbours is a graph.
+      if (exact != Layout::SCALAR && v.layout != Layout::GRAPH) v.layout = exact;
+    }
 }
 
 std::vector<RenderPlan> step_plans(const ExecutionTrace &trace, const std::vector<FunctionPlan> &functions) {

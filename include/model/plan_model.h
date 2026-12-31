@@ -29,6 +29,11 @@ struct PlanLogits {
 std::vector<FunctionPlan> decode_functions(const std::vector<plan::FunctionInput> &inputs,
                                            const std::vector<PlanLogits> &logits);
 
+// Corrects layouts that contradict the variable's type: a std::map is no array, and a node
+// that holds a list of nodes no binary tree. The model sees a type only as hashed words.
+// What is drawn, and which markers point where, stays as the model decided.
+void settle_layouts(const ExecutionTrace &trace, std::vector<FunctionPlan> &functions);
+
 // One plan per trace step: every variable as its declaring function decided.
 std::vector<RenderPlan> step_plans(const ExecutionTrace &trace, const std::vector<FunctionPlan> &functions);
 

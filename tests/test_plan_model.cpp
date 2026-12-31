@@ -70,6 +70,26 @@ int run_plan_model_tests() {
   CHECK((plan.markers_of(0) == std::vector<int>{1, 2, 3}));
   CHECK(plan.find("seen") && plan.find("seen")->layout == Layout::MAP_SET);
 
+  // ── Types that leave no doubt ─────────────────────────────────────────────
+  {
+    ExecutionTrace t;
+    t.steps.resize(1);
+    t.steps[0].function_name = "f";
+    RuntimeValue node = tree_node("0x1", 1, none(), none());
+    node.fields = {{"val", prim("1")}, {"children", array({})}};
+    node.fields[1].second.elements = {tree_node("0x2", 2, none(), none())};
+    t.steps[0].variables = {{"m", prim("{}", "std::map<int, int>")}, {"g", prim("{}", "std::map<int, std::vector<int>>")}, {"v", array({1})}, {"root", node},
+                            {"other", tree_node("0x3", 1, none(), none())}, {"k", prim("{}", "std::map<int, int>")}};
+    std::vector<FunctionPlan> f(1);
+    f[0].function = "f";
+    f[0].vars = {{"m", Layout::ARRAY, Display::STRUCTURE, -1, 0.5f}, {"g", Layout::GRAPH, Display::STRUCTURE, -1, 0.5f}, {"v", Layout::STACK, Display::STRUCTURE, -1, 0.5f},
+                 {"root", Layout::BINARY_TREE, Display::STRUCTURE, -1, 0.5f}, {"k", Layout::SCALAR, Display::HIDE}};
+    settle_layouts(t, f);
+    std::vector<Layout> got;
+    for (const VarPlan &v : f[0].vars) got.push_back(v.layout);
+    CHECK((got == std::vector<Layout>{Layout::MAP_SET, Layout::GRAPH, Layout::STACK, Layout::NARY_TREE, Layout::SCALAR}));
+  }
+
   // ── Array: range window and cursor from markers ──────────────────────────
   StepRecord step;
   step.variables = {{"nums", array({4, 8, 15, 16, 23})}, {"lo", prim("1")}, {"hi", prim("3")}, {"i", prim("2")},

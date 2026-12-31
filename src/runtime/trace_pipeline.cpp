@@ -103,6 +103,7 @@ TracePipelineResult run_trace_pipeline(
       facts::extract_static(source, crix::language_from_path(cfg.source_path), out.trace), out.trace);
   if (!cfg.skip_plan) {
     out.function_plans = cfg.model->plan_functions(out.trace, out.step_facts);
+    if (cfg.settle) settle_layouts(out.trace, out.function_plans);
     out.plans = step_plans(out.trace, out.function_plans);
     prepare_for_display(out.trace);
     if (crix::language_from_path(cfg.source_path) == crix::SourceLanguage::RUST) settle_rust_values(out.trace, source);

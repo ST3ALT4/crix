@@ -29,6 +29,7 @@ struct TracePipelineConfig {
   const PlanModel *model = nullptr;
   // Trace only (crix-features dumps model inputs; it needs no model).
   bool skip_plan = false;
+  bool settle = true;   // settle_layouts(); off to compare the model alone
   bool verbose = false;
 };
 

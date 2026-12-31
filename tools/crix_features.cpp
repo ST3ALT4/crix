@@ -103,6 +103,7 @@ int usage() {
 int main(int argc, char **argv) {
   TracePipelineConfig cfg;
   cfg.skip_plan = true;
+  cfg.settle = false;
   std::string model_dir, arena_spec, harness_out;
   bool values = false, plan_inputs = false;
   for (int i = 1; i < argc; ++i) {
@@ -111,6 +112,8 @@ int main(int argc, char **argv) {
       cfg.max_steps = static_cast<size_t>(std::max(1, std::atoi(a.c_str() + 12)));
     } else if (a.rfind("--model=", 0) == 0) {
       model_dir = a.substr(8);
+    } else if (a == "--settle") {   // with --model: the layouts as crix draws them
+      cfg.settle = true;
     } else if (a == "--values") {
       values = true;
     } else if (a == "--plan-inputs") {
