@@ -6,6 +6,12 @@ It works with LeetCode functions and with programs that read stdin (CSES, Codefo
 
 This extension needs the `crix` program, and offers to install it the first time (Linux and WSL2; on macOS [build it](https://github.com/ST3ALT4/crix#build) and set `crix.path`). *CRIX: Check the Compilers and Debuggers* tells what else is missing.
 
+![CRIX stepping through an answer](https://raw.githubusercontent.com/ST3ALT4/crix/main/docs/demo.gif)
+
+New here? *CRIX: Open an Example with a Bug* gives you one to try.
+
+Your code is not sent anywhere, and CRIX collects no usage data. Only installing it uses the network.
+
 ## Use
 
 1. Open an answer. Write an example input in a comment, `// input: nums = [2,7,11,15], target = 9` (`#` in Python), or type one when CRIX asks.

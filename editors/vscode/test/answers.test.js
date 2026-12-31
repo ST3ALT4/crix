@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { helpers, inputs, installCommands, isProgram, problems, stdinInComment } from "../answers";
+import { helpers, inputs, installCommands, isProgram, older, problems, stdinInComment } from "../answers";
 import comments from "../../../tests/fixtures/example_comments.json";
 
 test("inputs in comments", () => {
@@ -34,4 +34,9 @@ test("the files beside an answer", () => {
 test("what the doctor says to type", () => {
   expect(installCommands("C and C++: missing clang\n\nTo install what is missing:\n  $ sudo apt-get install -y clang\n  $ go install x@latest\n")).toEqual(["sudo apt-get install -y clang", "go install x@latest"]);
   expect(installCommands("C and C++: ready\n")).toEqual([]);
+});
+
+test("versions", () => {
+  expect([["0.9.1", "0.10.0"], ["0.1.0", "0.1.1"], ["0.0.0", "0.1.0"], ["1", "1.0.1"]].map(([a, b]) => older(a, b))).toEqual([true, true, true, true]);
+  expect([["0.1.0", "0.1.0"], ["0.2.0", "0.1.9"], ["1.0.0", "0.9.9"]].map(([a, b]) => older(a, b))).toEqual([false, false, false]);
 });

@@ -2,14 +2,14 @@
 // marks the line the page is at.
 const vscode = require("vscode");
 const path = require("path");
-const { helpers, inputs, installCommands, isProgram, languageOf, problems, stdinInComment } = require("./answers");
+const { helpers, inputs, installCommands, isProgram, languageOf, older, problems, stdinInComment } = require("./answers");
 const { doctor, install, start, terminal } = require("./crix");
 
 const LANGUAGES = ["c", "cpp", "python", "rust", "go"];
 const EXAMPLE = "nums = [2,7,11,15], target = 9";
 const STAGES = { check: "looking for a failing input", harness: "setting up", lsp: "reading the code", compile: "compiling", trace: "running", plan: "planning" };
 
-let memory, output, marker, squiggles, status, lenses; // made once
+let folder, memory, output, marker, squiggles, status, lenses; // made once
 let crix; // the running program
 let html; // its page; undefined until crix sent it
 let panel; // the tab
@@ -65,8 +65,10 @@ function underline() {
 const toPage = (m) => { if (panel && loaded) panel.webview.postMessage(m); };
 
 function receive(m) {
-  if (m.type === "ready") crix.send({ type: "page" });
-  else if (m.type === "page") {
+  if (m.type === "ready") {
+    crix.send({ type: "page" });
+    checkVersion(m.version ?? "0.0.0"); // the first ones did not say
+  } else if (m.type === "page") {
     html = m.html;
     openTab();
   } else if (m.type === "stage" || m.type === "result" || m.type === "error") {
@@ -88,6 +90,17 @@ async function ended(why, missing) {
   if (chosen === get) install();
   if (chosen === setUp) vscode.commands.executeCommand("workbench.action.openSettings", "crix.");
   if (chosen === log) output.show();
+}
+
+// VS Code updates this extension by itself, but not the program. Tells once.
+let toldVersion = false;
+async function checkVersion(version) {
+  const mine = require("./package.json").version;
+  output.appendLine(`crix ${version}, extension ${mine}`);
+  if (toldVersion || !older(version, mine)) return;
+  toldVersion = true;
+  const own = vscode.workspace.getConfiguration("crix").get("path"); // a build of the user's: theirs to update
+  if (await vscode.window.showWarningMessage(`CRIX: the program is version ${version}, this extension ${mine}. They may not work together.`, ...(own ? [] : ["Update CRIX"]))) install();
 }
 
 // Are the compiler and the debugger there? Tells once, and only if not, unless `asked`.
@@ -261,6 +274,12 @@ async function run(uri, input) {
   if (example) runDocument(document, example);
 }
 
+// An answer with a bug to try CRIX on: a new file, not one in the user's folder.
+async function example() {
+  const content = await read(vscode.Uri.joinPath(folder, "guide", "example.py"));
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "python", content }), vscode.ViewColumn.One);
+}
+
 async function runWithInput() {
   const document = vscode.window.activeTextEditor?.document;
   if (!isAnswer(document) || isProgram(document.getText(), document.languageId)) return run();
@@ -310,6 +329,7 @@ function provideHover(document, position) {
 }
 
 function activate(context) {
+  folder = context.extensionUri;
   memory = context.workspaceState;
   output = vscode.window.createOutputChannel("CRIX");
   squiggles = vscode.languages.createDiagnosticCollection("crix");
@@ -321,7 +341,7 @@ function activate(context) {
     overviewRulerColor: new vscode.ThemeColor("editorInfo.foreground"),
     after: { margin: "0 0 0 2em", color: new vscode.ThemeColor("editorInfo.foreground"), fontStyle: "italic" },
   });
-  const commands = { run, check, install, doctor: () => checkTools(true), runWithInput, again, stop, show: () => (html ? openTab() : output.show()),
+  const commands = { run, check, install, example, doctor: () => checkTools(true), runWithInput, again, stop, show: () => (html ? openTab() : output.show()),
     next: () => toPage({ type: "move", by: 1 }), previous: () => toPage({ type: "move", by: -1 }) };
   context.subscriptions.push(output, squiggles, status, lenses, marker,
     ...Object.entries(commands).map(([name, f]) => vscode.commands.registerCommand(`crix.${name}`, f)),

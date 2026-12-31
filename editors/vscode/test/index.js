@@ -61,6 +61,11 @@ exports.run = async () => {
   await editor.edit((e) => e.insert(new vscode.Position(1, 0), "\n"));
   assert.match(state().status, /code changed/);
 
+  // The example of the guide: right for its own input, and CRIX finds one on which it is not.
+  await vscode.commands.executeCommand("crix.example");
+  await vscode.commands.executeCommand("crix.run");
+  await wait("the guide's example", () => state().last?.answer === "4" && state().lastStep);
+
   // A program with a bug, its input and a slow answer beside it.
   await open("programs/max_subarray.cpp");
   await vscode.commands.executeCommand("crix.run");

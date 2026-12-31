@@ -60,4 +60,11 @@ function helpers(name, files) {
 // What `crix --doctor` tells to type, if something is missing.
 const installCommands = (text) => text.split("\n").filter((l) => l.startsWith("  $ ")).map((l) => l.slice(4));
 
-module.exports = { inputs, problems, isProgram, stdinInComment, languageOf, helpers, installCommands };
+// Whether version `a` came before `b`: "0.9.1" before "0.10.0".
+function older(a, b) {
+  const [x, y] = [a, b].map((v) => v.split(".").map((n) => parseInt(n) || 0));
+  const at = y.findIndex((n, i) => n !== (x[i] ?? 0));
+  return at >= 0 && (x[at] ?? 0) < y[at];
+}
+
+module.exports = { older, inputs, problems, isProgram, stdinInComment, languageOf, helpers, installCommands };

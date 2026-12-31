@@ -4,7 +4,6 @@
   "description": "Why does your LeetCode, CSES or Codeforces answer fail? Finds a small input that breaks it and shows the run step by step: its arrays, lists, trees and graphs.",
   "version": "0.1.0",
   "publisher": "crix",
-  "private": true,
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -73,6 +72,11 @@
       {
         "command": "crix.doctor",
         "title": "Check the Compilers and Debuggers",
+        "category": "CRIX"
+      },
+      {
+        "command": "crix.example",
+        "title": "Open an Example with a Bug",
         "category": "CRIX"
       }
     ],
@@ -180,6 +184,59 @@
         "mac": "cmd+alt+,",
         "when": "crix.running"
       }
+    ],
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "Get started with CRIX",
+        "description": "Find out why an answer fails, and see it run.",
+        "steps": [
+          {
+            "id": "install",
+            "title": "Install the program",
+            "description": "Downloads CRIX into your home folder, in a terminal where you can watch it.\n[Install CRIX](command:crix.install)",
+            "media": {
+              "markdown": "guide/install.md"
+            },
+            "completionEvents": [
+              "onCommand:crix.install"
+            ]
+          },
+          {
+            "id": "tools",
+            "title": "Check your compilers",
+            "description": "See what is there for the language you use.\n[Check](command:crix.doctor)",
+            "media": {
+              "markdown": "guide/tools.md"
+            },
+            "completionEvents": [
+              "onCommand:crix.doctor"
+            ]
+          },
+          {
+            "id": "run",
+            "title": "Watch an answer run",
+            "description": "Open the example and click **Run in CRIX** above its input.\n[Open the Example](command:crix.example)",
+            "media": {
+              "markdown": "guide/run.md"
+            },
+            "completionEvents": [
+              "onCommand:crix.run"
+            ]
+          },
+          {
+            "id": "check",
+            "title": "Find out why it fails",
+            "description": "Click **Why does it fail?** beside it. For the example, choose to look only for crashes.",
+            "media": {
+              "markdown": "guide/check.md"
+            },
+            "completionEvents": [
+              "onCommand:crix.check"
+            ]
+          }
+        ]
+      }
     ]
   },
   "icon": "icon.png",
@@ -203,5 +260,10 @@
   "scripts": {
     "package": "cp ../../install.sh . && bun x @vscode/vsce package --no-dependencies --skip-license -o crix.vsix",
     "test": "bun test test/answers.test.js"
+  },
+  "preview": true,
+  "homepage": "https://github.com/ST3ALT4/crix#readme",
+  "bugs": {
+    "url": "https://github.com/ST3ALT4/crix/issues"
   }
 }
