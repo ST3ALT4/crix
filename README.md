@@ -12,13 +12,15 @@ Give it an answer (C, C++, Python, Rust or Go) with its example input. Press **W
 
 ## Install
 
-On Linux and in WSL2 (x64, arm64), without building anything:
+**VS Code:** install the CRIX extension; its program comes with it. Open an answer and click **Run in CRIX**. If a compiler or debugger for your language is missing, CRIX names it and shows how to install it, step by step, or does that for you. On Windows it helps you turn on WSL, where it runs. See [VS Code](#vs-code).
+
+**Without VS Code**, on Linux, in WSL2 and on macOS (x64, arm64):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ST3ALT4/crix/main/install.sh | bash
 ```
 
-It goes into `~/.local/share/crix`, and nothing outside your home folder changes. The compilers and debuggers come from your system: `crix --doctor` shows which are there and the command that installs the others. In VS Code, the extension does both for you: *CRIX: Install or Update CRIX* and *CRIX: Check the Compilers and Debuggers*. On macOS, [build it](#build).
+It goes into `~/.local/share/crix`, and nothing outside your home folder changes. The compilers and debuggers come from your system: `crix --doctor` shows which are there and the command that installs the others. CRIX does not bring compilers. For C and C++ that is clang; GCC can stay beside it, but is not used: the debugger misreads values in what GCC builds.
 
 ---
 
@@ -102,14 +104,17 @@ Open an answer with an example input in a comment, `// input: nums = [2,7,11,15]
 
 ## VS Code
 
-Get `crix.vsix` from the [releases](https://github.com/ST3ALT4/crix/releases), or package it (needs `bun`), and install it:
+Get the `.vsix` for your system from the [releases](https://github.com/ST3ALT4/crix/releases) and choose *Install from VSIX…* in the Extensions view:
 
-```bash
-cd editors/vscode && bun run package
-code --install-extension crix.vsix
-```
+| System | File |
+|---|---|
+| Windows | `crix-win32-x64.vsix` |
+| Mac (Apple chip / Intel) | `crix-darwin-arm64.vsix` / `crix-darwin-x64.vsix` |
+| Linux, or VS Code connected to WSL | `crix-linux-x64.vsix` |
 
-If `crix` is not installed yet, the extension offers to do it. To use your own build, set `crix.path` to `/path/to/crix/build/crix`. Then open an answer and click **Run in CRIX** above its `input:` comment, press the CRIX button at the top right of the editor, or `Ctrl+Alt+X` (`Cmd+Alt+X`). Without such a comment, CRIX asks for an example input. Unsaved changes are included.
+From this repository: `scripts/package.sh`, then `scripts/package_extension.sh linux-x64`. The extension alone, which downloads the program when you first run it: `cd editors/vscode && bun run package`.
+
+*CRIX: Set Up a Language* checks what is there and says what is missing. To use your own build, set `crix.path` to `/path/to/crix/build/crix`. Then open an answer and click **Run in CRIX** above its `input:` comment, press the CRIX button at the top right of the editor, or `Ctrl+Alt+X` (`Cmd+Alt+X`). Without such a comment, CRIX asks for an example input. Unsaved changes are included.
 
 **Why does it fail?** stands beside it (`Ctrl+Alt+W`, `Cmd+Alt+W`). A slow answer called `name_brute.py` or `brute.cpp` in the same folder is used by itself, as is a generator `name_gen.py` or `gen.py`; otherwise CRIX asks once. A program's input comes from `name.in`, which CRIX offers to create.
 

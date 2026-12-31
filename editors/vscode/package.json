@@ -13,7 +13,13 @@
     "Visualization"
   ],
   "main": "./extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onLanguage:c",
+    "onLanguage:cpp",
+    "onLanguage:python",
+    "onLanguage:rust",
+    "onLanguage:go"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
@@ -72,7 +78,7 @@
       },
       {
         "command": "crix.doctor",
-        "title": "Check the Compilers and Debuggers",
+        "title": "Set Up a Language",
         "category": "CRIX"
       },
       {
@@ -193,20 +199,9 @@
         "description": "Find out why an answer fails, and see it run.",
         "steps": [
           {
-            "id": "install",
-            "title": "Install the program",
-            "description": "Downloads CRIX into your home folder, in a terminal where you can watch it.\n[Install CRIX](command:crix.install)",
-            "media": {
-              "markdown": "guide/install.md"
-            },
-            "completionEvents": [
-              "onCommand:crix.install"
-            ]
-          },
-          {
             "id": "tools",
-            "title": "Check your compilers",
-            "description": "See what is there for the language you use.\n[Check](command:crix.doctor)",
+            "title": "Check what you have",
+            "description": "CRIX uses the compilers and debuggers of your computer. See if one is missing, and how to get it.\n[Check My Computer](command:crix.doctor)",
             "media": {
               "markdown": "guide/tools.md"
             },

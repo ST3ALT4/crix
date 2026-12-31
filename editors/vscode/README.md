@@ -4,13 +4,13 @@ Why does your answer fail? CRIX finds a small input that breaks it, and shows th
 
 It works with LeetCode functions and with programs that read stdin (CSES, Codeforces, Project Euler).
 
-This extension needs the `crix` program, and offers to install it the first time (Linux and WSL2; on macOS [build it](https://github.com/ST3ALT4/crix#build) and set `crix.path`). *CRIX: Check the Compilers and Debuggers* tells what else is missing.
+CRIX uses the compilers and debuggers of your computer. If one is missing for your language, it names it and shows how to install it, step by step, or does that for you if you like. *CRIX: Set Up a Language* checks at any time.
 
 ![CRIX stepping through an answer](https://raw.githubusercontent.com/ST3ALT4/crix/main/docs/demo.gif)
 
 New here? *CRIX: Open an Example with a Bug* gives you one to try.
 
-Your code is not sent anywhere, and CRIX collects no usage data. Only installing it uses the network.
+Your code is not sent anywhere, and CRIX collects no usage data. Only installing uses the network.
 
 ## Use
 
@@ -32,4 +32,4 @@ Compiler errors and crashes are underlined in the code. After a change, click *c
 
 ## Windows
 
-CRIX runs in WSL2. Install it with `wsl --install`, and let the extension install `crix` there. For your own build, set `crix.path` to its path in WSL, for example `~/crix/build/crix`. With several distributions, choose one in `crix.wslDistribution`. Your files can stay on Windows.
+CRIX runs in WSL, the Linux that is a part of Windows. If yours is not turned on, CRIX shows how, in five steps, or turns it on for you; after that you never have to open it. Compilers you have on Windows (MinGW, Visual Studio) are not used: CRIX tells you how to get them in WSL. For your own build, set `crix.path` to its path in WSL, for example `~/crix/build/crix`. With several distributions, choose one in `crix.wslDistribution`. Your files can stay on Windows.

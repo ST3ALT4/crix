@@ -2,8 +2,9 @@
 // marks the line the page is at.
 const vscode = require("vscode");
 const path = require("path");
-const { helpers, inputs, installCommands, isProgram, languageOf, older, problems, stdinInComment } = require("./answers");
-const { doctor, install, start, terminal } = require("./crix");
+const { helpers, inputs, isProgram, languageOf, older, problems, stdinInComment } = require("./answers");
+const { start } = require("./crix");
+const setup = require("./setup");
 
 const LANGUAGES = ["c", "cpp", "python", "rust", "go"];
 const EXAMPLE = "nums = [2,7,11,15], target = 9";
@@ -75,7 +76,6 @@ function receive(m) {
     last = m;
     lastStep = undefined;
     if (m.type !== "stage") underline();
-    if (m.type === "error" && ["trace", "check", "compile"].includes(m.stage)) checkTools();
     mark();
     tellStatus();
     toPage(m);
@@ -85,9 +85,10 @@ function receive(m) {
 async function ended(why, missing) {
   stop();
   output.appendLine(why);
+  setup.forget(); // look again next time
   const get = "Install CRIX", setUp = "Open Settings", log = "Show Log";
   const chosen = await vscode.window.showErrorMessage(`CRIX: ${why.split("\n").slice(0, 3).join(" ")}`, ...(missing ? [get, setUp, log] : [log]));
-  if (chosen === get) install();
+  if (chosen === get) setup.getProgram();
   if (chosen === setUp) vscode.commands.executeCommand("workbench.action.openSettings", "crix.");
   if (chosen === log) output.show();
 }
@@ -100,34 +101,7 @@ async function checkVersion(version) {
   if (toldVersion || !older(version, mine)) return;
   toldVersion = true;
   const own = vscode.workspace.getConfiguration("crix").get("path"); // a build of the user's: theirs to update
-  if (await vscode.window.showWarningMessage(`CRIX: the program is version ${version}, this extension ${mine}. They may not work together.`, ...(own ? [] : ["Update CRIX"]))) install();
-}
-
-// Are the compiler and the debugger there? Tells once, and only if not, unless `asked`.
-let checked = new Set();
-async function checkTools(asked) {
-  const document = shown() ?? vscode.window.activeTextEditor?.document;
-  const language = isAnswer(document) ? document.languageId : "cpp";
-  if (!asked && checked.has(language)) return;
-  checked.add(language);
-  const found = await doctor(language);
-  if (!found) {
-    if (asked && await vscode.window.showWarningMessage("CRIX is not installed.", "Install CRIX")) install();
-    return;
-  }
-  output.appendLine(found.text);
-  if (found.ready) {
-    if (asked) vscode.window.showInformationMessage("CRIX: everything is installed.");
-    return;
-  }
-  const commands = installCommands(found.text), open = "Install in Terminal", log = "Show Details";
-  const chosen = await vscode.window.showWarningMessage(`CRIX: ${found.text.split("\n").find((l) => /missing|not installed|not allowed/.test(l)) ?? "something is missing"}.`,
-    ...(commands.length ? [open, log] : [log]));
-  if (chosen === log) output.show();
-  if (chosen !== open) return;
-  const t = terminal("CRIX tools");
-  t.show();
-  t.sendText(commands.join(" && "), false); // the user reads it, and presses Enter
+  if (await vscode.window.showWarningMessage(`CRIX: the program is version ${version}, this extension ${mine}. They may not work together.`, ...(own ? [] : ["Update CRIX"]))) setup.getProgram();
 }
 
 function openTab() {
@@ -242,7 +216,8 @@ async function checkAgain(m) {
   else if (last) toPage(last); // it waits for an answer
 }
 
-function runDocument(document, example, message = { type: "run" }) {
+async function runDocument(document, example, message = { type: "run" }) {
+  if (!await setup.prepare(document.languageId)) return;
   answer = { uri: document.uri, version: document.version, ...example };
   last = lastStep = undefined;
   squiggles.clear();
@@ -332,6 +307,7 @@ function activate(context) {
   folder = context.extensionUri;
   memory = context.workspaceState;
   output = vscode.window.createOutputChannel("CRIX");
+  setup.init({ memory: context.globalState, folder: context.globalStorageUri, output, stop });
   squiggles = vscode.languages.createDiagnosticCollection("crix");
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
   lenses = new vscode.EventEmitter();
@@ -341,7 +317,7 @@ function activate(context) {
     overviewRulerColor: new vscode.ThemeColor("editorInfo.foreground"),
     after: { margin: "0 0 0 2em", color: new vscode.ThemeColor("editorInfo.foreground"), fontStyle: "italic" },
   });
-  const commands = { run, check, install, example, doctor: () => checkTools(true), runWithInput, again, stop, show: () => (html ? openTab() : output.show()),
+  const commands = { run, check, install: setup.getProgram, example, doctor: () => setup.setUp((shown() ?? vscode.window.activeTextEditor?.document)?.languageId), runWithInput, again, stop, show: () => (html ? openTab() : output.show()),
     next: () => toPage({ type: "move", by: 1 }), previous: () => toPage({ type: "move", by: -1 }) };
   context.subscriptions.push(output, squiggles, status, lenses, marker,
     ...Object.entries(commands).map(([name, f]) => vscode.commands.registerCommand(`crix.${name}`, f)),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { helpers, inputs, installCommands, isProgram, older, problems, stdinInComment } from "../answers";
+import { helpers, inputs, installCommands, isProgram, missingTools, older, setupGuide, problems, stdinInComment } from "../answers";
 import comments from "../../../tests/fixtures/example_comments.json";
 
 test("inputs in comments", () => {
@@ -39,4 +39,16 @@ test("what the doctor says to type", () => {
 test("versions", () => {
   expect([["0.9.1", "0.10.0"], ["0.1.0", "0.1.1"], ["0.0.0", "0.1.0"], ["1", "1.0.1"]].map(([a, b]) => older(a, b))).toEqual([true, true, true, true]);
   expect([["0.1.0", "0.1.0"], ["0.2.0", "0.1.9"], ["1.0.0", "0.9.9"]].map(([a, b]) => older(a, b))).toEqual([false, false, false]);
+});
+
+test("what is missing, and how to get it", () => {
+  const text = "Sandbox: bwrap is not installed. CRIX runs answers in a sandbox.\nC and C++: missing clangd, lldb-dap\nRust: ready (better with rust-analyzer)\n\nTo install what is missing:\n  $ sudo apt-get update\n  $ sudo apt-get install -y bubblewrap clangd lldb-20\n";
+  const tools = missingTools(text), commands = installCommands(text);
+  expect(tools).toEqual(["bubblewrap", "clangd", "lldb"]);
+  const guide = setupGuide({ system: "windows", wsl: true, language: "C++", tools, commands });
+  for (const part of ["- **clangd**: reads", "   sudo apt-get install -y bubblewrap clangd lldb-20", "type `Ubuntu`", "MinGW", "password"]) expect(guide).toContain(part);
+  const mac = setupGuide({ system: "mac", wsl: true, language: "C", tools: ["clang"], commands: ["xcode-select --install"] });
+  expect(mac).toContain("Click **Install**");
+  expect(mac).not.toMatch(/MinGW|Ubuntu|brew/);
+  expect(setupGuide({ system: "windows", wsl: false })).toContain("wsl --install");
 });
