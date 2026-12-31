@@ -25,12 +25,15 @@ void usage(const char* argv0, int exit_code = EXIT_FAILURE) {
   os << "CRIX — Code Runtime & Input eXplorer (v" << CRIX_VERSION << ")\n\n"
      << "Usage:\n"
      << "  " << p << " [options] [answer]\n\n"
-     << "  answer                A LeetCode answer (.c, .cpp, .py, .rs, .go) or a testcase .json.\n"
+     << "  answer                A LeetCode answer (.c, .cpp, .py, .rs, .go), a program that reads\n"
+     << "                        stdin (CSES, Codeforces, Project Euler), or a testcase .json.\n"
      << "                        Runs it and opens the step-by-step page in the browser.\n"
      << "                        Without one, the page opens empty: paste the code there.\n\n"
      << "Options:\n"
      << "  --input=<text>        Example input, as on LeetCode: \"nums = [2,7,11,15], target = 9\"\n"
      << "                        (default: the answer's \"// input: ...\" comment line)\n"
+     << "  --stdin=<file>        What a program reads (default: its \"// stdin:\" comment, or the .in file\n"
+     << "                        beside it)\n"
      << "  --doctor              Show which tools are installed, and how to get the others\n"
      << "  --function=<name>     Function to call (default: the one whose parameters match the input)\n"
      << "  --serve               Print the page's localhost address instead of opening it\n"
@@ -68,6 +71,7 @@ struct CliOptions {
   std::string file;
   std::string input;      // --input, replaces the file's
   std::string function;   // --function
+  std::string stdin_file;
   bool serve = false;     // the web page, unless --stdio alone
   bool open = false;      // no --serve: open the page too
   bool stdio = false;     // --stdio: messages on stdin/stdout
@@ -105,6 +109,8 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
       opts.input = take_value(i, arg, "--input");
     } else if (arg == "--function" || arg.rfind("--function=", 0) == 0) {
       opts.function = take_value(i, arg, "--function");
+    } else if (arg == "--stdin" || arg.rfind("--stdin=", 0) == 0) {
+      opts.stdin_file = take_value(i, arg, "--stdin");
     } else if (arg == "--doctor" || arg.rfind("--doctor=", 0) == 0) {
       const std::vector<crix::Part> parts = {{"Model", PlanModel::default_dir() + "/plan.json"}, {"Page", page_path()}};
       return crix::print_doctor(std::cout, parts, arg == "--doctor" ? "" : arg.substr(9)) ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -142,12 +148,12 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     }
   }
 
-  if (opts.stdio && !(opts.file.empty() && opts.input.empty() && opts.function.empty())) {
+  if (opts.stdio && !(opts.file.empty() && opts.input.empty() && opts.function.empty() && opts.stdin_file.empty())) {
     std::cerr << "Error: with --stdio the answer, its input and its function come in a message, not as options.\n";
     return EXIT_FAILURE;
   }
   if (opts.stdio) return -1;
-  if (opts.file.empty() && (!opts.input.empty() || !opts.function.empty())) {
+  if (opts.file.empty() && (!opts.input.empty() || !opts.function.empty() || !opts.stdin_file.empty())) {
     std::cerr << "Error: no answer file. Run with --help for usage.\n";
     return EXIT_FAILURE;
   }
@@ -159,9 +165,19 @@ int parse_args(int argc, char** argv, CliOptions& opts) {
     std::cerr << "Error: " << err << "\n";
     return EXIT_FAILURE;
   }
-  if (!opts.input.empty()) opts.answer.inputs = parse_example_inputs(opts.input);
+  if (!opts.input.empty()) {
+    opts.answer.inputs.clear();
+    choose_example(opts.answer, opts.input);
+  }
+  if (!opts.stdin_file.empty()) {
+    if (!crix::read_text_file(opts.stdin_file, opts.answer.stdin_text)) {
+      std::cerr << "Error: could not open " << opts.stdin_file << "\n";
+      return EXIT_FAILURE;
+    }
+    opts.answer.program = true;
+  }
   if (!opts.function.empty()) opts.answer.function_name = opts.function;
-  if (opts.answer.inputs.empty()) {
+  if (opts.answer.inputs.empty() && !opts.answer.program) {
     if (!opts.input.empty()) {
       std::cerr << "Error: cannot read the input '" << opts.input << "'. Write it like this: nums = [2,7,11,15], target = 9\n";
       return EXIT_FAILURE;

@@ -14,6 +14,9 @@ struct CrixLaunchRequest : public LaunchRequest {
   optional<boolean> showReturnValue;     // debugpy
   optional<string> mode;                 // dlv: "exec" to debug a prebuilt binary
   optional<array<string>> initCommands;  // lldb-dap: run before the target is created
+  optional<boolean> showGlobalVariables; // dlv
+  optional<string> outputMode;           // dlv
+  optional<object> env;                  // debugpy
 };
 
 DAP_DECLARE_STRUCT_TYPEINFO(CrixLaunchRequest);

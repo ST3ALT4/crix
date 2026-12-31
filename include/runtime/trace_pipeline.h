@@ -17,6 +17,7 @@
 // Without a loaded model nothing is traced: there is no rule-based fallback.
 struct TracePipelineConfig {
   std::string source_path;    // the program to trace; run_answer() sets it to the harness
+  std::string stdin_path;     // what a program without a harness reads; run_answer() sets it
   std::string adapter_path;   // empty = auto-detect from source extension
   std::string lsp_server_cmd; // empty = auto-detect from source extension
   size_t max_steps = 1000;

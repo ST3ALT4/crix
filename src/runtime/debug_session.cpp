@@ -65,7 +65,7 @@ std::vector<int> DebugTarget::stops() const {
 std::map<std::string, std::string> DebugTarget::return_types() const {
   HarnessLanguage hl;
   std::string text;
-  if (python() || go() || !harness_language_from_name(source.substr(source.rfind('.') + 1), hl) ||
+  if (python() || go() || !harness_language_from_path(source, hl) ||
       !crix::read_text_file(source, text))
     return {};
   return function_return_types(text, hl);
@@ -80,7 +80,7 @@ DebugSession::~DebugSession() { shut_down(std::chrono::milliseconds(0)); }
 std::string DebugSession::start() {
   make_python_hook(m_target.adapter, m_target.rust(), m_hook);
   crix::adopt_orphans();
-  m_process = crix::Subprocess::spawn(adapter_command(m_target.adapter, m_hook ? m_hook->dir() : ""));
+  m_process = crix::Subprocess::spawn(adapter_command(m_target.adapter, m_hook ? m_hook->dir() : "", m_target.stdin_path));
   if (!m_process.ok()) return "Failed to launch DAP adapter process.";
   m_watchdog.emplace(m_process.pid());
   m_adapter_state.emplace(m_watchdog->dead(), m_dropped);
@@ -191,11 +191,22 @@ std::string DebugSession::handshake() {
   if (const std::filesystem::path cwd = std::filesystem::current_path(ec); !ec) launch.cwd = cwd.string();
   launch.stopOnEntry = m_entry.empty();
   if (m_target.python()) launch.showReturnValue = true;
-  if (m_target.adapter == "dlv-dap") launch.mode = "exec";
-  if (m_target.rust()) {
+  if (m_target.adapter == "dlv-dap") {
+    launch.mode = "exec";
+    launch.showGlobalVariables = true;
+    launch.outputMode = "remote";   // else what the program prints is lost
+  } else if (m_target.python()) {
+    if (!m_target.stdin_path.empty()) {   // its hook opens the file (DEBUGPY_SITE)
+      dap::object env;
+      env["CRIX_STDIN"] = dap::string(m_target.stdin_path);
+      launch.env = env;
+    }
+  } else {
     dap::array<dap::string> cmds;
-    for (const std::string &c : rust_init_commands(m_hook->dir())) cmds.push_back(c);
-    launch.initCommands = cmds;
+    if (m_target.rust())
+      for (const std::string &c : rust_init_commands(m_hook->dir())) cmds.push_back(c);
+    if (!m_target.stdin_path.empty()) cmds.push_back("settings set target.input-path \"" + m_target.stdin_path + "\"");
+    if (!cmds.empty()) launch.initCommands = cmds;
   }
   if (auto res = await_response(m_session->send(launch)); res.error) return "DAP Launch failed: " + res.error.message;
   return "";

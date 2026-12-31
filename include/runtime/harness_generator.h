@@ -29,7 +29,19 @@ struct HarnessSpec {
   std::string            function_body; // the pasted answer
   std::string            function_name; // optional: entry function; empty = match by input names
   std::vector<TestInput> inputs;
+  // A program with its own main, as for Codeforces or CSES: it runs as it is, no
+  // harness around it, and reads `stdin_text`. No function and no inputs then.
+  bool                   program = false;
+  std::string            stdin_text;
 };
+
+// The example as text: what a program reads, or "nums = [2,7,11,15], target = 9". And back.
+std::string example_text(const HarnessSpec& answer);
+void set_example(HarnessSpec& answer, const std::string& text);
+
+// Decides whether the answer is a function or a program, and takes its example: `input` if
+// it is given, else the "input:" or "stdin:" comment, else the inputs it has.
+void choose_example(HarnessSpec& answer, const std::string& input);
 
 struct GeneratedHarness {
   bool        success = false;
@@ -43,6 +55,9 @@ struct GeneratedHarness {
 // result with `error` set on failure (no entry function, unsupported type, ...).
 std::string build_harness_source(const HarnessSpec& spec, std::string& function_name, std::string& error);
 
+// What a harness prints before the result.
+constexpr const char *OUTPUT_MARK = "__CRIX_OUTPUT__:";
+
 // Writes the harness to `out_path`, or to a new temporary file when empty.
 GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& out_path = "");
 
@@ -52,6 +67,8 @@ const char* harness_extension(HarnessLanguage lang);
 // Language from a testcase's name for it ("c", "cpp"/"c++", "python"/"py",
 // "rust"/"rs", "go"; case-insensitive). False if unknown.
 bool harness_language_from_name(const std::string& name, HarnessLanguage& out);
+// The same from a file's extension (.c, .cpp, .cc, .cxx, .py, .rs, .go).
+bool harness_language_from_path(const std::string& path, HarnessLanguage& out);
 
 // Reads a testcase file:
 //   {"language", "function_name"?, "code", "inputs": [{"name", "value", "type"?}]}
@@ -73,3 +90,14 @@ std::vector<TestInput> parse_example_inputs(const std::string& text);
 // The example input of a "// input: nums = [2,7], target = 9" (or "# input: ...")
 // comment line in an answer, "" if there is none.
 std::string example_in_comment(const std::string& code);
+
+// What the example should give: a "// output: [0,1]" line. "" if there is none.
+std::string expected_in_comment(const std::string& code);
+
+// The lines after a "// stdin:" comment line (or "# stdin:") up to the end of the
+// comment: what a program reads. "" if there is none.
+std::string stdin_in_comment(const std::string& code);
+
+// Whether the code runs by itself: it has a main or, in Python, statements outside
+// functions and classes that do more than define a constant.
+bool is_program(const std::string& code, HarnessLanguage lang);

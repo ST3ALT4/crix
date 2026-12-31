@@ -26,6 +26,7 @@
 struct DebugTarget {
   std::string binary, source, adapter;
   crix::SourceLanguage lang;
+  std::string stdin_path;   // "" = it reads nothing
 
   bool python() const { return lang == crix::SourceLanguage::PYTHON || adapter.find("debugpy") != std::string::npos; }
   bool go() const { return lang == crix::SourceLanguage::GO; }

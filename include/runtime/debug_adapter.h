@@ -30,8 +30,10 @@ private:
 void make_python_hook(const std::string &adapter, bool rust, std::optional<PythonHook> &hook);
 
 // Command line used to launch a DAP adapter by its short name.
-// `py_hook` is the directory of PythonHook ("" = none).
-std::vector<std::string> adapter_command(const std::string &adapter, const std::string &py_hook);
+// `py_hook` is the directory of PythonHook ("" = none); `stdin_path` what the program
+// reads, for the one adapter that passes on its own stdin (dlv).
+std::vector<std::string> adapter_command(const std::string &adapter, const std::string &py_hook,
+                                         const std::string &stdin_path = "");
 
 // lldb commands that load the formatters for Rust's containers.
 std::vector<std::string> rust_init_commands(const std::string &hook_dir);

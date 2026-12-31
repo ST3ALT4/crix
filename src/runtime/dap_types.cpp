@@ -12,7 +12,10 @@ DAP_IMPLEMENT_STRUCT_TYPEINFO_EXT(
     DAP_FIELD(stopOnEntry, "stopOnEntry"),
     DAP_FIELD(showReturnValue, "showReturnValue"),
     DAP_FIELD(mode, "mode"),
-    DAP_FIELD(initCommands, "initCommands")
+    DAP_FIELD(initCommands, "initCommands"),
+    DAP_FIELD(showGlobalVariables, "showGlobalVariables"),
+    DAP_FIELD(outputMode, "outputMode"),
+    DAP_FIELD(env, "env")
 );
 }  // namespace dap
 

@@ -249,11 +249,11 @@ bool parse_message(const std::string &line, Json::Value &out) {
   }
 }
 
-static std::string input_text(const HarnessSpec &answer) {
-  std::string input;
-  for (const TestInput &i : answer.inputs) input += (input.empty() ? "" : ", ") + i.name + " = " + i.value;
-  return input;
-}
+// The example of an answer, in a message.
+static void put_example(Json::Value &m, const HarnessSpec &answer) { m[answer.program ? "stdin" : "input"] = example_text(answer); }
+
+static bool blank(const std::string &s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
+static std::string text_in(const Json::Value &m, const char *key) { return m[key].isString() ? m[key].asString() : std::string(); }
 
 std::vector<MidRunOverride> edits_from_message(const Json::Value &msg) {
   std::vector<MidRunOverride> out;
@@ -272,26 +272,29 @@ std::string run_message(const HarnessSpec &answer) {
   m["language"] = language_name(answer.language);
   m["code"] = answer.function_body;
   if (!answer.function_name.empty()) m["function"] = answer.function_name;
-  m["input"] = input_text(answer);
+  put_example(m, answer);
   return json_line(m);
 }
 
 bool answer_from_message(const Json::Value &msg, HarnessSpec &answer, std::string &error) {
-  auto text = [&](const char *key) { return msg[key].isString() ? msg[key].asString() : std::string(); };
-  answer.function_body = text("code");
-  answer.function_name = text("function");
-  if (answer.function_body.find_first_not_of(" \t\r\n") == std::string::npos) {
+  answer = {};
+  answer.function_body = text_in(msg, "code");
+  answer.function_name = text_in(msg, "function");
+  if (blank(answer.function_body)) {
     error = "there is no code";
     return false;
   }
-  if (!harness_language_from_name(text("language"), answer.language)) {
-    error = "unknown language '" + text("language") + "' (c, cpp, python, rust or go)";
+  if (const std::string language = text_in(msg, "language"); !harness_language_from_name(language, answer.language)) {
+    error = "unknown language '" + language + "' (c, cpp, python, rust or go)";
     return false;
   }
-  std::string input = text("input");
-  if (input.empty()) input = example_in_comment(answer.function_body);
-  answer.inputs = parse_example_inputs(input);
-  if (answer.inputs.empty()) {
+  if (msg["stdin"].isString()) {
+    answer.program = true;
+    answer.stdin_text = msg["stdin"].asString();
+  } else {
+    choose_example(answer, text_in(msg, "input"));
+  }
+  if (!answer.program && answer.inputs.empty()) {
     const char *mark = answer.language == HarnessLanguage::PYTHON ? "#" : "//";
     error = std::string("no example input. Add a comment line like\n") + mark + " input: nums = [2,7,11,15], target = 9";
     return false;
@@ -349,7 +352,7 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
   m["function"] = res.entry_function;
   m["language"] = language_name(answer.language);
   m["code"] = answer.function_body;
-  m["input"] = input_text(answer);
+  put_example(m, answer);
   m["first"] = Json::UInt64(res.first_step);
   m["edits"] = Json::arrayValue;
   for (const MidRunEdit &e : res.edits) m["edits"].append(edit_json(e));
@@ -366,7 +369,8 @@ Json::Value result_message(const TracePipelineResult &res, const HarnessSpec &an
     const StepRecord &s = res.trace.steps[i];
     const VisualScene scene = build_visual_scene(s, i < res.plans.size() ? res.plans[i] : RenderPlan{});
     size_t depth = s.call_stack.size();   // the answer's own calls, not the harness's below them
-    while (depth > 0 && facts::base_function_name(s.call_stack[depth - 1].name) != res.entry_function) --depth;
+    while (depth > 0 && (facts::base_function_name(s.call_stack[depth - 1].name) != res.entry_function ||
+                         (answer.program && s.call_stack[depth - 1].file != harness_file))) --depth;   // Rust has a main of its own below
     Json::Value j;
     j["line"] = lines.line(s.line);
     if (!s.return_value.empty()) j["returned"] = readable(s.return_value);

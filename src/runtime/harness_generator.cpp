@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -198,6 +199,10 @@ std::string build_harness_source(const HarnessSpec& spec, std::string& function_
     error = "function_body is empty";
     return "";
   }
+  if (spec.program) {
+    function_name = spec.language == L::PYTHON ? "<module>" : "main";
+    return spec.function_body.back() == '\n' ? spec.function_body : spec.function_body + "\n";
+  }
   const std::string blank = blank_comments(spec.function_body, spec.language);
   const std::vector<FuncSig> fns = find_functions(spec.function_body, spec.language);
   const bool go = spec.language == HarnessLanguage::GO, rust = spec.language == HarnessLanguage::RUST;
@@ -302,6 +307,12 @@ bool harness_language_from_name(const std::string& name, HarnessLanguage& out) {
   return true;
 }
 
+bool harness_language_from_path(const std::string& path, HarnessLanguage& out) {
+  const size_t dot = path.rfind('.');
+  const std::string ext = dot == std::string::npos ? "" : path.substr(dot + 1);
+  return harness_language_from_name(ext == "cc" || ext == "cxx" ? "cpp" : ext, out);
+}
+
 bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& error) {
   std::ifstream f(path);
   if (!f.is_open()) {
@@ -321,6 +332,10 @@ bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& 
   }
   if (root["function_name"].isString()) spec.function_name = root["function_name"].asString();
   if (root["code"].isString()) spec.function_body = root["code"].asString();
+  if (root["stdin"].isString()) {
+    spec.stdin_text = root["stdin"].asString();
+    spec.program = true;
+  }
   if (root["example"].isString()) spec.inputs = parse_example_inputs(root["example"].asString());
   if (root["inputs"].isArray()) {
     spec.inputs.clear();
@@ -331,20 +346,91 @@ bool load_harness_spec(const std::string& path, HarnessSpec& spec, std::string& 
   return true;
 }
 
-std::string example_in_comment(const std::string& code) {
+// The text of a line that is only a comment, without its mark and one space.
+static std::optional<std::string> comment_text(std::string line) {
+  if (!line.empty() && line.back() == '\r') line.pop_back();
+  const size_t i = line.find_first_not_of(" \t");
+  const size_t mark = i == std::string::npos ? 0 : line.compare(i, 2, "//") == 0 ? 2 : line[i] == '#' ? 1 : 0;
+  if (!mark) return std::nullopt;
+  line.erase(0, i + mark);
+  if (!line.empty() && line[0] == ' ') line.erase(0, 1);
+  return line;
+}
+
+// What follows "label:" or "Label:" at the start of a comment.
+static std::optional<std::string> labelled(const std::string& comment, std::string label) {
+  const std::string text = trim(comment);
+  label += ':';
+  if (text.empty() || std::tolower(static_cast<unsigned char>(text[0])) != label[0] || text.compare(1, label.size() - 1, label, 1) != 0) return std::nullopt;
+  return trim(text.substr(label.size()));
+}
+
+static std::string line_in_comment(const std::string& code, const char* label) {
   std::istringstream lines(code);
-  std::string line;
-  while (std::getline(lines, line)) {
-    size_t i = line.find_first_not_of(" \t");
-    if (i == std::string::npos) continue;
-    if (line.compare(i, 2, "//") == 0) i += 2;
-    else if (line[i] == '#') i += 1;
-    else continue;
-    i = line.find_first_not_of(" \t", i);
-    if (i != std::string::npos && (line.compare(i, 6, "input:") == 0 || line.compare(i, 6, "Input:") == 0))
-      return trim(line.substr(i + 6));
-  }
+  for (std::string line; std::getline(lines, line);)
+    if (const auto comment = comment_text(line))
+      if (const auto text = labelled(*comment, label)) return *text;
   return "";
+}
+
+std::string example_in_comment(const std::string& code) { return line_in_comment(code, "input"); }
+std::string expected_in_comment(const std::string& code) { return line_in_comment(code, "output"); }
+
+std::string stdin_in_comment(const std::string& code) {
+  std::istringstream lines(code);
+  std::string out;
+  char mark = 0;   // once inside; "#include" after "//" lines is code
+  for (std::string line; std::getline(lines, line);) {
+    const auto comment = comment_text(line);
+    if (mark) {
+      if (!comment || line[line.find_first_not_of(" \t")] != mark) break;
+      out += *comment + "\n";
+    } else if (const auto first = comment ? labelled(*comment, "stdin") : std::nullopt) {
+      mark = line[line.find_first_not_of(" \t")];
+      if (!first->empty()) out += *first + "\n";
+    }
+  }
+  return out;
+}
+
+bool is_program(const std::string& code, HarnessLanguage lang) {
+  const std::string blank = blank_comments(code, lang);
+  if (lang != L::PYTHON) {
+    const std::vector<FuncSig> fns = find_functions(code, lang);
+    return std::any_of(fns.begin(), fns.end(), [](const FuncSig& f) { return f.name == "main" && !f.solution; });
+  }
+  std::istringstream lines(blank);
+  for (std::string line; std::getline(lines, line);) {
+    if (line.empty() || !is_ident_char(line[0])) continue;   // indented, or the end of a bracket
+    size_t e = 0;
+    while (e < line.size() && is_ident_char(line[e])) ++e;
+    const std::string word = line.substr(0, e);
+    if (word == "import" || word == "from" || word == "def" || word == "class" || word == "async") continue;
+    if (word == "for" || word == "while" || word == "if" || word == "with" || word == "try" || word == "print") return true;
+    const size_t next = line.find_first_not_of(" ", e);
+    if (next != std::string::npos && (line[next] == '(' || line[next] == '.')) return true;   // a call
+    if (contains_word(line, "input") || contains_word(line, "stdin")) return true;
+  }
+  return false;
+}
+
+std::string example_text(const HarnessSpec& answer) {
+  if (answer.program) return answer.stdin_text;
+  std::string out;
+  for (const TestInput& i : answer.inputs) out += (out.empty() ? "" : ", ") + i.name + " = " + i.value;
+  return out;
+}
+
+void set_example(HarnessSpec& answer, const std::string& text) {
+  if (answer.program) answer.stdin_text = text;
+  else answer.inputs = parse_example_inputs(text);
+}
+
+void choose_example(HarnessSpec& answer, const std::string& input) {
+  const std::string text = input.empty() ? example_in_comment(answer.function_body) : input;
+  answer.program = text.empty() && answer.inputs.empty() && is_program(answer.function_body, answer.language);
+  if (answer.program) answer.stdin_text = stdin_in_comment(answer.function_body);
+  else if (!text.empty()) answer.inputs = parse_example_inputs(text);
 }
 
 bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error) {
@@ -353,8 +439,7 @@ bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error)
   if (ext == "json") {
     if (!load_harness_spec(path, spec, error)) return false;
   } else {
-    const bool cpp = ext == "cc" || ext == "cxx";
-    if (!harness_language_from_name(cpp ? "cpp" : ext, spec.language)) {
+    if (!harness_language_from_path(path, spec.language)) {
       error = path + ": not an answer CRIX can run (.c, .cpp, .py, .rs, .go or a testcase .json)";
       return false;
     }
@@ -362,8 +447,9 @@ bool load_answer(const std::string& path, HarnessSpec& spec, std::string& error)
       error = "could not open " + path;
       return false;
     }
-    const std::string example = example_in_comment(spec.function_body);
-    if (!example.empty()) spec.inputs = parse_example_inputs(example);
+    choose_example(spec, "");
+    // "two_sum.in" beside "two_sum.cpp"
+    if (spec.program && spec.stdin_text.empty()) crix::read_text_file(path.substr(0, dot) + ".in", spec.stdin_text);
   }
   if (spec.function_body.find_first_not_of(" \t\r\n") == std::string::npos) {
     error = path + ": no code";

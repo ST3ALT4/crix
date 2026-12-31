@@ -276,7 +276,7 @@ RuntimeResult runtime_analyze_dap(
 
   DebugSession session({binary_path, source_file,
                         config.adapter_path.empty() ? detect_dap_adapter(source_file) : config.adapter_path,
-                        crix::language_from_path(source_file)});
+                        crix::language_from_path(source_file), config.stdin_path});
   result.error_message = session.start();
   if (!result.error_message.empty()) return result;
 

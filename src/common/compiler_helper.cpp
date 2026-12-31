@@ -43,7 +43,16 @@ static std::string python_errors(const std::string &path) {
   return py.read_all();
 }
 
-CompiledTarget prepare_target(const std::string &input_path) {
+// Included before a C or C++ program, whose own lines keep their numbers.
+constexpr const char *UNBUFFERED_C =
+    "#include <stdio.h>\n"
+    "__attribute__((constructor)) static void crix_h_unbuffered(void) { setvbuf(stdout, NULL, _IONBF, 0); }\n";
+constexpr const char *UNBUFFERED_CPP =
+    "#include <iostream>\n#include <cstdio>\n"
+    "__attribute__((constructor)) static void crix_h_unbuffered() { setvbuf(stdout, nullptr, _IONBF, 0); }\n"
+    "static const bool crix_h_cout = (std::cout << std::unitbuf, true);\n";
+
+CompiledTarget prepare_target(const std::string &input_path, Build how) {
   CompiledTarget target;
   target.source_path = input_path;
 
@@ -74,10 +83,16 @@ CompiledTarget prepare_target(const std::string &input_path) {
     return target;
   }
   const std::string out_bin = build->path() + "/answer";
-  std::string cmd;
+  std::string cmd, flags = "-g -O0 -fno-omit-frame-pointer";
+  const bool c_like = lang != crix::SourceLanguage::RUST && lang != crix::SourceLanguage::GO;
+  if (c_like && how == Build::UNBUFFERED) {
+    const std::string header = "crix_unbuffered.h";
+    build->write(header, lang == crix::SourceLanguage::CPP ? UNBUFFERED_CPP : UNBUFFERED_C);
+    flags += " -include \"" + build->path() + "/" + header + "\"";
+  }
   switch (lang) {
     case crix::SourceLanguage::CPP:
-      cmd = "clang++ -std=c++20 -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\"";
+      cmd = "clang++ -std=c++20 " + flags + " \"" + input_path + "\" -o \"" + out_bin + "\"";
       break;
     case crix::SourceLanguage::RUST:
       cmd = std::string("rustc --crate-name ") + RUST_CRATE + " --edition 2021 -g \"" + input_path + "\" -o \"" + out_bin + "\"";
@@ -86,7 +101,7 @@ CompiledTarget prepare_target(const std::string &input_path) {
       cmd = "go build -gcflags=\"all=-N -l\" -o \"" + out_bin + "\" \"" + input_path + "\"";
       break;
     default:
-      cmd = "clang -g -O0 -fno-omit-frame-pointer \"" + input_path + "\" -o \"" + out_bin + "\" -lm";
+      cmd = "clang " + flags + " \"" + input_path + "\" -o \"" + out_bin + "\" -lm";
       break;
   }
   // TMPDIR: its intermediate files go into the same folder.

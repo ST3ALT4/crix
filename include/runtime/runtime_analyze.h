@@ -24,6 +24,7 @@ bool valid_mid_run_edit(const MidRunOverride &edit);
 struct RuntimeConfig {
   std::string adapter_path = "lldb-dap";
   size_t max_steps = 1000;
+  std::string stdin_path;   // what the program reads; empty = nothing
   std::vector<MidRunOverride> mid_run_overrides;
   // Where C / C++ / Rust locals are declared: before its declaration runs, a
   // local holds garbage and is left out of the trace. Optional.

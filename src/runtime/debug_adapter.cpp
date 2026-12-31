@@ -15,7 +15,12 @@ namespace {
 // debugpy's debuggee side answers each request in two small writes, and Nagle's
 // algorithm then holds the second for 40 ms: a second per step on a nested
 // list. This turns it off for the debugger's connection.
-const char DEBUGPY_SITE[] = R"(import socket
+// It also gives the program its input: debugpy has no option for that.
+const char DEBUGPY_SITE[] = R"(import os, socket
+if "CRIX_STDIN" in os.environ:
+    _fd = os.open(os.environ["CRIX_STDIN"], os.O_RDONLY)
+    os.dup2(_fd, 0)
+    os.close(_fd)
 _connect = socket.socket.connect
 def _connect_nodelay(self, address):
     socket.socket.connect = _connect
@@ -93,7 +98,7 @@ void make_python_hook(const std::string &adapter, bool rust, std::optional<Pytho
 
 // PYTHONSAFEPATH: "-m" would import from the folder crix was started in.
 // PYTHONDONTWRITEBYTECODE: no __pycache__ in the hook's folder (lldb runs Python too).
-std::vector<std::string> adapter_command(const std::string &adapter, const std::string &py_hook) {
+std::vector<std::string> adapter_command(const std::string &adapter, const std::string &py_hook, const std::string &stdin_path) {
   if (adapter == "debugpy") {
     std::vector<std::string> cmd = {"env", "PYTHONSAFEPATH=1", python_program(), "-m", "debugpy.adapter"};
     std::string path = py_hook;
@@ -103,7 +108,10 @@ std::vector<std::string> adapter_command(const std::string &adapter, const std::
     if (!path.empty()) cmd.insert(cmd.begin() + 1, {"PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=" + path});
     return cmd;
   }
-  if (adapter == "dlv-dap") return {"dlv", "dap", "--listen=127.0.0.1:0"};
+  if (adapter == "dlv-dap") {   // the program gets the stdin of dlv
+    if (stdin_path.empty()) return {"dlv", "dap", "--listen=127.0.0.1:0"};
+    return {"sh", "-c", "exec dlv dap --listen=127.0.0.1:0 < \"$1\"", "sh", stdin_path};
+  }
   // Without this lldb downloads libc's debug symbols (Arch sets a debuginfod
   // server), which stalls a run for seconds to minutes and is never shown.
   return {"env", "-u", "DEBUGINFOD_URLS", "PYTHONDONTWRITEBYTECODE=1", adapter};

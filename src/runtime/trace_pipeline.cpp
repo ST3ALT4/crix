@@ -5,12 +5,13 @@
 #include "runtime/rust_values.h"
 
 #include <algorithm>
+#include <fstream>
 #include <iostream>
 
 namespace {
 
 // The answer's own steps; the harness around it is of no interest.
-void keep_answer_steps(TracePipelineResult &r) {
+void keep_answer_steps(TracePipelineResult &r, bool has_harness) {
   auto &steps = r.trace.steps;
   auto inside = [&](const StepRecord &s) {
     return facts::base_function_name(s.function_name) == r.entry_function ||
@@ -26,8 +27,8 @@ void keep_answer_steps(TracePipelineResult &r) {
   for (size_t i = last; i < steps.size(); ++i)    // printed at last, when buffers are emptied
     steps[last - 1].stdout_chunk += steps[i].stdout_chunk;
   std::string &printed = steps[last - 1].stdout_chunk;
-  printed.resize(std::min(printed.size(), printed.find("__CRIX_OUTPUT__:")));   // the harness's own line
-  for (size_t i = last - 1; i < steps.size(); ++i)   // the harness keeps it in _result
+  printed.resize(std::min(printed.size(), printed.find(OUTPUT_MARK)));   // the harness's own line
+  for (size_t i = last - 1; has_harness && i < steps.size(); ++i)   // the harness keeps it in _result
     for (const auto &v : steps[i].variables)
       if (v.first == "_result") r.answer = v.second;
   auto keep = [&](auto &v) {
@@ -71,7 +72,7 @@ TracePipelineResult run_trace_pipeline(
 
   // ── 2. Compile ────────────────────────────────────────────────────────────
   stage(TracePipelineStage::COMPILE);
-  const CompiledTarget target = prepare_target(cfg.source_path);
+  const CompiledTarget target = prepare_target(cfg.source_path, cfg.stdin_path.empty() ? Build::PLAIN : Build::UNBUFFERED);
   if (!target.success) {
     out.failure = TracePipelineResult::Failure::COMPILE;
     out.error_message = target.error_message;
@@ -86,6 +87,7 @@ TracePipelineResult run_trace_pipeline(
                                                : cfg.adapter_path;
   rcfg.mid_run_overrides = cfg.mid_run_overrides;
   rcfg.graph = &out.program_graph;
+  rcfg.stdin_path = cfg.stdin_path;
   RuntimeResult res = runtime_analyze_dap(target.binary_path, cfg.source_path, rcfg);
   if (!res.success) {
     out.failure = TracePipelineResult::Failure::TRACE;
@@ -108,7 +110,7 @@ TracePipelineResult run_trace_pipeline(
     prepare_for_display(out.trace);
     if (crix::language_from_path(cfg.source_path) == crix::SourceLanguage::RUST) settle_rust_values(out.trace, source);
   }
-  if (!cfg.entry_function.empty()) keep_answer_steps(out);
+  if (!cfg.entry_function.empty()) keep_answer_steps(out, cfg.stdin_path.empty());
   return out;
 }
 
@@ -125,6 +127,12 @@ TracePipelineResult run_answer(
   }
   cfg.source_path = h.source_path;
   cfg.entry_function = h.function_name;
+  crix::TempFile given;
+  if (answer.program) {
+    given = crix::TempFile::create("crix_stdin_", ".txt");
+    std::ofstream(given.path()) << answer.stdin_text;
+    cfg.stdin_path = given.path();
+  }
   TracePipelineResult out = run_trace_pipeline(cfg, on_stage);
   crix::read_text_file(h.source_path, out.harness);
   return out;
