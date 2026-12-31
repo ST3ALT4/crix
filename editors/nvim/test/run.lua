@@ -79,6 +79,16 @@ vim.api.nvim_set_current_buf(good)
 vim.cmd("Crix")
 check("the open page is used again", shows(good, "step 0") and opened == 1)
 
+-- A program with its input and a slow answer in files beside it.
+notes = {}
+vim.cmd("edit " .. root .. "/examples/programs/max_subarray.cpp")
+vim.bo.filetype = "cpp"
+vim.cmd("CrixCheck")
+check("a check shows the run of the failing input", shows(0, "step 0") and #notes == 0)
+vim.api.nvim_set_current_buf(good)
+vim.cmd("Crix")
+check("back to the first file", shows(good, "step 0"))
+
 vim.cmd("CrixStop")
 check("stop clears the mark", #marks(good) == 0)
 notes = {}

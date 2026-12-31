@@ -6,7 +6,7 @@ local LANGUAGES = { c = "c", cpp = "cpp", python = "python", rust = "rust", go =
 local ns = vim.api.nvim_create_namespace("crix")
 
 M.config = {
-  cmd = nil, -- path of crix; default: the build next to this plugin, else `crix` on PATH
+  cmd = nil, -- path of crix; default: the build next to this plugin, else what install.sh installed, else `crix` on PATH
   args = {}, -- more arguments, e.g. { "--max-steps=2000" }
   open = nil, -- function(url) that opens the page; default: vim.ui.open
 }
@@ -22,7 +22,10 @@ local function executable()
   if M.config.cmd then return vim.fn.expand(M.config.cmd) end
   local here = debug.getinfo(1, "S").source:sub(2)
   local built = vim.fn.fnamemodify(here, ":p:h:h:h:h:h") .. "/build/crix"
-  return vim.fn.executable(built) == 1 and built or "crix"
+  for _, path in ipairs({ built, vim.fn.expand("~/.local/share/crix/bin/crix") }) do
+    if vim.fn.executable(path) == 1 then return path end
+  end
+  return "crix"
 end
 
 local function clear()
@@ -92,23 +95,58 @@ local function start()
     end,
   })
   if not ok or started <= 0 then
-    notify("cannot run '" .. cmd[1] .. "'. Build CRIX, or set cmd in require('crix').setup()", vim.log.levels.ERROR)
+    notify("cannot run '" .. cmd[1] .. "'. Install CRIX (see its README), or set cmd in require('crix').setup()", vim.log.levels.ERROR)
     return false
   end
   id, job = started, started
   return true
 end
 
-function M.run()
+-- What a program reads: "name.in" beside "name.cpp". A "stdin:" comment goes first; CRIX finds that itself.
+local function stdin_of(lines)
+  for _, line in ipairs(lines) do
+    if line:match("^%s*//%s*[Ss]tdin:") or line:match("^%s*#%s*[Ss]tdin:") then return nil end
+  end
+  local name = vim.api.nvim_buf_get_name(buf)
+  local file = vim.fn.fnamemodify(name, ":r") .. ".in"
+  return name ~= "" and vim.fn.filereadable(file) == 1 and table.concat(vim.fn.readfile(file), "\n") .. "\n" or nil
+end
+
+-- The slow answer or the generator beside this file: "name_brute.py" or "brute.cpp".
+local function helper(words)
+  local name = vim.api.nvim_buf_get_name(buf)
+  if name == "" then return nil end
+  local folder, base = vim.fn.fnamemodify(name, ":h"), vim.fn.fnamemodify(name, ":t:r")
+  for _, start in ipairs({ base .. "_", base .. ".", "" }) do
+    for _, word in ipairs(words) do
+      for _, ending in ipairs({ "cpp", "py", "c", "rs", "go" }) do
+        local file = folder .. "/" .. start .. word .. "." .. ending
+        if file ~= name and vim.fn.filereadable(file) == 1 then
+          return { language = ending == "py" and "python" or ending == "rs" and "rust" or ending, code = table.concat(vim.fn.readfile(file), "\n") .. "\n" }
+        end
+      end
+    end
+  end
+end
+
+local function start_run(type)
   local language = LANGUAGES[vim.bo.filetype]
   if not language then return notify("this is not a C, C++, Python, Rust or Go file", vim.log.levels.WARN) end
   clear()
   buf = vim.api.nvim_get_current_buf()
   if not start() then return end
-  local code = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") .. "\n"
-  send({ type = "run", language = language, code = code })
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local message = { type = type, language = language, code = table.concat(lines, "\n") .. "\n", stdin = stdin_of(lines) }
+  if type == "check" then
+    message.reference, message.generator = helper({ "brute", "slow", "reference" }), helper({ "gen", "generator" })
+    if not message.reference then notify("no " .. vim.fn.expand("%:t:r") .. "_brute file to compare with: looking for crashes and endless loops") end
+  end
+  send(message)
   if url then send({ type = "show" }) end
 end
+
+function M.run() start_run("run") end
+function M.check() start_run("check") end
 
 function M.next() send({ type = "move", by = 1 }) end
 function M.prev() send({ type = "move", by = -1 }) end
