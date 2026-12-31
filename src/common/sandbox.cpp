@@ -286,8 +286,7 @@ std::string sandbox_problem() {
   std::string value;
   const bool ubuntu = read_text_file("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", value) && value.rfind("1", 0) == 0;
   return "bwrap cannot make a sandbox here (" + why + ")." +
-         (ubuntu ? "\nThis system lets only programs with an AppArmor profile do that. On Ubuntu: sudo apt install apparmor-profiles, then copy\n"
-                   "/usr/share/apparmor/extra-profiles/bwrap-userns-restrict to /etc/apparmor.d/ and restart." : "") + advice;
+         (ubuntu ? "\nThis system lets only programs with an AppArmor profile do that. \"crix --doctor\" shows the commands that add it." : "") + advice;
 #endif
 }
 

@@ -186,6 +186,8 @@ int test_comments() {
 int test_doctor() {
   std::ostringstream out;
   const bool ready = crix::print_doctor(out, {}, "python");
+  const std::string text = out.str();
+  if (const size_t install = text.find("apt-get install"); install != std::string::npos) CHECK(text.find("apt-get update") < install);
   CHECK(out.str().find("Python") != std::string::npos && (ready || !crix::sandbox_problem().empty() || out.str().find("\n  $ ") != std::string::npos));
   return 0;
 }
