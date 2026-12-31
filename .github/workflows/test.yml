@@ -21,7 +21,6 @@ jobs:
         run: |
           brew install jsoncpp onnxruntime pkgconf
           python3 -m venv .venv && .venv/bin/pip install debugpy
-          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/google/cppdap external/cppdap
           rustup component add rust-analyzer
           sudo DevToolsSecurity -enable
           sw_vers; xcodebuild -version; clang --version; xcrun lldb-dap --version || true; which clangd || true
@@ -43,22 +42,18 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      ONNXRUNTIME: 1.22.0
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - name: Tools
         run: |
-          sudo apt-get update && sudo apt-get install -y clang clangd lldb-20 bubblewrap libjsoncpp-dev pkg-config
+          sudo apt-get update && sudo apt-get install -y clang clangd lldb-20 bubblewrap pkg-config
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0   # instead of the AppArmor profile
           python3 -m venv .venv && .venv/bin/pip install debugpy
-          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/google/cppdap external/cppdap
           rustup component add rust-analyzer
-          curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v$ONNXRUNTIME/onnxruntime-linux-x64-$ONNXRUNTIME.tgz" | sudo tar xz -C /opt
       - name: Build
         run: |
-          cmake -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_PREFIX_PATH="/opt/onnxruntime-linux-x64-$ONNXRUNTIME"
+          cmake -B build -DCMAKE_CXX_COMPILER=clang++
           cmake --build build -j4
       - name: Tests
         run: ctest --test-dir build --output-on-failure -j3

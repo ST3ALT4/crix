@@ -13,43 +13,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 
-# ── External dependencies (from external/ if they are there, else the system's) ──
-
-# 1. cppdap
-if(EXISTS "${CMAKE_SOURCE_DIR}/external/cppdap/CMakeLists.txt")
-    message(STATUS "Using external/cppdap")
-    add_subdirectory(external/cppdap)
-    set(CRIX_CPPDAP_TARGET cppdap)
-else()
-    find_package(cppdap QUIET)
-    if(TARGET cppdap::cppdap)
-        set(CRIX_CPPDAP_TARGET cppdap::cppdap)
-    elseif(TARGET cppdap)
-        set(CRIX_CPPDAP_TARGET cppdap)
-    else()
-        message(FATAL_ERROR "cppdap not found: install it, or see external/README.md")
-    endif()
-endif()
-
-# 2. jsoncpp
-if(EXISTS "${CMAKE_SOURCE_DIR}/external/jsoncpp/CMakeLists.txt")
-    message(STATUS "Using external/jsoncpp")
-    set(JSONCPP_WITH_TESTS OFF CACHE BOOL "" FORCE)
-    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-    add_subdirectory(external/jsoncpp)
-    if(TARGET jsoncpp_static)
-        set(CRIX_JSONCPP_TARGET jsoncpp_static)
-    else()
-        set(CRIX_JSONCPP_TARGET jsoncpp_lib)
-    endif()
-else()
-    pkg_check_modules(JSONCPP QUIET IMPORTED_TARGET jsoncpp)
-    if(JSONCPP_FOUND)
-        set(CRIX_JSONCPP_TARGET PkgConfig::JSONCPP)
-    else()
-        message(FATAL_ERROR "jsoncpp not found: install it, or see external/README.md")
-    endif()
-endif()
+include(cmake/libraries.cmake)
 
 enable_testing()
 
@@ -96,22 +60,8 @@ add_library(crix_core STATIC
 target_compile_definitions(crix_core PUBLIC CRIX_VERSION="${PROJECT_VERSION}")
 target_include_directories(crix_core PUBLIC ${CMAKE_SOURCE_DIR}/include)
 
-# ONNX Runtime runs the render-plan model (model/plan/). Required: CRIX has no
-# rule-based fallback.
-find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h PATH_SUFFIXES onnxruntime onnxruntime/core/session)
-find_library(ONNXRUNTIME_LIBRARY onnxruntime)
-if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIBRARY)
-    message(FATAL_ERROR "ONNX Runtime not found (onnxruntime_cxx_api.h / libonnxruntime): it runs the render-plan model")
-endif()
-message(STATUS "ONNX Runtime: ${ONNXRUNTIME_LIBRARY}")
-target_include_directories(crix_core PUBLIC ${ONNXRUNTIME_INCLUDE_DIR})
-target_link_libraries(crix_core PUBLIC ${ONNXRUNTIME_LIBRARY})
 target_compile_options(crix_core PRIVATE -Wall -Wextra)
-target_link_libraries(crix_core PUBLIC
-    ${CRIX_CPPDAP_TARGET}
-    ${CRIX_JSONCPP_TARGET}
-    Threads::Threads
-)
+target_link_libraries(crix_core PUBLIC ${CRIX_LIBRARIES} Threads::Threads)
 
 # ── Main executable ───────────────────────────────────────────────────────────
 
@@ -183,7 +133,7 @@ if(BUN_EXECUTABLE)
     add_test(NAME ui-test COMMAND "${BUN_EXECUTABLE}" test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/ui")
 endif()
 
-# ── Package (scripts/package.sh) ──────────────────────────────────────────────
+# ── Install (install.sh --source, scripts/package.sh) ─────────────────────────
 
 if(APPLE)
     set_target_properties(crix PROPERTIES INSTALL_RPATH "@loader_path/../lib")
@@ -192,4 +142,4 @@ else()
 endif()
 install(TARGETS crix RUNTIME DESTINATION bin COMPONENT crix)
 install(FILES models/plan/plan.json models/plan/function.onnx DESTINATION models/plan COMPONENT crix)
-install(FILES ui/dist/index.html DESTINATION ui/dist COMPONENT crix OPTIONAL)
+install(FILES ui/dist/index.html DESTINATION ui/dist COMPONENT crix OPTIONAL)   # not there without bun
