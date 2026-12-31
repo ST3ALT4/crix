@@ -7,6 +7,7 @@ export interface Draft {
   code: string;
   input: string; // as text; "" = the code's own "input:" comment
   args?: Inputs; // typed into the boxes: these count, not `input`
+  stdin?: string; // what a program reads; absent = the code's own "stdin:" comment
   fn?: string; // chosen by the reader; else the likeliest
 }
 
@@ -21,6 +22,30 @@ export function inputInComment(code: string): string {
   return /^[ \t]*(?:\/\/|#)[ \t]*[Ii]nput:(.*)$/m.exec(code)?.[1].trim() ?? "";
 }
 
+// Lines after a "stdin:" comment, as crix reads them.
+export function stdinInComment(code: string): string {
+  // The same mark on each line: "#include" after "//" lines is code.
+  const m = /^[ \t]*(\/\/|#)[ \t]*[Ss]tdin:(.*)((?:\n[ \t]*\1.*)*)/m.exec(code);
+  if (!m) return "";
+  const rest = m[3].split("\n").slice(1).map((l) => l.replace(/^[ \t]*(?:\/\/|#) ?/, ""));
+  return [m[2].trim(), ...rest].filter((l, i) => i || l).map((l) => l + "\n").join("");
+}
+
+// Whether the code is a program of its own, which reads stdin, not a function to call: as crix decides it.
+export function isProgram(code: string, language: string): boolean {
+  if (inputInComment(code)) return false;
+  if (language === "python") {
+    const bare = code.replace(/("""|''')[\s\S]*?\1/g, "").replace(/#.*/g, "");
+    return bare.split("\n").some((l) => /^(?:for|while|if|with|try|print)\b/.test(l)
+      || (/^\w/.test(l) && !/^(?:import|from|def|class|async)\b/.test(l) && (/^\w+ *[(.]/.test(l) || /\b(?:input|stdin)\b/.test(l))));
+  }
+  const bare = code.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+  return (language === "go" ? /\bfunc\s+main\s*\(/ : language === "rust" ? /\bfn\s+main\s*\(/ : /\bmain\s*\([^)]*\)\s*\{/).test(bare);
+}
+// The example a run was given, as text.
+export const exampleOf = (a: { input?: string; stdin?: string } | null | undefined) => a?.stdin ?? a?.input ?? "";
+export const stdinOf = (draft: Draft) => draft.stdin ?? stdinInComment(draft.code);
+
 // What the input text holds for a run: nothing when the comment says the same,
 // so that changing the comment works.
 export function fieldInput(code: string, input: string): string {
@@ -31,6 +56,7 @@ export function fieldInput(code: string, input: string): string {
 export interface Form { fn: Fn; names: string[]; params: Param[]; values: string[] }
 
 export function formOf(draft: Draft): Form | null {
+  if (isProgram(draft.code, draft.language)) return null;
   const given = draft.args ?? splitInputs(cleanInput(draft.input) || inputInComment(draft.code));
   const list = functions(draft.code, draft.language, given);
   const fn = list.find((f) => plain(f.name) === plain(draft.fn ?? "")) ?? list[0];
@@ -50,7 +76,8 @@ export function onlyNamed(draft: Draft): Draft {
 
 export function draftOf(a: Answer): Draft {
   const code = newlines(a.code);
-  const draft = { language: a.language, code, input: fieldInput(code, a.input ?? "") };
+  const draft: Draft = { language: a.language, code, input: fieldInput(code, a.input ?? "") };
+  if (a.stdin !== undefined && a.stdin !== stdinInComment(code)) draft.stdin = a.stdin;
   return a.function && formOf(draft)?.fn.name !== a.function ? { ...draft, fn: a.function } : draft;
 }
 
@@ -60,6 +87,7 @@ export const sameCode = (draft: Draft, a: Answer) => draft.code === newlines(a.c
 export function sameCase(draft: Draft, a: Answer): boolean {
   const mine = runMessage(draft), theirs = runMessage(draftOf(a));
   if (!("message" in mine) || !("message" in theirs)) return false;
+  if (mine.message.stdin !== undefined || theirs.message.stdin !== undefined) return mine.message.stdin === theirs.message.stdin;
   const key = (m: { input?: string; function?: string }) =>
     `${m.function ?? ""}:${splitInputs(m.input ?? inputInComment(draft.code)).map((i) => plain(i.name) + "=" + squeezed(i.value)).sort().join()}`;
   return key(mine.message) === key(theirs.message);
@@ -69,12 +97,13 @@ export function sameCase(draft: Draft, a: Answer): boolean {
 const cleanInput = (text: string) => text.replace(/^\s*(?:Output|Explanation)\s*:[\s\S]*/im, "").replace(/^\s*input\s*:/i, "").trim();
 export const readableInput = (text: string) => /^\s*\w+\s*=/.test(cleanInput(text));
 
-type Run = { type: "run"; language: string; code: string; input?: string; function?: string };
+type Run = { type: "run"; language: string; code: string; input?: string; stdin?: string; function?: string };
 
 // The message that runs the draft, or what is missing from it.
 export function runMessage(draft: Draft): { message: Run } | { problem: string } {
   if (!draft.code.trim()) return { problem: "There is no code yet. Paste or type your answer first." };
   const message: Run = { type: "run", language: draft.language, code: draft.code };
+  if (isProgram(draft.code, draft.language)) return { message: { ...message, stdin: stdinOf(draft) } };
   const form = formOf(draft);
   if (!form) {
     const input = cleanInput(draft.input);

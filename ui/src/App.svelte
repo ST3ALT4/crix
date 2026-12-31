@@ -1,8 +1,9 @@
 <script lang="ts">
   import CodeBox from "./CodeBox.svelte";
+  import Finding from "./Finding.svelte";
   import SceneView from "./SceneView.svelte";
   import TestCase from "./TestCase.svelte";
-  import { argsOf, draftOf, EXAMPLE, formOf, onlyNamed, readableInput, runMessage, sameCase, sameCode, type Draft } from "./draft";
+  import { argsOf, draftOf, EXAMPLE, exampleOf, formOf, onlyNamed, readableInput, runMessage, sameCase, sameCode, type Draft } from "./draft";
   import { canEdit, elementName, literal, withEdit, withoutEdit } from "./edit";
   import { walks, withGraphs } from "./graph";
   import { extentOf, FLAT, inUse, kindOf, oneLine, type Extent } from "./layout";
@@ -12,7 +13,6 @@
   import { clampStep, stepDuration } from "./playback";
   import { STAGES, type Answer, type Edit, type Message, type Result, type Scene, type Value } from "./protocol";
   import { stops as stopsOf, tell as tellStory, withMembers } from "./story";
-
 
   let received = $state.raw<Result | null>(null);
   // Structures the reader wants as a table, not as a graph.
@@ -45,6 +45,10 @@
   let pastBox = $state<HTMLElement>();
   let pastOpen = $state(false);
   let enlarged = $state.raw(new Set<string>()); // structures the reader wants drawn
+  // A slow answer that is surely right, to compare with.
+  let reference = $state("");
+  let anyOrder = $state(false);
+  let example = $state.raw<Draft>(); // the draft that was checked
   let split = $state(46); // width of the code, in %
   let both = $state<HTMLElement>();
 
@@ -110,9 +114,7 @@
     if (m.type === "stage" || m.type === "error" || m.type === "result") current = m.run;
     if (m.type === "hello") {
       editor = m.editor;
-      if (!m.editor && m.answer) {
-        take(m.answer);
-      }
+      if (!m.editor && m.answer) take(m.answer);
       if (greeted) return; // the connection is back: the reader stays where they are
       greeted = true;
       status = m.editor ? "Waiting for the editor…" : m.answer ? "Starting…" : "";
@@ -133,8 +135,9 @@
       go(pos + m.by);
     } else if (m.type === "result") {
       // The same result again, after the connection was lost: keep the place and what is being typed.
-      if (received && !running && m.run === received.run && m.input === received.input && JSON.stringify(m.edits) === JSON.stringify(received.edits)) return;
+      if (received && !running && m.run === received.run && m.input === received.input && m.stdin === received.stdin && !m.check === !received.check && JSON.stringify(m.edits) === JSON.stringify(received.edits)) return;
       if (!editor) {
+        if (m.check?.found && sent === draft) mine = false; // the failing input takes the place of the example
         take(m);
         // The keys are the steps' now, unless the reader is already writing the next one.
         if (running && draft === sent) (document.activeElement as HTMLElement | null)?.blur();
@@ -143,8 +146,9 @@
       error = "";
       received = m;
       editing = null;
-      if (inputTyped !== null) inputTyped = m.input ?? "";
-      at = clampStep(Math.max(0, returnTo), m.steps.length);
+      if (inputTyped !== null) inputTyped = exampleOf(m);
+      if (m.check?.found && !stopsOf(story, everyLine).includes(m.check.step ?? 0)) everyLine = true;
+      at = clampStep(Math.max(0, m.check?.step ?? returnTo), m.steps.length);
       returnTo = -1;
       if (!m.steps.length) error = "The answer ran, but no step of it was recorded.";
       else tell();
@@ -188,19 +192,37 @@
     const next = { ...draft, code, language: (!known && guessLanguage(code)) || draft.language };
     write(replaced ? onlyNamed({ ...next, fn: undefined }) : next);
   }
-  async function runDraft() {
+  // Starts what `message` asks for; the step `back` is shown once it is there. Returns why it was refused, "" if it was not.
+  async function begin(message: object, note = "Starting…", back = -1): Promise<string> {
+    returnTo = back;
+    playing = false;
+    editing = null;
+    running = true;
+    status = note;
+    const refused = await post(message) ?? "";
+    if (refused) {
+      running = false;
+      returnTo = -1;
+    }
+    return refused;
+  }
+  async function runDraft(check = false) {
     const run = runMessage(draft);
     problem = "problem" in run ? run.problem : "";
     if (!("message" in run)) return;
+    const compare = reference.trim() ? { reference: { language: guessLanguage(reference) || draft.language, code: reference }, any_order: anyOrder } : {};
+    const message = check ? { ...run.message, ...compare, type: "check" } : run.message;
     sent = draft;
-    returnTo = -1;
-    playing = false;
-    editing = null;
+    if (check) example = draft;
     error = "";
-    running = true;
-    status = "Starting…";
-    problem = await post(run.message) ?? "";
-    if (problem) running = false;
+    problem = await begin(message);
+  }
+
+  // Why does it fail? With an editor, of the code CRIX has.
+  async function checkRun(again: { strict?: true; any_order?: true } = {}) {
+    if (locked) return;
+    const refused = await begin({ type: "check", run: received?.run, strict: false, ...again });
+    if (refused) error = refused;
   }
 
   // ── Changing values ──
@@ -217,16 +239,8 @@
   };
   async function rerun(input: string, edits: { step: number; name: string; value: string }[], step: number) {
     if (locked) return;
-    returnTo = step;
-    editing = null;
-    running = true;
-    status = "Running again…";
-    const problem = await post({ type: "rerun", run: received?.run, input, edits });
-    if (problem) {
-      running = false;
-      error = problem;
-      returnTo = -1;
-    }
+    const refused = await begin({ type: "rerun", run: received?.run, [result?.stdin === undefined ? "input" : "stdin"]: input, edits }, "Running again…", step);
+    if (refused) error = refused;
   }
   function saveEdit(e: SubmitEvent) {
     e.preventDefault();
@@ -234,17 +248,22 @@
     const v = literal(editing.typed, editing.old, result.language, step?.vars.find((v) => v.name === editing!.name.replace(/\[.*/, ""))?.type);
     if ("error" in v) editing.error = v.error;
     else if (v.value === editing.old) editing = null;
-    else rerun(result.input ?? "", withEdit(result.edits ?? [], (result.first ?? 0) + at, editing.name, v.value), at);
+    else rerun(exampleOf(result), withEdit(result.edits ?? [], (result.first ?? 0) + at, editing.name, v.value), at);
   }
   function undo(e: Edit) {
-    if (result) rerun(result.input ?? "", withoutEdit(result.edits ?? [], e), Math.max(0, e.step - (result.first ?? 0)));
+    if (result) rerun(exampleOf(result), withoutEdit(result.edits ?? [], e), Math.max(0, e.step - (result.first ?? 0)));
   }
   function saveInput(e: SubmitEvent) {
     e.preventDefault();
-    if (inputTyped && !readableInput(inputTyped)) error = `Write the input like this: ${EXAMPLE}`;
-    else if (inputTyped?.trim()) rerun(inputTyped.trim(), [], 0); // other input, other steps: the changes do not carry over
+    if (inputTyped === null) return;
+    if (result?.stdin !== undefined) rerun(inputTyped, [], 0);
+    else if (inputTyped && !readableInput(inputTyped)) error = `Write the input like this: ${EXAMPLE}`;
+    else if (inputTyped.trim()) rerun(inputTyped.trim(), [], 0); // other input, other steps: the changes do not carry over
   }
-  const focus = (el: HTMLInputElement) => { el.focus(); el.select(); };
+  function toggleInput() {
+    inputTyped = inputTyped === null ? exampleOf(result) : null;
+  }
+  const focus = (el: HTMLInputElement | HTMLTextAreaElement) => { el.focus(); el.select(); };
 
   // Positions count the stops, not the steps.
   function go(to: number) {
@@ -311,7 +330,7 @@
     if ((e.target as HTMLElement).isContentEditable) return;
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === "SELECT") return;
     if (e.key === " " && (e.target as HTMLElement).closest("button, [role=button], summary")) return; // it presses that
-    if ((e.target as HTMLElement).matches("input:not([type=range])")) {
+    if ((e.target as HTMLElement).matches("input:not([type=range]), textarea")) {
       if (e.key === "Escape") { editing = null; inputTyped = null; }
       return;
     }
@@ -321,7 +340,7 @@
       j: () => go(pos - 1), ArrowLeft: () => go(pos - 1),
       r: () => go(0), Home: () => go(0), End: () => go(stops.length - 1),
       e: () => setEveryLine(!everyLine),
-      i: () => { if (editor) inputTyped = inputTyped === null ? result?.input ?? "" : null; },
+      i: () => { if (editor) toggleInput(); },
     };
     const run = keys[e.key];
     if (!run || !steps.length) return;
@@ -366,17 +385,20 @@
     </span>
     {#if running}<button onclick={() => post({ type: "cancel" })}>Stop</button>{/if}
     {#if !editor}
-      <button class="play" onclick={runDraft} title="Ctrl+Enter">Run <small>Ctrl ↵</small></button>
+      <button onclick={() => runDraft(true)} title="Look for a small input on which it fails">Why does it fail?</button>
+      <button class="play" onclick={() => runDraft()} title="Ctrl+Enter">Run <small>Ctrl ↵</small></button>
     {:else if result}
-      <button aria-pressed={inputTyped !== null} onclick={() => (inputTyped = inputTyped === null ? result?.input ?? "" : null)} title="Try another example input (I)">Input</button>
+      <button disabled={locked} onclick={() => checkRun()} title="Look for a small input on which it fails">Why does it fail?</button>
+      <button aria-pressed={inputTyped !== null} onclick={toggleInput} title="Try another example input (I)">Input</button>
     {/if}
   </header>
 
   {#if inputTyped !== null}
     <form class="input" onsubmit={saveInput}>
       <label for="example">Example input</label>
-      <input id="example" bind:value={inputTyped} use:focus autocomplete="off" spellcheck="false" />
-      <button class="play" disabled={locked || !inputTyped.trim()}>Run</button>
+      {#if result?.stdin !== undefined}<textarea id="example" bind:value={inputTyped} use:focus rows="4" autocomplete="off" spellcheck="false"></textarea>
+      {:else}<input id="example" bind:value={inputTyped} use:focus autocomplete="off" spellcheck="false" />{/if}
+      <button class="play" disabled={locked || (!inputTyped.trim() && result?.stdin === undefined)}>Run</button>
     </form>
   {/if}
 
@@ -384,12 +406,18 @@
     {#if !editor}
       <section class="left" aria-label="Your answer">
         <div class="write">
-          <CodeBox bind:this={writer} code={draft.code} language={draft.language} line={otherCode || running || error ? 0 : now?.line} onchange={writeCode} onrun={runDraft} />
+          <CodeBox bind:this={writer} code={draft.code} language={draft.language} line={otherCode || running || error ? 0 : now?.line} onchange={writeCode} onrun={() => runDraft()} />
         </div>
         <p id="code-keys" class="hidden">Ctrl+Enter runs it. To leave the code with the keyboard, press Escape, then Tab.</p>
         <form class="case" onsubmit={(e) => { e.preventDefault(); runDraft(); }}>
           {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
           <TestCase {draft} onchange={write} />
+          <details class="reference">
+            <summary>Compare with a slow answer that is right</summary>
+            <p>“Why does it fail?” then finds wrong outputs too, not only crashes and endless loops.</p>
+            <textarea aria-label="An answer that is surely right" bind:value={reference} rows="5" placeholder="A brute force, in any of the languages" spellcheck="false"></textarea>
+            <label><input type="checkbox" bind:checked={anyOrder} /> The output may come in any order</label>
+          </details>
           <button class="hidden" tabindex="-1" aria-hidden="true">Run</button>
         </form>
       </section>
@@ -400,6 +428,10 @@
 
     <section class="right" aria-label="The run, step by step">
       {#if error}<pre class="error" role="alert">{error}</pre>{/if}
+      {#if result?.check && !running && !error && !otherCode && !otherCase}
+        <Finding {result} check={result.check} {locked} onshow={() => { playing = false; at = clampStep(result.check?.step ?? 0, steps.length); if (!stops.includes(at)) everyLine = true; tell(); }}
+                 onagain={checkRun} onback={example && (() => { draft = example!; mine = true; runDraft(); })} />
+      {/if}
       {#if step}
         {#if (otherCode || otherCase) && !running}<p class="outdated">{otherCode ? "Code" : "Test case"} changed, press Run.</p>
         {:else if editor && outdated && !running}<p class="outdated">This is the run before your last change to the code. It cannot be edited.</p>{/if}
@@ -517,6 +549,11 @@
   .left, .right { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .write { flex: 1; min-height: 120px; padding-left: 8px; }
   .case { flex: none; max-height: 46%; overflow: auto; padding: 0 32px 16px; border-top: 1px solid var(--line); }
+  .reference { padding-top: 12px; color: var(--dim); }
+  .reference textarea { box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid var(--line); background: none; color: var(--text); font: 14px/1.5 var(--mono); resize: vertical; }
+  .reference p { margin: 8px 0; }
+  .reference label { display: block; padding: 8px 0; }
+  .input textarea { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: 15px/1.5 var(--mono); resize: vertical; }
   .problem { margin: 12px 0 0; color: var(--error); }
   .divider { position: relative; background: var(--line); cursor: col-resize; touch-action: none; }
   .divider::before { content: ""; position: absolute; inset: 0 -5px; z-index: 2; }

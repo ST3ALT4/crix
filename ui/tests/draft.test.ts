@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { draftOf, fieldInput, formOf, inputInComment, onlyNamed, runMessage, sameCase, sameCode, type Draft } from "../src/draft";
+import { draftOf, fieldInput, formOf, inputInComment, isProgram, onlyNamed, runMessage, sameCase, sameCode, stdinInComment, type Draft } from "../src/draft";
+import comments from "../../tests/fixtures/example_comments.json";
 
 const py = "# input: n = 3\ndef f(n):\n    return n";
 const draft = (d: Partial<Draft>): Draft => ({ language: "python", code: "def f(n):\n    return n", input: "n = 3", ...d });
@@ -54,4 +55,26 @@ test("whether a run was of this test case", () => {
   expect(sameCase(draft({}), run)).toBe(true);
   expect(sameCase(draft({ args: [{ name: "n", value: "4" }] }), run)).toBe(false);
   expect(sameCase(draft({ args: [{ name: "n", value: "" }] }), run)).toBe(false);
+});
+
+const cpp = "#include <iostream>\nint main() {\n  int n; std::cin >> n;\n}\n";
+
+test("a program and what it reads", () => {
+  expect(isProgram(cpp, "cpp")).toBe(true);
+  expect(isProgram("// int main() {}\nint f(int n) { return n; }", "cpp")).toBe(false);
+  expect(isProgram("import sys\nn = int(input())\nprint(n)", "python")).toBe(true);
+  expect(isProgram("class Solution:\n    def f(self, n):\n        print(n)", "python")).toBe(false);
+  expect(isProgram(py + "\nprint(f(3))", "python")).toBe(false); // it says what to call it with
+  expect(isProgram("package main\nfunc main() {\n}", "go")).toBe(true);
+  expect(isProgram("fn main() {\n}", "rust")).toBe(true);
+  // As crix and VS Code read them.
+  for (const c of comments) expect([c.name, isProgram(c.code, c.language), stdinInComment(c.code.replace(/\r/g, ""))]).toEqual([c.name, c.is_program, c.stdin]);
+
+  const program: Draft = { language: "cpp", code: cpp, input: "" };
+  expect(formOf(program)).toBeNull();
+  expect(runMessage(program)).toEqual({ message: { type: "run", language: "cpp", code: cpp, stdin: "" } });
+  expect(runMessage({ ...program, stdin: "4\n" })).toHaveProperty("message.stdin", "4\n");
+  expect(draftOf({ language: "cpp", code: cpp, stdin: "4\n" })).toEqual({ ...program, stdin: "4\n" });
+  expect(sameCase({ ...program, stdin: "4\n" }, { language: "cpp", code: cpp, stdin: "4\n" })).toBe(true);
+  expect(sameCase({ ...program, stdin: "5\n" }, { language: "cpp", code: cpp, stdin: "4\n" })).toBe(false);
 });

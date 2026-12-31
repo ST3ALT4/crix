@@ -1,10 +1,11 @@
 <script lang="ts">
   // The example input, with a box for each argument of the function.
   import { pasted } from "./args";
-  import { argsOf, EXAMPLE, formOf, type Draft } from "./draft";
+  import { argsOf, EXAMPLE, formOf, isProgram, stdinOf, type Draft } from "./draft";
 
   let { draft, onchange }: { draft: Draft; onchange: (change: Partial<Draft>) => void } = $props();
   const form = $derived(formOf(draft));
+  const program = $derived(isProgram(draft.code, draft.language));
 
   function set(values: string[]) {
     if (form) onchange({ args: argsOf(form, values) });
@@ -17,8 +18,11 @@
   }
 </script>
 
-<h2>Test case {#if form && form.params.length > 1}<span>paste a whole one into any box</span>{/if}</h2>
-{#if form}
+<h2>{program ? "What the program reads" : "Test case"} {#if program}<span>paste the example input</span>{:else if form && form.params.length > 1}<span>paste a whole one into any box</span>{/if}</h2>
+{#if program}
+  <textarea aria-label="What the program reads" value={stdinOf(draft)} rows={Math.min(8, Math.max(3, stdinOf(draft).split("\n").length))}
+            oninput={(e) => onchange({ stdin: e.currentTarget.value })} autocomplete="off" spellcheck="false"></textarea>
+{:else if form}
   <div class="args">
     {#each form.params as p, i (p.name)}
       <label>
@@ -44,5 +48,7 @@
   label span { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   b { margin-right: 4px; font-size: 15px; font-weight: 500; color: var(--text); }
   input { width: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: 16px/1.5 var(--mono); }
+  textarea { display: block; width: 100%; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line); outline: 0; resize: vertical; background: none; color: var(--text); font: 15px/1.5 var(--mono); }
+  textarea:focus { box-shadow: inset 0 -2px var(--text); }
   p { margin: 0; padding: 10px 0; color: var(--dim); }
 </style>

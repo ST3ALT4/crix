@@ -16,6 +16,8 @@ export function guessLanguage(source: string): string | undefined {
   if (/^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+\w+|^\s*impl\b.*\{|\blet\s+mut\b/m.test(code)) return "rust";
   if (/^\s*func\s*(?:\([^)]*\)\s*)?\w+\s*\(|^\s*package\s+\w+\s*$|^\s*type\s+\w+\s+struct\b/m.test(code)) return "go";
   if (/^\s*(?:async\s+)?def\s+\w+\s*\(|^\s*class\s+\w+\s*(?:\([^)]*\))?\s*:\s*$|^\s*from\s+[\w.]+\s+import\b/m.test(code)) return "python";
+  // A script without functions: "n = int(input())", "for i in range(n):".
+  if (/^\s*(?:for\b.*\bin\b|while\b|if\b).*:\s*$|^\s*print\s*\(|\binput\s*\(\s*\)/m.test(code) && !/[;{]\s*$|\b(?:let|var|const|func)\b/m.test(code)) return "python";
   // Java, C# and JavaScript have braces too.
   if (/\b(?:public|private|protected)\s+[\w<]|\bfunction\b|=>|\b(?:const|let|var)\s+\w+\s*=(?!=)/.test(code)) return undefined;
   if (count(code, [

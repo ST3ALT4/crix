@@ -64,6 +64,23 @@ export interface Edit {
   after?: string;
 }
 
+// What a search for a failing input found; the result it comes with is of that input.
+export interface Check {
+  found: boolean;
+  tried: number; // inputs
+  compared: boolean; // with a reference or an expected output
+  note?: string;
+  how?: "wrong" | "crash" | "endless";
+  example?: boolean; // the example itself fails
+  step?: number; // where to look first: a place in `steps`
+  expected?: string;
+  got?: string;
+  reason?: string;
+  line?: number;
+  passes?: string; // a similar input that works
+  doubt?: string; // why the problem may rule the input out
+}
+
 export interface Result {
   type: "result";
   function: string;
@@ -71,6 +88,8 @@ export interface Result {
   code: string;
   answer?: string;
   input?: string;
+  stdin?: string; // of a program, instead of `input`
+  check?: Check;
   first?: number;
   edits?: Edit[];
   ended?: { how: "crashed" | "stalled" | "step limit"; line: number; reason?: string }; // absent when it finished
@@ -83,6 +102,7 @@ export interface Answer {
   language: string;
   code: string;
   input?: string;
+  stdin?: string;
   function?: string;
 }
 
@@ -95,6 +115,7 @@ export type Message =
   | Result;
 
 export const STAGES: Record<string, string> = {
+  check: "Trying many inputs…",
   harness: "Setting up the example input…",
   lsp: "Reading the code…",
   compile: "Compiling…",

@@ -627,6 +627,11 @@ export function tell(result: Result): Moment[] {
       }
     }
     if (top && /\breturn\b/.test(at(step.line))) top.returnLine = step.line;
+    // What a program prints is its answer.
+    if (result.stdin !== undefined && step.stdout?.trim()) {
+      const lines = step.stdout.trim().split("\n");
+      m = { ...m, text: `${m.text} Print ${short(lines[0], 60)}${lines.length > 1 ? ` and ${lines.length - 1} more line${lines.length > 2 ? "s" : ""}` : ""}.`.trim(), key: true };
+    }
     out.push({
       ...m,
       text: m.text.replace(/\s+/g, " "),
