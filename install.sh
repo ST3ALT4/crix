@@ -62,6 +62,7 @@ fetch_release() {
   esac
   from=${CRIX_RELEASE:-https://github.com/$repo/releases/latest/download}
   case $from in file://*) curl= ;; *) curl=curl ;; esac
+  [ -n "${CRIX_RELEASE:-}" ] || [ "$os-$arch" = linux-x64 ] || fail "the releases are for Linux x64 only so far. Build it: https://github.com/$repo#from-source"
   for tool in $curl tar ${sum%% *}; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
 
   name=crix-$os-$arch.tar.gz

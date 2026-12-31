@@ -1,5 +1,6 @@
 name: Release
-# A tag like v0.2.0 builds CRIX for Linux and macOS and the VS Code extension with it, and publishes them.
+# A tag like v0.2.0 builds CRIX for Linux x64 and the VS Code extension with it, for Linux and for
+# Windows, where it runs in WSL, and publishes them. macOS waits for its tests to pass (test.yml).
 on:
   push:
     tags: ["v*"]
@@ -22,13 +23,7 @@ jobs:
 
   linux:
     needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-22.04, arch: x64 }
-          - { runner: ubuntu-22.04-arm, arch: arm64 }
-    runs-on: ${{ matrix.runner }}   # the oldest: what is built here runs on newer ones too
+    runs-on: ubuntu-22.04   # the oldest: what is built here runs on newer ones too
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -43,45 +38,11 @@ jobs:
           scripts/package.sh build package
       - uses: actions/upload-artifact@v4
         with:
-          name: crix-linux-${{ matrix.arch }}
-          path: package/*
-
-  macos:
-    needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-15, arch: arm64 }
-          - { runner: macos-15-intel, arch: x64 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "14.0"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - name: Tools
-        run: |
-          brew install pkgconf
-      - name: Build
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCRIX_SYSTEM_LIBS=OFF
-          cmake --build build -j3 --target crix crix-ui
-          scripts/package.sh build package
-      - name: The packed one runs an answer
-        run: |
-          mkdir try && tar xzf package/*.tar.gz -C try
-          sudo DevToolsSecurity -enable
-          python3 -c 'import json; print(json.dumps({"type": "run", "language": "c", "code": open("examples/binary_search.c").read()}))' | try/crix/bin/crix --stdio | tee out.txt | cut -c1-300
-          grep -q '"answer"' out.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: crix-macos-${{ matrix.arch }}
+          name: crix-linux-x64
           path: package/*
 
   extension:
-    needs: [linux, macos]
+    needs: linux
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -89,12 +50,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: package
-          pattern: crix-*
-          merge-multiple: true
-      - name: With the program for each system, and without for others
-        run: |
-          for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64 win32-arm64; do scripts/package_extension.sh $target package; done
-          (cd editors/vscode && bun run package) && cp editors/vscode/crix.vsix package
+          name: crix-linux-x64
+      - run: for target in linux-x64 win32-x64; do scripts/package_extension.sh $target package; done
       - uses: actions/upload-artifact@v4
         with:
           name: extension
@@ -102,13 +59,10 @@ jobs:
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, macos, extension]
+    needs: [linux, extension]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    env:   # tokens of the two shops; without one, that shop is skipped
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
-      OVSX_PAT: ${{ secrets.OVSX_PAT }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -117,11 +71,3 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
-      # After the release: the extension installs the program from there.
-      - uses: oven-sh/setup-bun@v2
-      - name: VS Code Marketplace
-        if: ${{ env.VSCE_PAT != '' }}
-        run: bun x @vscode/vsce publish --packagePath files/*.vsix
-      - name: Open VSX, for VSCodium and Cursor
-        if: ${{ env.OVSX_PAT != '' }}
-        run: bun x ovsx publish --packagePath files/*.vsix
