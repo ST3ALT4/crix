@@ -16,6 +16,7 @@ struct CompiledTarget {
   std::string binary_path;   // for Python, the source itself
   std::string source_path;
   bool success = false;
+  bool sanitized = false;    // built with the checks of Build::CHECKED
   std::string error_message;
   std::unique_ptr<crix::TempDir> build;   // where the compiler works, if there is one
 };
@@ -23,6 +24,9 @@ struct CompiledTarget {
 enum class Build {
   PLAIN,
   UNBUFFERED,   // C and C++: everything printed goes out at once
+  // To run, not to debug: C and C++ stop at bad memory accesses and report undefined
+  // arithmetic. Without these checks if clang's library for them is not installed.
+  CHECKED,
 };
 
 CompiledTarget prepare_target(const std::string &input_path, Build how = Build::PLAIN);

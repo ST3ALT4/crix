@@ -56,6 +56,7 @@ enable_testing()
 # ── Core library (shared by crix and crix-test) ───────────────────────────────
 
 add_library(crix_core STATIC
+    src/check/checker.cpp
     src/check/patterns.cpp
     src/check/function_inputs.cpp
     src/check/stdin_inputs.cpp

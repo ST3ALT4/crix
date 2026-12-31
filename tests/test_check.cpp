@@ -1,5 +1,6 @@
 // Programs that read stdin, and the search for an input on which an answer fails.
 #include "check.h"
+#include "check/checker.h"
 #include "check/input_maker.h"
 #include "common/doctor.h"
 #include "crix_process.h"
@@ -16,6 +17,32 @@
 using namespace crix::check;
 
 namespace {
+
+int test_outputs() {
+  CHECK(same_output("1 2\n3\n", "1 2 3", false) && !same_output("1 2", "1 3", false) && !same_output("1", "1 1", false));
+  CHECK(same_output("0.3333333", "0.33333334", false) && !same_output("0.33", "0.34", false) && !same_output("10", "11", false));
+  CHECK(same_output("[2, 1]", "[1,2]", true) && !same_output("[2,1]", "[1,2]", false) && same_output("[[2,1],[3]]", "[[3],[1,2]]", true));
+  CHECK(same_output("null", "[]", false) && !same_output("true", "1", false) && same_output("2.0", "2", false));
+  CHECK(same_output("b a", "a b", true) && !same_output("\"ab\"", "\"ba\"", false));
+  // More digits than a double has.
+  CHECK(!same_output("1000000000000000001", "1000000000000000002", false));
+  return 0;
+}
+
+int test_reasons() {
+  int line = 0;
+  CHECK(crash_reason("Traceback (most recent call last):\n  File \"/t/a.py\", line 9, in <module>\n  File \"/t/a.py\", line 3, in f\n    return a[5]\n"
+                     "  File \"/usr/lib/x.py\", line 77, in g\nIndexError: list index out of range\n", "/t/a.py", line) == "IndexError: list index out of range" && line == 3);
+  CHECK(crash_reason("/t/a.cpp:7:12: runtime error: index 5 out of bounds for type 'int[5]'\n", "/t/a.cpp", line) == "index 5 out of bounds for type 'int[5]'" && line == 7);
+  CHECK(crash_reason("==1==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1\n    #0 0x2 in __asan (/t/a+0x9)\n    #1 0x3 in f(int) /t/a.cpp:12:5\n    #2 0x4 in main /t/a.cpp:20:3\n",
+                     "/t/a.cpp", line) == "it read or wrote past the end of a list" && line == 12);
+  CHECK(crash_reason("\nthread 'main' panicked at /t/a.rs:8:41:\ncalled `Option::unwrap()` on a `None` value\nnote: run with\n", "/t/a.rs", line) ==
+            "called `Option::unwrap()` on a `None` value" && line == 8);
+  CHECK(crash_reason("panic: runtime error: index out of range [5] with length 5\n\ngoroutine 1 [running]:\nmain.f(...)\n\t/t/a.go:4\n", "/t/a.go", line) ==
+            "index out of range [5] with length 5" && line == 4);
+  CHECK(crash_reason("", "/t/a.go", line).empty() && line == 0);
+  return 0;
+}
 
 std::vector<long long> numbers(const std::string &s) {
   std::istringstream in(s);
@@ -163,6 +190,23 @@ int test_doctor() {
   return 0;
 }
 
+// The results of every type come out as LeetCode writes them, in each language.
+struct Shown { const char *language, *code, *input, *expected; };
+const Shown SHOWN[] = {
+    {"cpp", "ListNode* f(ListNode* head) { return head->next; }", "head = [1,2,3]", "[2,3]"},
+    {"cpp", "vector<vector<string>> f(vector<vector<char>>& g) { return {{\"a\\\"b\"}, {string(1, g[0][0])}}; }", "g = [[\"x\"]]", "[[\"a\\\"b\"],[\"x\"]]"},
+    {"cpp", "void f(vector<int>& nums) { reverse(nums.begin(), nums.end()); }", "nums = [1,2]", "[2,1]"},
+    {"cpp", "double f(TreeNode* root) { return root->val / 4.0; }", "root = [1]", "0.25"},
+    {"c", "struct TreeNode* f(struct TreeNode* root) { return root; }", "root = [1,null,2,3]", "[1,null,2,3]"},
+    {"c", "int* f(int* nums, int numsSize, int* returnSize) { *returnSize = numsSize; return nums; }", "nums = [4,5]", "[4,5]"},
+    {"c", "bool f(char* s) { return s[0] == 'a'; }", "s = \"abc\"", "true"},
+    {"python", "def f(root: Optional[TreeNode]):\n    return root.right", "root = [1,2,3,null,null,4]", "[3,4]"},
+    {"go", "func f(g [][]byte) [][]byte {\n\treturn g\n}", "g = [[\"a\",\"b\"]]", "[[\"a\",\"b\"]]"},
+    {"go", "func f(head *ListNode) *ListNode {\n\treturn head.Next\n}", "head = [1]", "[]"},
+    {"rust", "impl Solution { pub fn f(root: Option<Rc<RefCell<TreeNode>>>) -> Option<Rc<RefCell<TreeNode>>> { root } }", "root = [1,null,2]", "[1,null,2]"},
+    {"rust", "impl Solution { pub fn f(nums: &mut Vec<i32>) { nums.push(9); } }", "nums = [1]", "[1,9]"},
+};
+
 bool can_run(const std::string &language) {
   if (language == "python") return crix::program_exists("python3");
   if (language == "go") return crix::program_exists("go") && crix::program_exists("dlv");
@@ -182,6 +226,20 @@ Json::Value run(const Json::Value &m) {
   Crix crix({"--stdio"});
   crix.send(m);
   return crix.next({"result", "error"}, 120);
+}
+
+// The example is right if its output is the expected one, and else `got` is what came out.
+int check_shown(const Shown &s) {
+  if (!can_run(s.language)) return 0;
+  Task t;
+  harness_language_from_name(s.language, t.answer.language);
+  t.answer.function_body = s.code;
+  t.answer.inputs = parse_example_inputs(s.input);
+  t.expected = "\"something else\"";
+  const Finding f = find_failure(t);
+  if (f.found && f.example && f.how == Finding::WRONG && f.got == s.expected) return 0;
+  std::cerr << s.language << ": " << s.code << "\n  gives " << f.got << f.reason << f.error << ", not " << s.expected << "\n";
+  return 1;
 }
 
 // stdin, output and global variables, in every language.
@@ -213,9 +271,10 @@ int check_program(const Program &p) {
 }  // namespace
 
 int run_check_tests() {
-  if (test_inputs_like_stdin() || test_inputs_like_arguments() || test_comments() || test_doctor()) return 1;
+  if (test_outputs() || test_reasons() || test_inputs_like_stdin() || test_inputs_like_arguments() || test_comments() || test_doctor()) return 1;
   std::vector<std::function<int()>> all;
   for (const Program &p : PROGRAMS) all.push_back([&p] { return check_program(p); });
+  for (const Shown &s : SHOWN) all.push_back([&s] { return check_shown(s); });
   std::atomic<size_t> next{0};
   std::atomic<int> failed{0};
   std::vector<std::thread> workers;

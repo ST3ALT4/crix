@@ -85,6 +85,8 @@ CompiledTarget prepare_target(const std::string &input_path, Build how) {
   const std::string out_bin = build->path() + "/answer";
   std::string cmd, flags = "-g -O0 -fno-omit-frame-pointer";
   const bool c_like = lang != crix::SourceLanguage::RUST && lang != crix::SourceLanguage::GO;
+  target.sanitized = c_like && how == Build::CHECKED;
+  if (target.sanitized) flags = "-g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -D_GLIBCXX_ASSERTIONS";
   if (c_like && how == Build::UNBUFFERED) {
     const std::string header = "crix_unbuffered.h";
     build->write(header, lang == crix::SourceLanguage::CPP ? UNBUFFERED_CPP : UNBUFFERED_C);
@@ -119,7 +121,9 @@ CompiledTarget prepare_target(const std::string &input_path, Build how) {
   }
   const int code = compiler.wait();
 
+  if (code != 0 && target.sanitized && output.find("libclang_rt") != std::string::npos) return prepare_target(input_path);
   if (code != 0) {
+    target.sanitized = false;
     target.success = false;
     target.error_message = "Compilation failed:\n" + output;
     return target;
