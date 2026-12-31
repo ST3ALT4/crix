@@ -555,8 +555,11 @@ std::string python_type(const std::string& name, const std::string& code) {
 // Emitters
 // ─────────────────────────────────────────────────────────────────────────────
 
-std::string emit_cpp(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
-                     const std::vector<Bound>& args, std::string& error) {
+// A harness: what comes before main, and the lines in it that call the answer.
+struct Program { std::string shared, body; };
+
+Program emit_cpp(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
+                     const std::vector<Bound>& args, bool show, std::string& error) {
   std::ostringstream out;
   out << "// CRIX Arena Harness — auto-generated (C++)\n#include <bits/stdc++.h>\nusing namespace std;\n\n";
   if (!defines_type(blank, "ListNode", L::CPP)) out << CPP_LIST;
@@ -568,24 +571,25 @@ std::string emit_cpp(const HarnessSpec& spec, const std::string& blank, const Fu
   const std::string answer = in_class ? with_own_main(spec.function_body, blank, L::CPP) + "\n\n"
                                       : "class Solution {\npublic:\n" + indent(spec.function_body, "    ") + "};\n\n";
   out << with_builders(builders, answer, defines_type(blank, "ListNode", L::CPP) || defines_type(blank, "TreeNode", L::CPP));
-  out << "int main() {\n";
+  std::ostringstream body;
+  const bool returns = strip_type(f.ret) != "void";
   for (const auto& a : args) {
     const VType t = canonical(a.param.type, L::CPP);
-    if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return ""; }
+    if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return {}; }
     std::string decl = strip_type(a.param.type);
-    out << "    " << decl << " " << a.param.name << " = " << value_of(a, t, L::CPP) << ";\n";
-    if (a.cycle >= 0) out << "    " << cycle_call(a) << ";\n";
+    body << "    " << decl << " " << a.param.name << " = " << value_of(a, t, L::CPP) << ";\n";
+    if (a.cycle >= 0) body << "    " << cycle_call(a) << ";\n";
   }
-  out << "    Solution sol;\n    ";
-  if (strip_type(f.ret) != "void") out << "auto _result = ";
-  out << "sol." << f.name << "(" << joined(names_of(args)) << ");\n";
-  if (strip_type(f.ret) != "void") out << "    (void)_result;\n";
-  out << "    return 0;\n}\n";
-  return out.str();
+  body << "    Solution sol;\n    ";
+  if (returns) body << "auto _result = ";
+  body << "sol." << f.name << "(" << joined(names_of(args)) << ");\n";
+  if (returns) body << "    (void)_result;\n";
+  if (show && (returns || !args.empty())) body << "    crix_h_show(" << (returns ? "_result" : args[0].param.name) << ");\n";
+  return {out.str(), body.str()};
 }
 
-std::string emit_python(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
-                        const std::vector<Bound>& args, std::string& error) {
+Program emit_python(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
+                        const std::vector<Bound>& args, bool show, std::string& error) {
   std::ostringstream out;
   out << "# CRIX Arena Harness — auto-generated (Python)\n" << PY_PRELUDE << "\n";
   if (!defines_type(blank, "ListNode", L::PYTHON)) out << PY_LIST;
@@ -594,26 +598,26 @@ std::string emit_python(const HarnessSpec& spec, const std::string& blank, const
   const bool in_class = blank.find("class Solution") != std::string::npos;
   if (in_class || !f.method) out << spec.function_body << "\n\n";
   else out << "class Solution:\n" << indent(spec.function_body, "    ") << "\n";
-  // The driver runs in a function: at module level its locals would be every star-imported name.
-  out << "def main():\n";
+  std::ostringstream body;
   for (const auto& a : args) {
     const std::string type = a.param.type.empty() ? python_type(a.param.name, spec.function_body) : a.param.type;
-    if (contains_word(type, "Node")) { error = "'" + a.param.name + "' is a Node: problems with their own Node class are not supported yet"; return ""; }
+    if (contains_word(type, "Node")) { error = "'" + a.param.name + "' is a Node: problems with their own Node class are not supported yet"; return {}; }
     VType t = canonical(type, L::PYTHON);
     if (t.base == Base::UNKNOWN) t = a.input && !a.input->type.empty() ? canonical_spec(a.input->type) : infer_type(a.value);
     if (t.base == Base::UNKNOWN) t = infer_type(a.value);
-    if (t.base == Base::UNKNOWN) { error = "unsupported parameter type for '" + a.param.name + "'"; return ""; }
-    out << "    " << a.param.name << " = " << value_of(a, t, L::PYTHON) << "\n";
-    if (a.cycle >= 0) out << "    " << cycle_call(a) << "\n";
+    if (t.base == Base::UNKNOWN) { error = "unsupported parameter type for '" + a.param.name + "'"; return {}; }
+    body << "    " << a.param.name << " = " << value_of(a, t, L::PYTHON) << "\n";
+    if (a.cycle >= 0) body << "    " << cycle_call(a) << "\n";
   }
-  out << "    _result = " << (f.method || f.solution ? "Solution()." : "") << f.name << "(" << joined(names_of(args)) << ")\n";
-  out << "    print(\"__CRIX_OUTPUT__:\" + json.dumps(_result, default=str))\n\n";
-  out << "if __name__ == \"__main__\":\n    main()\n";
-  return out.str();
+  body << "    _result = " << (f.method || f.solution ? "Solution()." : "") << f.name << "(" << joined(names_of(args)) << ")\n";
+  // LeetCode shows the changed argument of a function that returns nothing.
+  if (show) body << "    crix_h_show(_result" << (args.empty() ? "" : " if _result is not None else " + args[0].param.name) << ")\n";
+  else body << "    print(\"__CRIX_OUTPUT__:\" + json.dumps(_result, default=str))\n";
+  return {out.str(), body.str()};
 }
 
-std::string emit_rust(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
-                      const std::vector<Bound>& args, std::string& error) {
+Program emit_rust(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
+                      const std::vector<Bound>& args, bool show, std::string& error) {
   std::ostringstream out;
   out << "#![allow(dead_code, unused_imports, unused_variables, unused_mut, non_snake_case)]\n"
       << "// CRIX Arena Harness — auto-generated (Rust)\n"
@@ -623,7 +627,8 @@ std::string emit_rust(const HarnessSpec& spec, const std::string& blank, const F
   out << RS_BUILDERS << extra_builders(args, L::RUST) << "\n";
   const bool impl = blank.find("impl Solution") != std::string::npos;
   if (impl && !defines_type(blank, "Solution", L::RUST)) out << "struct Solution;\n\n";
-  out << spec.function_body << "\n\nfn main() {\n";
+  out << spec.function_body << "\n\n";
+  std::ostringstream body;
   std::vector<std::string> pass;
   for (const auto& a : args) {
     std::string decl = trim(a.param.type);
@@ -633,38 +638,82 @@ std::string emit_rust(const HarnessSpec& spec, const std::string& blank, const F
     if (decl == "str") decl = "String";
     if (decl.size() > 2 && decl.front() == '[' && decl.back() == ']') decl = "Vec<" + decl.substr(1, decl.size() - 2) + ">";
     const VType t = canonical(decl, L::RUST);
-    if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return ""; }
-    out << "    let mut " << a.param.name << ": " << decl << " = " << value_of(a, t, L::RUST) << ";\n";
+    if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return {}; }
+    body << "    let mut " << a.param.name << ": " << decl << " = " << value_of(a, t, L::RUST) << ";\n";
     pass.push_back(ref + a.param.name);
   }
-  out << "    let _result = " << (impl ? "Solution::" : "") << f.name << "(" << joined(pass) << ");\n    std::hint::black_box(&_result);\n}\n";
-  return out.str();
+  body << "    let _result = " << (impl ? "Solution::" : "") << f.name << "(" << joined(pass) << ");\n    std::hint::black_box(&_result);\n";
+  if (show) body << "    crix_h_show(&" << (f.ret.empty() && !args.empty() ? args[0].param.name : "_result") << ");\n";
+  return {out.str(), body.str()};
 }
 
-std::string emit_go(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
-                    const std::vector<Bound>& args, std::string& error) {
+Program emit_go(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
+                    const std::vector<Bound>& args, bool show, std::string& error) {
   std::ostringstream out;
   out << "// CRIX Arena Harness — auto-generated (Go)\npackage main\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n";
-  for (const auto& p : go_imports(blank)) out << "\t\"" << p << "\"\n";
+  std::vector<std::string> packages = go_imports(blank);
+  if (show)   // for the main of emit_batch()
+    for (const char* p : {"os", "strconv"})
+      if (std::find(packages.begin(), packages.end(), p) == packages.end()) packages.push_back(p);
+  for (const std::string& p : packages) out << "\t\"" << p << "\"\n";
   out << ")\n\n";
   if (!defines_type(blank, "ListNode", L::GO)) out << GO_LIST;
   if (!defines_type(blank, "TreeNode", L::GO)) out << GO_TREE;
-  out << GO_BUILDERS << extra_builders(args, L::GO) << spec.function_body << "\n\nfunc main() {\n";
+  out << GO_BUILDERS << extra_builders(args, L::GO) << spec.function_body << "\n\n";
+  std::ostringstream body;
   for (const auto& a : args) {
     const VType t = canonical(a.param.type, L::GO);
-    if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return ""; }
+    if (t.base == Base::UNKNOWN) { error = "unsupported parameter type '" + a.param.type + "'"; return {}; }
     std::string lit = value_of(a, t, L::GO, trim(a.param.type));
     if (t.dims == 0 && t.base != Base::LIST && t.base != Base::TREE && t.base != Base::STRING && t.base != Base::BOOL)
       lit = trim(a.param.type) + "(" + lit + ")";   // int64(5), byte('a'), float64(2)
-    out << "\t" << a.param.name << " := " << lit << "\n";
-    if (a.cycle >= 0) out << "\t" << cycle_call(a) << "\n";
+    body << "\t" << a.param.name << " := " << lit << "\n";
+    if (a.cycle >= 0) body << "\t" << cycle_call(a) << "\n";
   }
   const bool has_ret = !trim(f.ret).empty();
-  out << "\t" << (has_ret ? "_result := " : "") << f.name << "(" << joined(names_of(args)) << ")\n";
-  if (has_ret) out << "\t_b, _ := json.Marshal(_result)\n\tfmt.Println(\"__CRIX_OUTPUT__:\" + string(_b))\n";
-  else out << "\t_ = json.Marshal\n\t_ = fmt.Println\n";
-  out << "}\n";
-  return out.str();
+  body << "\t" << (has_ret ? "_result := " : "") << f.name << "(" << joined(names_of(args)) << ")\n";
+  if (show) body << "\tcrix_h_show(" << (has_ret ? "_result" : args.empty() ? "nil" : args[0].param.name) << ")\n";
+  else if (has_ret) body << "\t_b, _ := json.Marshal(_result)\n\tfmt.Println(\"__CRIX_OUTPUT__:\" + string(_b))\n";
+  else body << "\t_ = json.Marshal\n\t_ = fmt.Println\n";
+  return {out.str(), body.str()};
+}
+
+// Prints a value in C, which cannot tell its type or length. `n` and `widths` say how
+// many there are, "" if that is not known; `text`: a char* is one string. "" if it cannot be printed.
+std::string c_show_call(const std::string& type, const std::string& value, const std::string& n, const std::string& widths, bool text) {
+  const auto stars = std::count(type.begin(), type.end(), '*') + count_of(type, "[]");
+  const Base b = scalar_base(trim(type.substr(0, type.find_first_of("*["))));
+  if (b == Base::LIST || b == Base::TREE) return stars == 1 ? std::string(b == Base::LIST ? "crix_h_nodes(" : "crix_h_levels(") + value + ")" : "";
+  const std::string put = b == Base::DOUBLE ? "crix_h_double(" : b == Base::BOOL ? "crix_h_bool(" : b == Base::CHAR ? "crix_h_char(" : "crix_h_int(";
+  if (stars == 0) return put + value + ")";
+  if (b == Base::CHAR && stars == 1 && text) return "crix_h_text(" + value + ")";
+  if (n.empty() || stars > 2) return "";
+  if (stars == 1) return "CRIX_H_EACH(i, " + n + ", " + put + value + "[i]))";
+  if (!widths.empty()) return "CRIX_H_EACH(i, " + n + ", CRIX_H_EACH(j, (" + widths + ")[i], " + put + value + "[i][j])))";
+  return b == Base::CHAR ? "CRIX_H_EACH(i, " + n + ", crix_h_text(" + value + "[i]))" : "";
+}
+
+// Prints what a C function returned, or its first argument: the parameters tell the lengths.
+std::string show_c(const std::string& ret, const std::vector<Bound>& args) {
+  const auto out_param = [&](const char* word, int stars) -> std::string {   // "returnSize"
+    for (const Bound& a : args)
+      if (!a.input && normalize_name(a.param.name).find(word) != std::string::npos && std::count(a.param.type.begin(), a.param.type.end(), '*') == stars)
+        return a.param.name + "_v";
+    return "";
+  };
+  std::string call;
+  if (ret != "void") {
+    call = c_show_call(strip_type(ret), "_result", out_param("size", 1), out_param("col", 2), true);
+  } else if (!args.empty()) {
+    const Bound& a = args[0];
+    std::string widths;
+    if (a.value.isArray() && !a.value.empty() && a.value[0].isArray()) {
+      for (const Json::Value& row : a.value) widths += std::to_string(row.size()) + ",";
+      widths = "(int[]){" + widths + "}";
+    }
+    call = c_show_call(strip_type(trim(a.param.type)), a.param.name, std::to_string(a.value.size()), widths, !a.value.isArray());
+  }
+  return call.empty() ? "" : "    printf(\"\\n__CRIX_OUTPUT__:\");\n    " + call + ";\n    printf(\"\\n\");\n";
 }
 
 const char* C_BUILDERS = R"(#define CRIX_NULL (-1099511627776LL)
@@ -696,8 +745,8 @@ static struct TreeNode* crix_h_tree(const long long* v, int n) {
 
 // C: LeetCode's calling convention (arrays + "<name>Size", 2-D arrays +
 // "<name>ColSize", "returnSize" / "returnColumnSizes" out parameters).
-std::string emit_c(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
-                   const std::vector<Bound>& args, std::string& error) {
+Program emit_c(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
+                   const std::vector<Bound>& args, bool show, std::string& error) {
   std::ostringstream out, body;
   out << "// CRIX Arena Harness — auto-generated (C)\n"
       << "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <stdbool.h>\n"
@@ -709,7 +758,7 @@ std::string emit_c(const HarnessSpec& spec, const std::string& blank, const Func
                            "__attribute__((constructor)) static void crix_h_unbuffered(void) { setvbuf(stdout, NULL, _IONBF, 0); }\n",
                        with_own_main(spec.function_body, blank, L::C),
                        defines_type(blank, "ListNode", L::C) || defines_type(blank, "TreeNode", L::C))
-      << "\n\nint main(void) {\n";
+      << "\n\n";
 
   auto elem_c = [](const Json::Value& e, Base b) {
     if (b == Base::CHAR) return quote(char_of(e), '\'');
@@ -743,7 +792,7 @@ std::string emit_c(const HarnessSpec& spec, const std::string& blank, const Func
         pass[i] = "&" + name + "_v";
       } else {
         error = "no input for parameter '" + name + "' of " + f.name;
-        return "";
+        return {};
       }
       continue;
     }
@@ -827,30 +876,273 @@ std::string emit_c(const HarnessSpec& spec, const std::string& blank, const Func
       }
     } else {
       error = "unsupported parameter type '" + args[i].param.type + "'";
-      return "";
+      return {};
     }
   }
-  out << body.str();
   std::string ret = trim(f.ret);   // keeps "struct" (C needs the tag)
   for (const char* q : {"static ", "inline ", "extern "})
     if (ret.rfind(q, 0) == 0) ret = trim(ret.substr(std::strlen(q)));
-  out << "    " << (ret != "void" ? ret + " _result = " : "") << f.name << "(" << joined(pass) << ");\n";
-  if (ret != "void") out << "    (void)_result;\n";
-  out << "    return 0;\n}\n";
-  return out.str();
+  body << "    " << (ret != "void" ? ret + " _result = " : "") << f.name << "(" << joined(pass) << ");\n";
+  if (ret != "void") body << "    (void)_result;\n";
+  if (show) body << show_c(ret, args);
+  return {out.str(), body.str()};
+}
+
+const char* CPP_SHOW = R"(void crix_h_put(bool v) { printf(v ? "true" : "false"); }
+void crix_h_put(const string& v) {
+    putchar('"');
+    for (char c : v) { if (c == '"' || c == '\\') putchar('\\'); if ((unsigned char)c < 32) printf("\\u%04x", c); else putchar(c); }
+    putchar('"');
+}
+void crix_h_put(const char* v) { crix_h_put(string(v)); }
+void crix_h_put(char v) { crix_h_put(string(1, v)); }
+template <class T> enable_if_t<is_integral_v<T>> crix_h_put(T v) { printf("%s", to_string(v).c_str()); }
+template <class T> enable_if_t<is_floating_point_v<T>> crix_h_put(T v) { printf(isfinite(v) ? "%.12g" : "\"%g\"", (double)v); }
+void crix_h_put(ListNode* v) {
+    printf("[");
+    for (int i = 0; v && i < 1000; ++i, v = v->next) printf(i ? ",%d" : "%d", v->val);
+    printf("]");
+}
+void crix_h_put(TreeNode* v) {
+    vector<TreeNode*> q{v};
+    for (size_t i = 0; i < q.size() && i < 2000; ++i) if (q[i]) { q.push_back(q[i]->left); q.push_back(q[i]->right); }
+    while (!q.empty() && !q.back()) q.pop_back();
+    printf("[");
+    for (size_t i = 0; i < q.size(); ++i) { if (i) printf(","); if (q[i]) printf("%d", q[i]->val); else printf("null"); }
+    printf("]");
+}
+template <class T> auto crix_h_put(const T& v) -> decltype(v.begin(), v.end(), void()) {
+    printf("[");
+    bool first = true;
+    for (auto&& e : v) {
+        if (!first) printf(",");
+        first = false;
+        if constexpr (is_same_v<T, vector<bool>>) crix_h_put((bool)e); else crix_h_put(e);
+    }
+    printf("]");
+}
+template <class A, class B> void crix_h_put(const pair<A, B>& v) { printf("["); crix_h_put(v.first); printf(","); crix_h_put(v.second); printf("]"); }
+template <class T> void crix_h_show(const T& v) { printf("\n__CRIX_OUTPUT__:"); crix_h_put(v); printf("\n"); }
+)";
+
+const char* PY_SHOW = R"(def crix_h_plain(v):
+    if hasattr(v, "next") and hasattr(v, "val"):
+        out = []
+        while v is not None and len(out) < 1000:
+            out.append(v.val)
+            v = v.next
+        return out
+    if hasattr(v, "left") and hasattr(v, "val"):
+        q = [v]
+        for n in q:
+            if n is not None and len(q) < 4000:
+                q += [n.left, n.right]
+        while q and q[-1] is None:
+            q.pop()
+        return [n and n.val for n in q]
+    if isinstance(v, (list, tuple)) or type(v).__name__ in ("deque", "dict_keys", "dict_values", "map", "filter", "generator"):
+        return [crix_h_plain(x) for x in v]
+    if isinstance(v, (set, frozenset)):
+        return sorted((crix_h_plain(x) for x in v), key=str)
+    return v
+
+def crix_h_show(v):
+    print("\n__CRIX_OUTPUT__:" + json.dumps(crix_h_plain(v), default=str, separators=(",", ":")))
+
+)";
+
+const char* RS_SHOW = R"(trait CrixH { fn put(&self) -> String; }
+macro_rules! crix_h_plain { ($($t:ty),*) => { $(impl CrixH for $t { fn put(&self) -> String { self.to_string() } })* } }
+crix_h_plain!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, f32, f64, bool);
+impl CrixH for () { fn put(&self) -> String { "null".to_string() } }
+impl CrixH for str { fn put(&self) -> String { format!("{:?}", self) } }
+impl CrixH for String { fn put(&self) -> String { self.as_str().put() } }
+impl CrixH for char { fn put(&self) -> String { self.to_string().put() } }
+impl<T: CrixH + ?Sized> CrixH for &T { fn put(&self) -> String { (**self).put() } }
+impl<T: CrixH> CrixH for Vec<T> { fn put(&self) -> String { format!("[{}]", self.iter().map(|x| x.put()).collect::<Vec<_>>().join(",")) } }
+impl CrixH for Option<Box<ListNode>> {
+    fn put(&self) -> String {
+        let (mut out, mut at) = (vec![], self);
+        while let Some(n) = at { out.push(n.val.to_string()); at = &n.next; }
+        format!("[{}]", out.join(","))
+    }
+}
+impl CrixH for Option<Rc<RefCell<TreeNode>>> {
+    fn put(&self) -> String {
+        let (mut q, mut i) = (vec![self.clone()], 0);
+        while i < q.len() && i < 2000 {
+            if let Some(n) = q[i].clone() { q.push(n.borrow().left.clone()); q.push(n.borrow().right.clone()); }
+            i += 1;
+        }
+        while let Some(None) = q.last() { q.pop(); }
+        format!("[{}]", q.iter().map(|n| match n { Some(n) => n.borrow().val.to_string(), None => "null".to_string() }).collect::<Vec<_>>().join(","))
+    }
+}
+fn crix_h_show<T: CrixH>(v: &T) { println!("\n__CRIX_OUTPUT__:{}", v.put()); }
+)";
+
+const char* GO_SHOW = R"(func crix_h_show(v any) {
+	texts := func(b []byte) []string {
+		out := []string{}
+		for _, c := range b {
+			out = append(out, string(rune(c)))
+		}
+		return out
+	}
+	switch x := v.(type) {
+	case byte:
+		v = string(rune(x))
+	case []byte:
+		v = texts(x)
+	case [][]byte:
+		rows := [][]string{}
+		for _, b := range x {
+			rows = append(rows, texts(b))
+		}
+		v = rows
+	case *ListNode:
+		out := []int{}
+		for ; x != nil && len(out) < 1000; x = x.Next {
+			out = append(out, x.Val)
+		}
+		v = out
+	case *TreeNode:
+		q := []*TreeNode{x}
+		for i := 0; i < len(q) && i < 2000; i++ {
+			if q[i] != nil {
+				q = append(q, q[i].Left, q[i].Right)
+			}
+		}
+		for len(q) > 0 && q[len(q)-1] == nil {
+			q = q[:len(q)-1]
+		}
+		out := []any{}
+		for _, n := range q {
+			if n == nil {
+				out = append(out, nil)
+			} else {
+				out = append(out, n.Val)
+			}
+		}
+		v = out
+	}
+	b, _ := json.Marshal(v)
+	fmt.Println("\n__CRIX_OUTPUT__:" + string(b))
+}
+
+)";
+
+const char* C_SHOW = R"(#define CRIX_H_EACH(i, n, one) do { printf("["); for (int i = 0; i < (n); ++i) { if (i) printf(","); one; } printf("]"); } while (0)
+static void crix_h_int(long long v) { printf("%lld", v); }
+static void crix_h_double(double v) { printf(isfinite(v) ? "%.12g" : "\"%g\"", v); }
+static void crix_h_bool(bool v) { printf(v ? "true" : "false"); }
+static void crix_h_text(const char* v) {
+    if (!v) { printf("null"); return; }
+    putchar('"');
+    for (; *v; ++v) { if (*v == '"' || *v == '\\') putchar('\\'); putchar(*v); }
+    putchar('"');
+}
+static void crix_h_char(char v) { char s[2] = {v, 0}; crix_h_text(s); }
+static void crix_h_nodes(const struct ListNode* v) {
+    printf("[");
+    for (int i = 0; v && i < 1000; ++i, v = v->next) printf(i ? ",%d" : "%d", v->val);
+    printf("]");
+}
+static void crix_h_levels(const struct TreeNode* v) {
+    static const struct TreeNode* q[4100];
+    int n = 1;
+    q[0] = v;
+    for (int i = 0; i < n && i < 2000; ++i) if (q[i]) { q[n++] = q[i]->left; q[n++] = q[i]->right; }
+    while (n > 0 && !q[n - 1]) --n;
+    printf("[");
+    for (int i = 0; i < n; ++i) { if (i) printf(","); if (q[i]) printf("%d", q[i]->val); else printf("null"); }
+    printf("]");
+}
+)";
+
+// Defines crix_h_show(), which prints a value as JSON after OUTPUT_MARK: lists and trees as LeetCode writes them.
+std::string show_builder(L lang) {
+  switch (lang) {
+    case L::CPP:    return CPP_SHOW;
+    case L::PYTHON: return PY_SHOW;
+    case L::RUST:   return RS_SHOW;
+    case L::GO:     return GO_SHOW;
+    default:        return C_SHOW;
+  }
+}
+
+// How a function is written that takes nothing and gives nothing.
+struct Function { const char *open, *params, *close; };
+
+Function function_of(L lang) {
+  switch (lang) {
+    case L::CPP:    return {"void ", "() {\n", "}\n"};
+    case L::PYTHON: return {"def ", "():\n", ""};
+    case L::RUST:   return {"fn ", "() {\n", "}\n"};
+    case L::GO:     return {"func ", "() {\n", "}\n"};
+    default:        return {"static void ", "(void) {\n", "}\n"};
+  }
+}
+
+Program emit(const HarnessSpec& spec, const std::string& blank, const Call& call, bool show, std::string& error) {
+  switch (spec.language) {
+    case L::CPP:    return emit_cpp(spec, blank, call.function, call.args, show, error);
+    case L::PYTHON: return emit_python(spec, blank, call.function, call.args, show, error);
+    case L::RUST:   return emit_rust(spec, blank, call.function, call.args, show, error);
+    case L::GO:     return emit_go(spec, blank, call.function, call.args, show, error);
+    default:        return emit_c(spec, blank, call.function, call.args, show, error);
+  }
 }
 
 }  // namespace
 
-std::string emit_harness(const HarnessSpec& spec, const std::string& blank, const FuncSig& f,
-                         const std::vector<Bound>& args, std::string& error) {
+std::set<std::string> tree_parameters(const std::string& code, HarnessLanguage lang) {
+  std::set<std::string> out;
+  for (const FuncSig& f : find_functions(code, lang))
+    for (const Param& p : f.params)
+      if ((p.type.empty() ? python_type(p.name, code) : p.type).find("TreeNode") != std::string::npos) out.insert(p.name);
+  return out;
+}
+
+std::string emit_harness(const HarnessSpec& spec, const std::string& blank, const Call& call, std::string& error) {
+  const Program p = emit(spec, blank, call, false, error);
+  if (p.body.empty()) return "";
   switch (spec.language) {
-    case L::CPP:    return emit_cpp(spec, blank, f, args, error);
-    case L::PYTHON: return emit_python(spec, blank, f, args, error);
-    case L::RUST:   return emit_rust(spec, blank, f, args, error);
-    case L::GO:     return emit_go(spec, blank, f, args, error);
-    default:        return emit_c(spec, blank, f, args, error);
+    case L::CPP:    return p.shared + "int main() {\n" + p.body + "    return 0;\n}\n";
+    // The driver runs in a function: at module level its locals would be every star-imported name.
+    case L::PYTHON: return p.shared + "def main():\n" + p.body + "\nif __name__ == \"__main__\":\n    main()\n";
+    case L::RUST:   return p.shared + "fn main() {\n" + p.body + "}\n";
+    case L::GO:     return p.shared + "func main() {\n" + p.body + "}\n";
+    default:        return p.shared + "int main(void) {\n" + p.body + "    return 0;\n}\n";
   }
+}
+
+std::string emit_batch(const HarnessSpec& spec, const std::string& blank, const std::vector<Call>& calls, std::string& error) {
+  Function f = function_of(spec.language);
+  // Clang is to spend its time on the answer, not on what only calls it.
+  if (spec.language == L::C || spec.language == L::CPP) f.open = "__attribute__((optnone, noinline)) static void ";
+  std::string shared, cases, pick;
+  for (size_t i = 0; i < calls.size(); ++i) {
+    const Program p = emit(spec, blank, calls[i], true, error);
+    if (p.body.empty()) return "";
+    if (p.shared.size() > shared.size()) shared = p.shared;   // the longest: only some inputs need every builder
+    const std::string n = std::to_string(i), name = "crix_h_case_" + n;
+    cases += f.open + name + f.params + p.body + f.close + "\n";
+    switch (spec.language) {
+      case L::PYTHON: pick += std::string(i ? "elif" : "if") + " n == " + n + ": " + name + "()\n"; break;
+      case L::RUST:   pick += "        " + n + " => " + name + "(),\n"; break;
+      case L::GO:     pick += "\tcase " + n + ":\n\t\t" + name + "()\n"; break;
+      default:        pick += "        case " + n + ": " + name + "(); break;\n"; break;
+    }
+  }
+  std::string main;
+  switch (spec.language) {
+    case L::PYTHON: main = "import sys\nn = int(sys.argv[1])\n" + pick; break;
+    case L::RUST: main = "fn main() {\n    match std::env::args().nth(1).unwrap().parse::<i32>().unwrap() {\n" + pick + "        _ => {}\n    }\n}\n"; break;
+    case L::GO: main = "func main() {\n\tn, _ := strconv.Atoi(os.Args[1])\n\tswitch n {\n" + pick + "\t}\n}\n"; break;
+    default: main = "int main(int argc, char** argv) {\n    switch (argc > 1 ? atoi(argv[1]) : 0) {\n" + pick + "    }\n    return 0;\n}\n"; break;
+  }
+  return shared + show_builder(spec.language) + "\n" + cases + main;
 }
 
 }  // namespace crix::harness

@@ -58,6 +58,10 @@ std::string build_harness_source(const HarnessSpec& spec, std::string& function_
 // What a harness prints before the result.
 constexpr const char *OUTPUT_MARK = "__CRIX_OUTPUT__:";
 
+// One program for many inputs, to run and not to debug: `program 3` calls the function
+// with inputs[3] and prints what it returns as JSON after OUTPUT_MARK. "" with `error` set on failure.
+std::string build_batch_source(const HarnessSpec& spec, const std::vector<std::vector<TestInput>>& inputs, std::string& error);
+
 // Writes the harness to `out_path`, or to a new temporary file when empty.
 GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& out_path = "");
 

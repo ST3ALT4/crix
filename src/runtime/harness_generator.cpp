@@ -122,9 +122,9 @@ bool bind_node(Bound& b, const std::vector<Bound>& out, std::string& error, L la
 
 // Binds inputs to parameters by name, else in order when as many are left of both.
 // Nothing is left out or made up: an answer that runs on other data teaches something wrong.
-bool bind(const FuncSig& f, const HarnessSpec& spec, std::vector<Bound>& out, std::string& error, L lang) {
+bool bind(const FuncSig& f, const std::vector<TestInput>& inputs, std::vector<Bound>& out, std::string& error, L lang) {
   std::vector<const TestInput*> left;
-  for (const TestInput& i : spec.inputs) left.push_back(&i);
+  for (const TestInput& i : inputs) left.push_back(&i);
   auto fill = [&](Bound& b, size_t i) {
     b.input = left[i];
     left.erase(left.begin() + static_cast<std::ptrdiff_t>(i));
@@ -193,44 +193,64 @@ std::map<std::string, std::string> function_return_types(const std::string& code
   return out;
 }
 
-std::string build_harness_source(const HarnessSpec& spec, std::string& function_name, std::string& error) {
+// The function to call, or why there is none.
+static bool find_entry(const HarnessSpec& spec, const std::string& blank, FuncSig& entry, std::string& error) {
+  const std::vector<FuncSig> fns = find_functions(spec.function_body, spec.language);
+  const bool go = spec.language == L::GO, rust = spec.language == L::RUST;
+  if ((go || rust) && std::any_of(fns.begin(), fns.end(), [](const FuncSig& f) { return f.name == "main" && f.entry; })) {
+    error = "leave out your own main: crix adds one that calls your function";
+    return false;
+  }
+  if (go && blank.compare(std::min(blank.size(), blank.find_first_not_of(" \t\r\n")), 8, "package ") == 0) {
+    error = "leave out the package and import lines: crix adds them";
+    return false;
+  }
+  const FuncSig* f = pick_entry(fns, spec, blank);
+  if (!f) error = no_entry(spec, fns, blank);
+  else entry = *f;
+  return f != nullptr;
+}
+
+// Calls of the function with each of these inputs, as `emit` writes them.
+template <typename Emit>
+static std::string with_calls(const HarnessSpec& spec, const std::vector<std::vector<TestInput>>& inputs, std::string& function_name, std::string& error, Emit emit) {
   error.clear();
   if (spec.function_body.empty()) {
     error = "function_body is empty";
     return "";
   }
-  if (spec.program) {
+  const std::string blank = blank_comments(spec.function_body, spec.language);
+  FuncSig entry;
+  if (!find_entry(spec, blank, entry, error)) return "";
+  function_name = entry.name;
+  std::vector<Call> calls;
+  try {   // jsoncpp throws when a value is not what the type asks for
+    for (const std::vector<TestInput>& one : inputs) {
+      calls.push_back({entry, {}});
+      if (!bind(entry, one, calls.back().args, error, spec.language)) return "";
+    }
+    return emit(blank, calls);
+  } catch (const Misfit& e) {
+    error = e.what();
+  } catch (const Json::Exception&) {
+    error = "an input value does not fit the type of its parameter in " + entry.name;
+  }
+  return "";
+}
+
+std::string build_harness_source(const HarnessSpec& spec, std::string& function_name, std::string& error) {
+  if (spec.program && !spec.function_body.empty()) {
     function_name = spec.language == L::PYTHON ? "<module>" : "main";
     return spec.function_body.back() == '\n' ? spec.function_body : spec.function_body + "\n";
   }
-  const std::string blank = blank_comments(spec.function_body, spec.language);
-  const std::vector<FuncSig> fns = find_functions(spec.function_body, spec.language);
-  const bool go = spec.language == HarnessLanguage::GO, rust = spec.language == HarnessLanguage::RUST;
-  if ((go || rust) && std::any_of(fns.begin(), fns.end(), [](const FuncSig& f) { return f.name == "main" && f.entry; })) {
-    error = "leave out your own main: crix adds one that calls your function";
-    return "";
-  }
-  if (go && blank.compare(std::min(blank.size(), blank.find_first_not_of(" \t\r\n")), 8, "package ") == 0) {
-    error = "leave out the package and import lines: crix adds them";
-    return "";
-  }
-  const FuncSig* f = pick_entry(fns, spec, blank);
-  if (!f) {
-    error = no_entry(spec, fns, blank);
-    return "";
-  }
-  function_name = f->name;
-  std::vector<Bound> args;
-  try {   // jsoncpp throws when a value is not what the type asks for
-    if (!bind(*f, spec, args, error, spec.language)) return "";
-    return emit_harness(spec, blank, *f, args, error);
-  } catch (const Misfit& e) {
-    error = e.what();
-    return "";
-  } catch (const Json::Exception&) {
-    error = "an input value does not fit the type of its parameter in " + f->name;
-    return "";
-  }
+  return with_calls(spec, {spec.inputs}, function_name, error,
+                    [&](const std::string& blank, const std::vector<Call>& calls) { return emit_harness(spec, blank, calls[0], error); });
+}
+
+std::string build_batch_source(const HarnessSpec& spec, const std::vector<std::vector<TestInput>>& inputs, std::string& error) {
+  std::string name;
+  return with_calls(spec, inputs, name, error,
+                    [&](const std::string& blank, const std::vector<Call>& calls) { return emit_batch(spec, blank, calls, error); });
 }
 
 GeneratedHarness generate_harness(const HarnessSpec& spec, const std::string& out_path) {
