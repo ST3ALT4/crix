@@ -1,27 +1,36 @@
-*.o
+# builds
+/build*/
 /crix
-build/
+*.o
 compile_commands.json
 .cache/
-__pycache__/
-*.pyc
-model/data/autolabel_cache/
-model/data/leetcode/data/
-
-# render-plan model training runs (checkpoints, logs)
-model/plan/runs/
 
 # web page
-ui/node_modules/
-ui/dist/
+/ui/node_modules/
+/ui/dist/
 
-# packaged VS Code extension
+# VS Code extension: the package, and what is copied there for it
 *.vsix
+/editors/vscode/install.sh
+/editors/vscode/LICENSE
+/editors/vscode/NOTICE
+/editors/vscode/program/
 
-# libraries cloned to build with
-external/*/
+# Python
+.venv/
+__pycache__/
+*.pyc
 
-# copied there for the package
-editors/vscode/install.sh
-editors/vscode/LICENSE
-editors/vscode/NOTICE
+# model training: downloaded answers, traces, checkpoints
+/model/data/autolabel_cache/
+/model/data/leetcode/data/
+/model/plan/runs/
+
+# editors, systems and secrets
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+.env
+.claude/
