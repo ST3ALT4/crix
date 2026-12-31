@@ -58,6 +58,7 @@ enable_testing()
 add_library(crix_core STATIC
     src/check/patterns.cpp
     src/check/function_inputs.cpp
+    src/check/stdin_inputs.cpp
     src/common/compiler_helper.cpp
     src/common/doctor.cpp
     src/common/language.cpp
