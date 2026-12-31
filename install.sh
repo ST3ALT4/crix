@@ -2,6 +2,7 @@
 # Installs CRIX for this user, on Linux, in WSL2 or on macOS:
 #   install.sh            the latest release
 #   install.sh --source   what is in this clone
+#   install.sh --vscode   the same, and its extension for VS Code (CRIX_CODE=codium: for another editor)
 # Nothing outside your home folder changes; the compilers and debuggers it
 # needs are listed at the end.
 #   Program: ~/.local/share/crix     Link: ~/.local/bin/crix
@@ -30,6 +31,21 @@ build_source() {
   cmake -S "$root" -B "$root/build"
   cmake --build "$root/build" -j "${CRIX_JOBS:-$jobs}" --target crix crix-ui
   cmake --install "$root/build" --prefix "$work/new/crix" --component crix >/dev/null
+}
+
+# The editor's command: $CRIX_CODE, else VS Code or one made from it. "" if there is none.
+find_code() {
+  if [ -n "${CRIX_CODE:-}" ]; then command -v "$CRIX_CODE" || fail "there is no $CRIX_CODE"; return; fi
+  for name in code code-insiders codium cursor "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"; do
+    if command -v "$name"; then return; fi
+  done
+}
+
+# Packs the extension alone: it finds the CRIX installed here.
+pack_extension() {
+  say "Packing the VS Code extension"
+  (cd "$root/editors/vscode" && bun run package) >"$work/pack.log" 2>&1 || { cat "$work/pack.log" >&2; fail "could not pack the extension"; }
+  extension=$root/editors/vscode/crix.vsix
 }
 
 # Downloads the release, or takes it from a folder, into $work/new/crix.
@@ -64,10 +80,12 @@ fetch_release() {
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/new"
+extension=
 case ${1:-} in
   "") fetch_release ;;
   --source) build_source ;;
-  *) fail "unknown option $1. There is only --source" ;;
+  --vscode) code=$(find_code); build_source; pack_extension ;;
+  *) fail "unknown option $1. There are --source and --vscode" ;;
 esac
 "$work/new/crix/bin/crix" --version >/dev/null || fail "this CRIX does not run on your system: it may be too old"
 
@@ -81,5 +99,11 @@ mv "$work/new/crix" "$home"
 ln -sfn "$home/bin/crix" "$links/crix"
 say "Installed $("$home/bin/crix" --version) in $home"
 case ":$PATH:" in *":$links:"*) ;; *) say "Add $links to your PATH to call it crix; VS Code finds it as it is." ;; esac
+if [ -n "$extension" ]; then
+  if [ -z "$code" ]; then say "No VS Code found. In its Extensions view, choose \"Install from VSIX...\" and open $extension"
+  elif "$code" --install-extension "$extension" --force >"$work/code.log" 2>&1; then say "Installed the extension with $code. Reload the VS Code windows that are open."
+  else cat "$work/code.log" >&2; fail "CRIX is installed, but $code did not take the extension $extension"; fi
+  [ "$home" = "$HOME/.local/share/crix" ] || say "Set crix.path in VS Code to $home/bin/crix"
+fi
 say ""
 "$home/bin/crix" --doctor || true
